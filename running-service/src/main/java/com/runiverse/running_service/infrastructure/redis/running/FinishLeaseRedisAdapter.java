@@ -36,7 +36,8 @@ public class FinishLeaseRedisAdapter implements FinishLeasePort {
                     .setIfAbsent(key(runningRoomId, userId), token, properties.ttl());
         } catch (RuntimeException e) {
             // 끝내기의 첫 Redis 호출이다 — 트랙 읽기(RunningTrackRedisAdapter)와 같은 저장소 장애로 바꾼다.
-            // 그대로 올리면 RUNNING_FINISH는 INTERNAL_SERVER_ERROR(앱이 다시 보내지 않는다), 러닝 중 탈퇴는 500이 된다
+            // 그대로 올리면 RUNNING_FINISH는 INTERNAL_SERVER_ERROR, 러닝 중 탈퇴는 500이 된다 — 트랙 장애와 같은 코드라야
+            // 앱이 저장소 문제로 안내하고(다시 누르게 한다), 탈퇴는 503으로 잠시 뒤 다시 시도하게 한다
             log.error("[러닝] 끝내기 임대 잡기 실패: Redis 오류 - roomId={}, userId={}", runningRoomId, userId.value(), e);
             throw new RunningTrackUnavailableException();
         }

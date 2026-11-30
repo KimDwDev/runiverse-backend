@@ -70,8 +70,9 @@ public class RunningFinisher {
     }
 
     // 다른 연결(다시 붙기 전 소켓 등)이 같은 러닝을 끝내는 중이다 — 기다리지 않고 바로 돌려보낸다.
-    // 자동 종료에 ERROR를 보내면 클라가 로컬 트랙 전체를 다시 보낸다 — 알리지 않고 다음 배치가 다시 본다.
-    // 사용자 종료는 RUNNING_TRACK_UNAVAILABLE로 재전송을 받는다 — 그때는 앞 요청이 끝나 ack가 나간다
+    // 자동 종료에 ERROR를 보내면 앱이 그 배치를 다시 보내고 '기록 저장이 늦어지고 있어요' 배너를 띄운다 — 알리지 않고 다음 배치가 다시 본다.
+    // 사용자 종료는 RUNNING_TRACK_UNAVAILABLE로 거절한다 — 앱이 '다시 길게 눌러주세요'로 안내하고, 사용자가 다시 누르면
+    // 그때는 앞 요청이 끝나 ack가 나간다
     private GoalCheck inProgress(Long runningRoomId, UUID userId, boolean onGoal) {
         log.info("[러닝] 종료 건너뜀: 다른 연결이 종료 처리 중 - roomId={}, userId={}, trigger={}",
                 runningRoomId, userId, onGoal ? "GOAL" : "FINISH");

@@ -1463,7 +1463,7 @@ public class RunningFinisherTest {
             // given -> 다시 붙기 전 소켓이 같은 러닝을 끝내는 중이다
             givenLeaseHeld();
 
-            // when & then -> RUNNING_TRACK_UNAVAILABLE로 나가 클라가 잠시 뒤 RUNNING_FINISH를 다시 보낸다
+            // when & then -> RUNNING_TRACK_UNAVAILABLE로 나가 앱이 '다시 길게 눌러주세요'로 안내한다(사용자가 다시 누른다)
             assertThatThrownBy(() -> finisher.finish(ROOM_ID, USER_ID, false))
                     .isInstanceOf(RunningFinishInProgressException.class);
             // 기다리지도 잠그지도 않는다 — 앞 요청이 쥔 임대를 잠금을 쥔 채 기다리면 교착이다
@@ -1478,7 +1478,7 @@ public class RunningFinisherTest {
             // given - 끝내기의 첫 Redis 호출이 실패한다. 어댑터가 트랙 읽기와 같은 예외로 바꿔 던진다
             given(finishLeasePort.tryAcquire(ROOM_ID, USER)).willThrow(new RunningTrackUnavailableException());
 
-            // when & then - RUNNING_TRACK_UNAVAILABLE로 나가 앱이 잠시 뒤 RUNNING_FINISH를 다시 보낸다(탈퇴는 503)
+            // when & then - RUNNING_TRACK_UNAVAILABLE로 나가 앱이 저장소 문제로 안내하고 사용자가 다시 누른다(탈퇴는 503)
             assertThatThrownBy(() -> finisher.finish(ROOM_ID, USER_ID, true))
                     .isInstanceOf(RunningTrackUnavailableException.class);
             verifyNoInteractions(lockRunningPlayerPort, saveGpsTrackPort, loadWeatherPort);

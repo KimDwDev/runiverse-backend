@@ -537,7 +537,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
         }
 
         @Test
-        @DisplayName("[F1] 끝내기 임대는 인스턴스를 넘어 보인다 — 다른 인스턴스가 끝내는 중이면 재전송을 받고, 풀리면 한 번만 확정한다")
+        @DisplayName("[F1] 끝내기 임대는 인스턴스를 넘어 보인다 — 다른 인스턴스가 끝내는 중이면 거절되고, 풀린 뒤 다시 보내면 한 번만 확정한다")
         void finishLeaseIsSharedAcrossInstances() {
             // given - 인스턴스 2에서 뛰는 중, 인스턴스 1(다시 붙기 전 소켓)이 같은 러닝을 끝내는 중이다
             TestUser runner = signUpAndOnboard();

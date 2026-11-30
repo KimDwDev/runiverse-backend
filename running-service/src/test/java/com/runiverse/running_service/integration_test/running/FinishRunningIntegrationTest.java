@@ -230,7 +230,7 @@ public class FinishRunningIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("다른 연결이 끝내는 중이면 확정하지 않고 재전송을 받는다")
+    @DisplayName("다른 연결이 끝내는 중이면 확정하지 않고 거절한다 — 사용자가 다시 누르면 된다")
     void rejectsFinishWhileAnotherConnectionFinishes() {
         // given -> 다시 붙기 전 소켓이 같은 러닝의 봉인(S3·날씨)을 하는 중이다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
@@ -238,7 +238,7 @@ public class FinishRunningIntegrationTest extends IntegrationTestSupport {
         runFor(userId, runningRoomId, 400);
         finishLeaseStore.hold(runningRoomId, new UserId(userId));
 
-        // when & then -> RUNNING_TRACK_UNAVAILABLE로 나가 클라가 잠시 뒤 다시 보낸다
+        // when & then -> RUNNING_TRACK_UNAVAILABLE로 나가 앱이 '다시 길게 눌러주세요'로 안내한다
         assertThatThrownBy(() -> finish(userId, runningRoomId))
                 .isInstanceOf(RunningFinishInProgressException.class);
         assertThat(storedPlayer(runningRoomId).getStatus()).isEqualTo(RunningPlayerStatus.RUNNING);
