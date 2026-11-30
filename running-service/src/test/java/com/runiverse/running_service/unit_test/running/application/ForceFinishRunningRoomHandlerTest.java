@@ -365,9 +365,9 @@ class ForceFinishRunningRoomHandlerTest {
     }
 
     @Test
-    @DisplayName("다시 걸기 기간을 넘기면 러너가 남아도 포기하고 완료로 답한다")
-    void givesUpAfterRetryWindow() {
-        // given -> 시작 + 6시간 + 7시간을 넘었다. 트랙도 없어 상태만 확정될 러너도 못 끝냈다
+    @DisplayName("다시 걸기 기간을 넘기면 러너를 한 번은 워커에 넘기고, 다시 걸지는 않는다")
+    void triesOnceThenStopsAfterRetryWindow() {
+        // given -> 시작 + 6시간 + 7시간을 넘었다. 서버가 모두 오래 내려가 있다 켜져 이 알람이 처음일 수 있다
         givenSnapshot(buildRoom(RunningRoomType.MATCH, RunningRoomStatus.STARTED, null, true,
                 LocalDateTime.now().minusHours(14), RUNNER));
         givenPlayer(RUNNER, RunningPlayerStatus.RUNNING);
@@ -376,9 +376,10 @@ class ForceFinishRunningRoomHandlerTest {
         Optional<LocalDateTime> retryAt =
                 forceFinishRunningRoomHandler.handle(new ForceFinishRunningRoomCommand(ROOM_ID));
 
-        // then -> 1분마다 영원히 돌지 않는다
+        // then -> 트랙이 없어 상태만 확정되니 한 번이면 풀릴 가능성이 높다. 넘기지 않으면 앱을 열어 직접 끝낼 때까지 RUNNING이다
+        verify(finishRunningUsecase).handle(new FinishRunningCommand(ROOM_ID, RUNNER.value(), true));
+        // 1분마다 영원히 돌지 않는다
         assertThat(retryAt).isEmpty();
-        verifyNoInteractions(finishRunningUsecase);
     }
 
     @Test

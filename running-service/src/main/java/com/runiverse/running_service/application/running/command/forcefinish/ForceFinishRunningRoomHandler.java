@@ -60,9 +60,13 @@ public class ForceFinishRunningRoomHandler implements ForceFinishRunningRoomUsec
                 .plus(matchProperties.forceFinishOffset())
                 .plus(forceFinishProperties.retryWindow());
         if (now.isAfter(giveUpAt)) {
-            // 트랙 보관 기간이 지나 상태만 확정될 러너도 끝내지 못했다 — 다시 해도 풀리지 않는 오류다
-            log.error("[러닝] 강제 종료 포기: 다시 걸기 기간 초과 - roomId={}, remainingRunnerCount={}",
+            // 다시 걸기 기간이 지났다 — 더 걸지 않는다(1분마다 영원히 돌지 않게). 다만 이번 한 번은 넘긴다:
+            // 서버가 모두 오래 내려가 있다 켜졌으면 이 알람이 처음이라 아무도 끝내 보지 않았다.
+            // 트랙이 보관 기간을 넘겨 없으면 상태만 확정돼 한 번이면 풀릴 가능성이 높다.
+            // 넘기지 않으면 러너는 앱을 열어 직접 끝낼 때까지 RUNNING이라 다음 신청이 막히고 방도 열려 있다
+            log.warn("[러닝] 강제 종료 마지막 시도 시작: 다시 걸기 기간 초과 - roomId={}, remainingRunnerCount={}",
                     roomId.value(), runners.size());
+            forceFinishRunnerDispatcher.dispatchLastAttemptAfterCommit(roomId.value(), runners);
             return Optional.empty();
         }
         // 4. 뛰는 사람이 남았다 — 먼저 다시 걸고(커밋되는 반환값), 커밋 뒤 러너마다 워커로 넘긴다.

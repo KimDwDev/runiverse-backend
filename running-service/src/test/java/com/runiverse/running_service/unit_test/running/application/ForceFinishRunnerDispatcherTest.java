@@ -3,8 +3,11 @@ package com.runiverse.running_service.unit_test.running.application;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
 import com.runiverse.running_service.application.running.command.forcefinish.ForceFinishRunnerDispatcher;
+import com.runiverse.running_service.application.running.exception.RunningFinishInProgressException;
 import com.runiverse.running_service.application.running.port.in.FinishRunningUsecase;
 import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.support.LogCapture;
+import ch.qos.logback.classic.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -76,5 +82,86 @@ class ForceFinishRunnerDispatcherTest {
 
         // then
         assertThat(submitted).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("마지막 시도도 커밋 뒤 러너마다 넘긴다")
+    void dispatchesLastAttemptAfterCommit() {
+        // given
+        TransactionSynchronizationManager.initSynchronization();
+        ForceFinishRunnerDispatcher dispatcher = new ForceFinishRunnerDispatcher(submitted::add, finishRunningUsecase);
+
+        // when
+        dispatcher.dispatchLastAttemptAfterCommit(ROOM_ID, List.of(FIRST));
+        assertThat(submitted).isEmpty();
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        submitted.forEach(Runnable::run);
+
+        // then
+        verify(finishRunningUsecase).handle(new FinishRunningCommand(ROOM_ID, FIRST.value(), true));
+    }
+
+    @Test
+    @DisplayName("마지막 시도가 실패하면 다시 하지 않는다는 것을 ERROR로 남긴다")
+    void logsLastAttemptFailureAsError() {
+        // given -> 다음 알람이 없다 — WARN '다음 알람에서 다시'로 남기면 아무도 손대지 않는다
+        ForceFinishRunnerDispatcher dispatcher = new ForceFinishRunnerDispatcher(Runnable::run, finishRunningUsecase);
+        willThrow(new IllegalStateException("DB down")).given(finishRunningUsecase).handle(any());
+        LogCapture log = LogCapture.of(ForceFinishRunnerDispatcher.class);
+
+        try {
+            // when & then
+            assertThatCode(() -> dispatcher.dispatchLastAttemptAfterCommit(ROOM_ID, List.of(FIRST)))
+                    .doesNotThrowAnyException();
+            assertThat(log.messages(Level.ERROR)).containsExactly(
+                    "[러닝] 강제 종료 러너 처리 실패: 다시 걸기 기간 초과로 다시 하지 않음 - roomId=" + ROOM_ID
+                            + ", userId=" + FIRST.value());
+            assertThat(log.events(Level.ERROR).getFirst().getThrowableProxy()).isNotNull();
+            assertThat(log.messages(Level.WARN)).isEmpty();
+        } finally {
+            log.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("마지막 시도에서 다른 종료가 처리 중이면 그 종료에 맡긴다는 것을 WARN으로 남긴다")
+    void warnsWhenLastAttemptMeetsAnotherFinish() {
+        // given -> 그 종료가 실패하면 러너가 남는다 — 평소(INFO)와 달리 다음 알람이 받쳐 주지 않는다
+        ForceFinishRunnerDispatcher dispatcher = new ForceFinishRunnerDispatcher(Runnable::run, finishRunningUsecase);
+        willThrow(new RunningFinishInProgressException()).given(finishRunningUsecase).handle(any());
+        LogCapture log = LogCapture.of(ForceFinishRunnerDispatcher.class);
+
+        try {
+            // when
+            dispatcher.dispatchLastAttemptAfterCommit(ROOM_ID, List.of(FIRST));
+
+            // then
+            assertThat(log.messages(Level.WARN)).containsExactly(
+                    "[러닝] 강제 종료 러너 건너뜀: 다른 종료가 처리 중, 다시 걸기 기간 초과로 다시 하지 않음 - roomId="
+                            + ROOM_ID + ", userId=" + FIRST.value());
+        } finally {
+            log.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("평소 실패는 다음 알람에 맡기고 WARN으로 남긴다")
+    void warnsOnOrdinaryFailure() {
+        // given
+        ForceFinishRunnerDispatcher dispatcher = new ForceFinishRunnerDispatcher(Runnable::run, finishRunningUsecase);
+        willThrow(new IllegalStateException("S3 down")).given(finishRunningUsecase).handle(any());
+        LogCapture log = LogCapture.of(ForceFinishRunnerDispatcher.class);
+
+        try {
+            // when
+            dispatcher.dispatchAfterCommit(ROOM_ID, List.of(FIRST));
+
+            // then
+            assertThat(log.messages(Level.WARN)).containsExactly(
+                    "[러닝] 강제 종료 러너 처리 실패: 다음 알람에서 다시 - roomId=" + ROOM_ID + ", userId=" + FIRST.value());
+            assertThat(log.messages(Level.ERROR)).isEmpty();
+        } finally {
+            log.stop();
+        }
     }
 }

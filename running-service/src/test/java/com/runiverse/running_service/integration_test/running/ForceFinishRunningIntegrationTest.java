@@ -99,6 +99,7 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
     private UpdateRunningLocationHandler updateRunningLocationHandler;
     private ScheduleJobHandler scheduleJobHandler;
     private RunScheduledJobHandler runScheduledJobHandler;
+    private FinishRunningHandler finishRunningHandler;
     // 제재가 실제로 걸렸는지 보려면 발급 자체를 잡아야 한다 — 근거(status)와 별개 축이다
     private Map<UUID, Duration> cooldowns;
     private List<RunningForceFinishRequestedEvent> forceFinishRequests;
@@ -154,7 +155,15 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                 new UpdateRunningFinishJudge(runningFinisher),
                 DEFAULT_PROPERTIES
         );
-        FinishRunningHandler finishRunningHandler = new FinishRunningHandler(runningFinisher);
+        finishRunningHandler = new FinishRunningHandler(runningFinisher);
+        wireForceFinish(FORCE_FINISH_PROPERTIES);
+        // 타이머 등록과 전파는 이 테스트의 주제가 아니다 — 발화는 아래에서 직접 부른다
+        scheduleJobHandler = new ScheduleJobHandler(scheduledJobStore, event -> {
+        });
+    }
+
+    // 다시 걸기 기간만 바꿔 다시 엮는다 — 포기 분기는 기간이 지난 방에서만 탄다
+    private void wireForceFinish(ForceFinishProperties forceFinishProperties) {
         ForceFinishRunningRoomHandler forceFinishRunningRoomHandler =
                 new ForceFinishRunningRoomHandler(
                         runningStore,         // LoadRunningRoomPort
@@ -175,16 +184,35 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                         // 워커는 그 자리에서 돈다 — 스레드를 띄우면 단언 시점에 끝났는지 알 수 없다
                         new ForceFinishRunnerDispatcher(Runnable::run, finishRunningHandler),
                         MATCH_PROPERTIES,
-                        FORCE_FINISH_PROPERTIES
+                        forceFinishProperties
                 );
         forceFinishListener = new RunningForceFinishListener(forceFinishRunningRoomHandler);
         runScheduledJobHandler = new RunScheduledJobHandler(
                 scheduledJobStore, scheduledJobStore, scheduledJobStore, event -> {
                 },
                 List.of(new RunningForceFinishExecutor(forceFinishRunningRoomHandler)));
-        // 타이머 등록과 전파는 이 테스트의 주제가 아니다 — 발화는 아래에서 직접 부른다
-        scheduleJobHandler = new ScheduleJobHandler(scheduledJobStore, event -> {
-        });
+    }
+
+    @Test
+    @DisplayName("다시 걸기 기간이 지나 처음 깬 알람도 러너를 한 번은 끝내고, 다시 걸지는 않는다")
+    void finishesRunnerOnceWhenFirstAlarmIsPastRetryWindow() {
+        // given -> 서버가 모두 오래 내려가 있다 켜졌다. 시작 + 6시간 + 7시간이 지났고 트랙은 보관 기간이 지나 없다
+        wireForceFinish(new ForceFinishProperties(Duration.ofMinutes(1), Duration.ofHours(7)));
+        UUID runner = onboardedUser("runner@runiverse.com", "러너킴");
+        long roomId = givenStartedMatchRoom(Duration.ofHours(14), runner);
+        startWithoutTrack(runner, roomId);
+        schedule(roomId);
+
+        // when -> 부팅 복구가 지난 예약을 바로 깨운다
+        fire(roomId);
+
+        // then -> 상태만 확정돼 다음 신청이 막히지 않는다. 한 번도 넘기지 않고 포기하면 앱을 열어 직접 끝낼 때까지 RUNNING이다
+        assertThat(storedPlayer(roomId, runner).isActive()).isFalse();
+        assertThat(storedRoom(roomId).getStatus().isTerminal()).isTrue();
+        assertThat(runningRecordStore.size()).isZero();
+        // 다시 걸지 않는다 — 1분마다 영원히 돌지 않는다
+        assertThat(storedJob(roomId).isSent()).isTrue();
+        assertThat(scheduledJobStore.findAllBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId)).hasSize(1);
     }
 
     @Test
@@ -483,7 +511,11 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
     // 강제 종료가 도는 시점의 방 — 시작 스케줄러가 이미 STARTED로 올려두었고
     // 시작 시각은 유예만큼 지나 있다. 붙은 사람만 RUNNING이다
     private long givenStartedMatchRoom(UUID... members) {
-        LocalDateTime startAt = LocalDateTime.now().minus(FORCE_FINISH_OFFSET);
+        return givenStartedMatchRoom(FORCE_FINISH_OFFSET, members);
+    }
+
+    private long givenStartedMatchRoom(Duration startedAgo, UUID... members) {
+        LocalDateTime startAt = LocalDateTime.now().minus(startedAgo);
         List<SessionDraft> sessions = new ArrayList<>();
         for (UUID member : members) {
             RunningPlayer saved = runningStore.create(RunningPlayer.builder()
@@ -521,6 +553,13 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
         }
         updateRunningLocationHandler.handle(
                 new UpdateRunningLocationCommand(userId, roomId, TARGET_DISTANCE, points));
+    }
+
+    // 붙어서 뛰었지만 트랙은 보관 기간이 지나 사라졌다
+    private void startWithoutTrack(UUID userId, long roomId) {
+        RunningPlayer player = storedPlayer(roomId, userId);
+        player.start();
+        runningStore.update(player);
     }
 
     private void schedule(long roomId) {
