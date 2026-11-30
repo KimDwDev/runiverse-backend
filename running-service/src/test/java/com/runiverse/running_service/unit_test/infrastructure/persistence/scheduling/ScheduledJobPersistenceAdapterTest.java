@@ -92,6 +92,32 @@ class ScheduledJobPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("다시 건 예약은 대상으로 찾지 않고 새 행으로 넣는다")
+    void insertsRetryWithoutLookup() {
+        // given -> 같은 대상의 실행된 행이 이미 있다. save()처럼 찾으면 그 행을 돌려받아 다시 걸리지 않는다
+        ScheduledJob retry = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID,
+                EXECUTE_AT.plusMinutes(1));
+
+        // when
+        ScheduledJob saved = scheduledJobPersistenceAdapter.saveRetry(retry);
+
+        // then -> 커밋 뒤 새 ID로 타이머를 건다
+        verify(entityManager, never()).createQuery(anyString(), eq(ScheduledJobJpaEntity.class));
+        verify(entityManager).persist(any(ScheduledJobJpaEntity.class));
+        verify(entityManager).flush();
+        assertThat(saved.getExecuteAt()).isEqualTo(EXECUTE_AT.plusMinutes(1));
+        assertThat(saved.isSent()).isFalse();
+    }
+
+    @Test
+    @DisplayName("이미 저장된 예약은 다시 걸기로 넣지 않는다")
+    void rejectsRetryingPersistedJob() {
+        // when & then -> 저장된 예약을 넣으면 같은 ID의 시각을 바꾸는 길이 다시 열린다
+        assertThatThrownBy(() -> scheduledJobPersistenceAdapter.saveRetry(storedJob()))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     @DisplayName("실행 직전에는 쓰기 잠금으로 읽는다")
     void locksJobForUpdate() {
         // given -> 잠그지 않으면 두 인스턴스가 함께 sent=false를 보고 지나간다
@@ -170,6 +196,7 @@ class ScheduledJobPersistenceAdapterTest {
         given(entityManager.createQuery(anyString(), eq(ScheduledJobJpaEntity.class)))
                 .willReturn(query);
         given(query.setParameter(anyString(), any())).willReturn(query);
+        given(query.setMaxResults(1)).willReturn(query);
         given(query.getResultStream()).willReturn(result);
     }
 

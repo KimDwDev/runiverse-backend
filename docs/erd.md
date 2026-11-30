@@ -417,7 +417,8 @@
 | sent_at | timestamp | nullable | 실제 실행 시각. `execute_at`과의 차이가 곧 지연이라 운영 지표로 쓴다 |
 | created_at | timestamp | NOT NULL | |
 
-> UNIQUE (job_type, target_id) — 한 대상에 같은 종류의 예약은 하나다. 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다.
+> UNIQUE (job_type, target_id, execute_at) — 한 대상·종류·시각의 예약은 하나다. 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다. 대상으로 찾는 조회는 이 인덱스의 앞 두 컬럼을 탄다.
+> **끝나지 않은 작업은 새 행으로 다시 건다** — 지금은 강제 종료뿐이다(뛰는 사람이 남으면 1분 뒤, D-83). 실행한 행은 `is_sent=true`로 이력에 남고 다음 시각의 새 행이 생긴다. 행의 `execute_at`을 바꾸지 않는 이유는 인스턴스 타이머가 ID로 걸려 있어서다 — 같은 ID가 다른 시각으로 다시 오면 이미 타이머를 든 인스턴스가 새 시각을 놓친다.
 > CHECK `ck_scheduled_job_type`: `job_type in ('MATCH_CLOSE', 'RUNNING_REMINDER', 'RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH')`
 > **정본은 이 표고 메모리 타이머는 사본이다.** 각 인스턴스가 `execute_at`에 깨도록 타이머를 걸지만 재시작하면 사라지므로, 부팅 때 `is_sent=false`를 전부 읽어 **지난 것은 즉시 실행하고 남은 것은 다시 건다**. 그래서 타이머가 여러 인스턴스에 중복으로 걸리는 것은 낭비가 아니라 이중화다 — 한 대가 죽어도 남은 대가 쏜다.
 > **실행 직전에 예약 행을 잠가 이긴 하나만 일한다** — `SELECT … FOR UPDATE`로 잠그고 `is_sent`를 다시 읽어, 이미 true면 남이 실행한 것이라 그냥 빠진다. 선점(`is_sent=true`)과 실행이 한 트랜잭션이라 실행이 실패하면 선점도 롤백되고, 잠금을 기다리던 인스턴스가 다시 시도한다. 대신 진 쪽은 이긴 쪽의 실행이 끝날 때까지 기다린다. 대상 쪽 상태 재확인은 이것과 별개로 남는다 — 예약이 아닌 경로(사용자 취소 등)로 이미 상태가 넘어가 있을 수 있다.

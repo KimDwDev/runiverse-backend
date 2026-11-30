@@ -120,6 +120,45 @@ class ScheduledJobTest {
     }
 
     @Nested
+    @DisplayName("다시 걸기")
+    class RetryAt {
+
+        @Test
+        @DisplayName("같은 대상의 다음 시도를 새 예약으로 만들고 실행한 예약은 그대로 둔다")
+        void createsNewJobForNextAttempt() {
+            // given -> 강제 종료가 뛰는 사람이 남아 1분 뒤로 다시 건다
+            ScheduledJob job = ScheduledJob.builder()
+                    .scheduledJobId(7L)
+                    .target(JobTarget.of(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .build();
+            job.markSent(EXECUTE_AT.plusSeconds(1));
+
+            // when
+            ScheduledJob retry = job.retryAt(EXECUTE_AT.plusMinutes(1));
+
+            // then -> 새 행이라 ID가 없다. 같은 ID가 다른 시각으로 다시 오면 인스턴스의 타이머가 새 시각을 놓친다
+            assertThat(retry.isNew()).isTrue();
+            assertThat(retry.getTarget()).isEqualTo(job.getTarget());
+            assertThat(retry.getExecuteAt()).isEqualTo(EXECUTE_AT.plusMinutes(1));
+            assertThat(retry.isSent()).isFalse();
+            // 실행한 예약은 이력으로 남는다
+            assertThat(job.isSent()).isTrue();
+            assertThat(job.getExecuteAt()).isEqualTo(EXECUTE_AT);
+        }
+
+        @Test
+        @DisplayName("시각 없이는 다시 걸 수 없다")
+        void rejectsNullExecuteAt() {
+            // given
+            ScheduledJob job = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID, EXECUTE_AT);
+
+            // when & then
+            assertThatThrownBy(() -> job.retryAt(null)).isInstanceOf(ExecuteAtRequiredException.class);
+        }
+    }
+
+    @Nested
     @DisplayName("복원")
     class Restore {
 

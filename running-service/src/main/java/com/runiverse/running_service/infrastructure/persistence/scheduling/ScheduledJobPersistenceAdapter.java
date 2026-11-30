@@ -41,6 +41,20 @@ public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
     }
 
     @Override
+    public ScheduledJob saveRetry(ScheduledJob job) {
+        if (!job.isNew()) {
+            throw new IllegalStateException("이미 저장된 예약이다 — 다시 걸기는 새 예약으로 넣는다");
+        }
+        JobTarget target = job.getTarget();
+        ScheduledJobJpaEntity entity = ScheduledJobJpaEntity.create(
+                target.type(), target.id(), job.getExecuteAt());
+        entityManager.persist(entity);
+        // 커밋 뒤 타이머를 새 ID로 건다 — 여기서 채운다
+        entityManager.flush();
+        return toDomain(entity);
+    }
+
+    @Override
     public List<ScheduledJob> loadPending() {
         return entityManager.createQuery("""
                         SELECT job
@@ -71,6 +85,7 @@ public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
         entity.changeSent(job.isSent(), job.getSentAt().orElse(null));
     }
 
+    // 다시 건 예약이 있으면 행이 여럿이다 — 처음 예약 여부만 보므로 어느 행이든 같다
     private Optional<ScheduledJob> findBy(JobTarget target) {
         return entityManager.createQuery("""
                         SELECT job
@@ -79,6 +94,7 @@ public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
                         """, ScheduledJobJpaEntity.class)
                 .setParameter("type", target.type())
                 .setParameter("targetId", target.id())
+                .setMaxResults(1)
                 .getResultStream()
                 .findFirst()
                 .map(ScheduledJobPersistenceAdapter::toDomain);

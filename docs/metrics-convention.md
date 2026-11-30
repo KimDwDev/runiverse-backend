@@ -5,7 +5,7 @@
 ## 수집 구조
 
 - 앱은 Micrometer로 기록하고 `/actuator/prometheus`로 노출한다. Prometheus가 주기적으로 긁어 가고(pull), Grafana가 Prometheus를 조회한다.
-- 앱은 누적값만 들고 있다. Prometheus가 읽어 가도 지워지지 않고, 앱이 재시작할 때만 0으로 돌아간다. 시각별 기록은 Prometheus에 쌓이고, 증가 속도(`rate()`)는 Grafana에서 계산한다.
+- 앱은 누적값만 들고 있다(재시작하면 0) — 시각별 기록은 Prometheus에 쌓이고, 증가 속도(`rate()`)는 Grafana에서 계산한다.
 - 모든 메트릭에 공통 태그 `application=running-service`를 붙인다.
 
 ## 로그와 메트릭의 역할
@@ -35,6 +35,7 @@ runiverse.<프로토콜>.<대상>
 | `runiverse.http.requests` | 처리한 HTTP 요청 |
 | `runiverse.websocket.messages` | 받은 WebSocket 메시지 |
 | `runiverse.sse.events` | 보낸 SSE 이벤트 |
+| `runiverse.kafka.messages` | 받은 Kafka 메시지 (예정) |
 
 ### 핸들러 메트릭
 
@@ -68,6 +69,11 @@ runiverse.<도메인>.<기능 폴더>.<동작>
 | `target=<메트릭별 목록>` — 접근한 상태의 종류 | |
 | `phase=running\|finish` — 러닝 중 배치마다 도는 접근인지, 종료 때 한 번 도는 접근인지 | |
 | `operation=read\|write` | |
+| `code=<메트릭별 목록>` — WebSocket 닫기 코드, 목록 밖은 `unknown` | |
+| `stage=<메트릭별 목록>` — 연결이 어느 단계까지 왔는지 | |
+| `step=<메트릭별 목록>` — 한 처리 안의 단계 | |
+| `trigger=<메트릭별 목록>` — 처리를 일으킨 쪽 | |
+| `lane=<메트릭별 목록>` — 같은 일을 나눠 받는 줄(실행기) | |
 
 - `decision`은 `result`와 섞어 쓰지 않는다. `result`는 처리가 성공했는지, `decision`은 성공한 처리가 어느 쪽으로 판정했는지다. 값 목록은 메트릭마다 아래 직접 만드는 것 표에 적는다.
 
@@ -104,6 +110,10 @@ runiverse.<도메인>.<기능 폴더>.<동작>
 | `runiverse.http.requests` | `domain`, `method`, `uri`, `result`, `reason` |
 | `runiverse.websocket.messages` | `domain`, `event`, `result`, `reason` |
 | `runiverse.sse.events` | `domain`, `event`, `result`, `reason` |
+| `runiverse.kafka.messages` | `domain`, `event`, `result`, `reason` |
+| `runiverse.websocket.closes` | `domain`, `code` |
+| `runiverse.websocket.connections` | `domain`, `stage` |
+| `runiverse.sse.connections` | `domain` |
 
 - `uri`는 경로 템플릿이다. 매칭된 템플릿이 없으면(없는 경로, 보안 필터 거절) `UNKNOWN`이다.
 
@@ -131,7 +141,7 @@ runiverse.<도메인>.<기능 폴더>.<동작>
 |---|---|
 | `http.server.requests` | 엔드포인트별 **응답 시간**·상태 코드 |
 | `jvm.*`, `process.*` | 메모리·GC·스레드·CPU |
-| `hikaricp.*` | DB 커넥션 풀 |
+| `hikaricp.*` | DB 커넥션 풀 — `pool=main`(메인 서버 풀, `spring.datasource.hikari.pool-name`). 풀이 바닥났는지는 `pending`·`timeout`, 오래 쥐는지는 `usage`(누수 감지 10초는 로그로) |
 | `lettuce.*` | Redis 명령 |
 | `logback.events` | 레벨별 로그 수 — ERROR 증가 알림에 쓴다 |
 
@@ -145,12 +155,44 @@ runiverse.<도메인>.<기능 폴더>.<동작>
 | `runiverse.auth.oauthlogin` | Counter | `OauthLoginHandler` → `AuthMetricAdapter` | 사용 중 — `provider=google\|kakao\|apple\|unknown`, `result`, `reason` |
 | `runiverse.websocket.messages` | Counter | 러닝 WebSocket 핸들러 | 예정 |
 | `runiverse.sse.events` | Counter | 매칭 스트림 연결 | 예정 |
-| `runiverse.running.finish.filtered` | DistributionSummary (baseUnit `meters`) | `RunningFinisher` → `RunningMetricAdapter` | 사용 중 — `filter=pause\|accuracy\|spike\|gap\|stop`. 종료 확정 1건당(기록이 생기지 않는 종료 포함) 트랙 필터 단계별로 뺀 거리(feature-spec 트랙 필터). 0도 기록한다. 히스토그램을 켠다(1~10,000m). 판정값 조정용 |
-| `runiverse.running.finish.gaps` | Counter | `RunningFinisher` → `RunningMetricAdapter` | 사용 중 — `decision=accepted\|rejected`. 관측 안 된 칸의 인정·거부 수 |
-| `runiverse.running.location.goal` | Counter | `RunningFinisher`(자동 종료) → `RunningMetricAdapter` | 사용 중 — `decision=finished\|pending`. 러닝 중 누적이 목표를 넘은 배치에서 확정 거리로 끝냈는지, 미달이라 미뤘는지 |
-| `runiverse.running.finish.goalpending` | DistributionSummary (baseUnit `meters`) | `RunningFinisher`(`forced=false` 종료) → `RunningMetricAdapter` | 사용 중 — `forced=false` 종료를 미뤘을 때의 남은 거리(`RUNNING_GOAL_PENDING`의 `remainingMeters`). 화면 거리와 서버 확정 거리가 얼마나 어긋나는지 본다. 히스토그램을 켠다(1~10,000m) |
+| `runiverse.running.finish.filtered` | DistributionSummary (baseUnit `meters`) | `RunningFinishSteps`(판정) → `RunningMetricAdapter` | 사용 중 — `filter=pause\|accuracy\|spike\|gap\|stop`. 종료 확정 1건당(기록이 생기지 않는 종료 포함) 트랙 필터 단계별로 뺀 거리(feature-spec 트랙 필터). 0도 기록한다. 히스토그램을 켠다(1~10,000m). 판정값 조정용 |
+| `runiverse.running.finish.gaps` | Counter | `RunningFinishSteps`(판정) → `RunningMetricAdapter` | 사용 중 — `decision=accepted\|rejected`. 관측 안 된 칸의 인정·거부 수 |
+| `runiverse.running.location.goal` | Counter | `RunningFinishSteps`(자동 종료 판정) → `RunningMetricAdapter` | 사용 중 — `decision=finished\|pending`. 러닝 중 누적이 목표를 넘은 배치에서 확정 거리로 끝냈는지, 미달이라 미뤘는지. `pending`이 목표 근처 배치마다 남는 잠금 판정(D-80의 대가) 횟수다 — 사용자 종료(`forced=false`)를 미룬 것은 `runiverse.running.finish.goalpending`이 센다 |
+| `runiverse.running.finish.goalpending` | DistributionSummary (baseUnit `meters`) | `RunningFinishSteps`(`forced=false` 종료 판정) → `RunningMetricAdapter` | 사용 중 — `forced=false` 종료를 미뤘을 때의 남은 거리(`RUNNING_GOAL_PENDING`의 `remainingMeters`). 화면 거리와 서버 확정 거리가 얼마나 어긋나는지 본다. 히스토그램을 켠다(1~10,000m) |
+| `runiverse.running.finish.inprogress` | Counter | `RunningFinisher` → `RunningMetricAdapter` | 사용 중 — `trigger=user\|goal`. 끝내기 임대를 잡지 못한 종료 수 — 다른 종료(다시 붙기 전 소켓·강제 종료 워커 등)가 같은 러닝을 끝내는 중이다(D-82). `goal`은 목표 도달 자동 종료, `user`는 `RunningFinisher.finish`를 거친 나머지 전부다(`RUNNING_FINISH`·강제 종료 워커·탈퇴 정리를 가르지 않는다). `RUNNING_FINISH`는 `RUNNING_TRACK_UNAVAILABLE`로 답하므로 저장소 장애와 이 값으로 가른다 |
+| `runiverse.running.room.dropped` | Counter | `RunningRoomMessageDropHandler`(러닝 방 채널 두 실행기의 거절 처리) | 사용 중 — `lane=replaceable\|control`, `event=progress\|combo\|finished\|supersede\|unknown`. 러닝 방 채널(`running:room:*`) 대기 줄이 꽉 차 버린 메시지 수(D-87). `replaceable`은 다음 배치가 덮어쓰는 진행 · 콤보, `control`은 다시 오지 않는 `FINISHED` · `SUPERSEDE`다 — `control`이 0이 아니면 상대 화면이 틀린 채 남았다. 로그는 처음 한 번, 그 뒤 10초에 한 줄로 모으므로 정확한 총량은 이 값으로 본다. 서버가 꺼지는 중 실행기가 거절한 메시지도 센다(로그는 남기지 않는다) — 종료 직전에 늘어난 값은 넘침이 아니다(F7) |
+| `runiverse.running.room.queue` | Gauge | `RunningChannelConfig`(두 실행기) | 사용 중 — `lane=replaceable\|control`. 지금 대기 줄에 선 메시지 수. 버림 카운터는 이미 넘친 뒤라 넘치기 전 신호로 본다. 용량은 `running-room-listener.queue-capacity` · `control-queue-capacity` |
 | `runiverse.running.state.access` | Timer | 러닝 상태 어댑터 → `RunningStateMeter` | 사용 중 — `store=redis\|db`, `target=track\|distance\|status\|combo_snapshot\|combo_pair\|combo_segment`, `phase=running\|finish`, `operation=read\|write`, `result`. 러닝 상태 저장소 왕복의 횟수·시간. 같은 부하를 `store`만 바꿔 돌려 Redis와 DB를 비교한다. 히스토그램을 켠다(100µs~5s — Redis가 1ms 아래라 기본 하한이면 분포가 첫 칸에 몰린다) |
 | `runiverse.running.state.loaded` | DistributionSummary (baseUnit `items`) | 러닝 상태 어댑터(종료 집계 읽기) → `RunningStateMeter` | 사용 중 — `store=redis\|db`, `target=track\|combo_segment`. 종료 때 러닝 하나치를 통째로 읽은 개수(좌표 수, 콤보 구간 수). 저장소 물리 단위(stream 엔트리·행)가 아니라 논리 단위로 센다. `state.access`의 시간과 나눠 1,000개당 시간으로 저장소를 비교한다. 히스토그램을 켠다(1~30,000) |
+| `runiverse.websocket.connections` | Gauge | `RunningWebSocketHandler`(연결 수립·종료)·`RunningSessionRegistryAdapter`(명부 크기) | 예정 — `domain=running`, `stage=open\|started`. 인스턴스마다 지금 열린 러닝 소켓 수(`open`)와 `RUNNING_START`를 마친 세션 수(`started`). 배포 때 끊기는 인원, 계획 종료가 끝났는지, 자동 확장 신호로 본다. 이름은 정하지 않음 — `…sessions.active` 꼴과 함께 [msa/running-session-server/verification.md](msa/running-session-server/verification.md) 「정하지 않은 것」 1에서 정한다 |
+| `runiverse.sse.connections` | Gauge | `AppStreamRegistryAdapter`·`MatchStreamRegistryAdapter` | 예정 — `domain=app\|match`. 인스턴스마다 지금 열린 SSE 연결 수 |
+| `runiverse.websocket.closes` | Counter | `RunningWebSocketHandler.afterConnectionClosed` | 예정 — `domain=running`, `code=1000\|1001\|1006\|1009\|1011\|4001\|4500\|unknown`(목록 밖 코드는 `unknown`). 닫힌 러닝 연결 수 — 배포·장애 때 끊김을 close code별로 본다 |
+| `runiverse.running.start` | Counter | `StartRunningHandler` → `RunningMetricAdapter` | 예정 — `decision=first\|reconnect`. 처리한 `RUNNING_START` 중 참가자가 `JOINED`였으면 `first`, 이미 `RUNNING`이면 `reconnect`(재연결·앱 재시작). 배포·장애 뒤 재연결 몰림을 본다 |
+| `runiverse.running.location.gaps` | Counter | `UpdateRunningLocationHandler` → `RunningMetricAdapter` | 예정 — 배치의 첫 새 좌표 `sequence`가 서버가 받은 마지막 `sequence` + 1보다 클 때 1. 러닝 중 서버 트랙에 빈 순번이 생긴 횟수(재시작·장애로 잃은 좌표, 재전송 누락). 종료 때 칸 단위로 세는 `runiverse.running.finish.gaps`와 다르다 |
+| `runiverse.running.finish.step` | Timer | `RunningFinishSteps`(판정·확정)·`RunningFinisher`(봉인) → `RunningMetricAdapter` | 예정 — `step=lock_player\|lock_room\|load_weight\|load_track\|filter\|analyze\|upload_track\|load_weather\|insert_record\|update_avg_pace`, `trigger=user\|goal\|force\|account_deletion`, `result`. 끝내기 한 건 안의 단계별 시간 — 잠금·커넥션을 쥔 판정·확정과 임대만 쥔 봉인(`analyze`·`upload_track`·`load_weather`)이 끝내기 시간을 얼마나 차지하는지 본다(D-82, [PREREG](../load_test/msa/PREREG.md) 「후보 기준」 `K-SC9-5`). 탈퇴 정리는 탈퇴 트랜잭션 안에서 불러 봉인도 잠금을 쥔 채 돈다([msa/running-session-server/migration.md](msa/running-session-server/migration.md) 「지금 얽힌 곳」). `lock_player`·`lock_room`은 판정과 확정에서 한 번씩 잰다. `force`·`account_deletion`을 가르려면 호출하는 쪽이 출처를 넘겨야 한다 — 지금 `RunningFinisher`는 `forced`와 목표 도달만 안다. 히스토그램을 켠다 |
+| `runiverse.running.combo.breaks` | Counter | `UpdateRunningComboJudge` → `RunningMetricAdapter` | 예정 — `decision=finished\|paused\|standing\|apart`. 판정이 끊은 콤보 수와 갈래(`RunningComboEvaluator` 판정 순서). 연결이 끊긴 동안은 콤보를 붙잡아 두므로, 재연결 뒤 `apart`가 느는지로 끊김이 콤보를 깼는지 본다 |
+| `runiverse.running.replica.lag` | Timer | 메인의 러닝 결과 반영(inbox) → 기록 포트 | 예정 — `event`(결과 이벤트 종류, 이름은 계약을 정할 때), `result`. 러닝 DB 커밋 시각(이벤트 발생 시각)부터 메인 사본 반영 커밋까지 — 종료 뒤 최종 일관 창의 길이다. 히스토그램을 켠다. 복제 슬롯 지연은 인프라 지표다([msa/platform.md](msa/platform.md) 「관측」). `replica`는 기능 폴더가 아직 없다 — 기능 폴더 이름은 반영 inbox 핸들러를 만들 때 맞춘다 |
+| `runiverse.running.replica.missing` | Gauge | 대조 작업 → 기록 포트 | 예정 — 마지막 대조에서 러닝 DB에는 있고 메인 사본에는 없는 기록 수(유예 시간이 지난 것만). 0이어야 한다 — 0이 아니면 알람([msa/running-session-server/consistency.md](msa/running-session-server/consistency.md) 「대조」). `replica`는 기능 폴더가 아직 없다 — 기능 폴더 이름은 대조 작업을 만들 때 맞춘다 |
+| `runiverse.kafka.messages` | Counter | Kafka 리스너(받는 쪽) | 예정 — `domain`, `event`(토픽 이름에서 `{env}.`를 뺀 것), `result`, `reason`. 받은 메시지 수 — 건너뛰거나 따로 모은 메시지는 `failure`다. 건너뜀 알람을 여기에 건다([msa/decisions.md](msa/decisions.md) D-51) |
+
+- 위 예정 행 중 `websocket.connections`부터 `kafka.messages`까지는 러닝 세션 분리 검증이 쓴다 — 어디에 쓰는지는 [msa/running-session-server/verification.md](msa/running-session-server/verification.md) 「지표」. 세션 서버가 기록하게 돼도 이름·태그는 바꾸지 않는다 — 서버는 공통 태그 `application`으로 가른다.
+
+## 알람
+
+메트릭에 거는 알람과 울렸을 때 볼 것이다. 규칙은 모니터링 쪽 Grafana에 건다 — 이 표가 정본이고 저장소 밖 설정은 이 표를 따른다.
+
+| 조건 | 등급 | 뜻 | 울리면 |
+|---|---|---|---|
+| `runiverse.running.room.dropped{lane="control"}` 5분 증가 ≥ 1 | 즉시 | `FINISHED` · `SUPERSEDE`를 잃었다 — 상대 화면에 '뛰는 중'이 남거나 옛 소켓이 남는다(스스로 바로잡히지 않는다) | 아래 「버림 원인 가르기」 |
+| `runiverse.running.room.queue{lane="control"}` ≥ `control-queue-capacity`의 50%, 1분 지속 | 경고 | 작은 줄이 넘치기 직전 | 같다 |
+| `runiverse.running.room.dropped{lane="replaceable"}` 5분 증가 > 0 | 경고 | 몰림 — 진행 · 콤보가 잠깐 늦다(다음 배치가 덮어쓴다). 반복되면 증설 검토 | 같다 |
+| `runiverse.running.room.queue{lane="replaceable"}` ≥ `queue-capacity`의 80%, 1분 지속 | 경고 | 큰 줄이 넘치기 직전 | 같다 |
+
+**버림 원인 가르기** — 같은 시각의 `[러닝] 방 채널 메시지 전달 건너뜀` 로그(큰 줄 WARN, 작은 줄 ERROR)를 본다.
+1. `completedSinceLog`가 크고 `activeThreads`가 스레드 수와 같다 → **양이 많다**. 스레드 · 대기 줄을 환경 변수(`RUNNING_ROOM_LISTENER_*`)로 늘리거나 인스턴스를 늘린다.
+2. `completedSinceLog`가 작고 `busyAt`이 WebSocket 전송(`sendMessage` 등)이다 → **전송이 막혔다**. 느린 클라이언트 · 네트워크를 본다 — 늘려도 다시 찬다.
+3. `busyAt`이 그 밖(Redis · DB 등)이다 → 그 저장소 지연을 본다.
+4. 작은 줄 ERROR의 `lastRoomId` · `lastEvent`로 영향받은 방을 찾는다.
 
 ## 노출
 
