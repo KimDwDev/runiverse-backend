@@ -505,6 +505,29 @@ class MultiInstanceE2eTest extends E2eTestSupport {
         }
 
         @Test
+        @DisplayName("[F7] 다른 인스턴스에서 온 러닝 방 메시지는 전용 실행기(running-room-*)가 처리한다")
+        void runningRoomMessagesUseDedicatedExecutor() {
+            // given - 철수는 인스턴스 1, 영희는 인스턴스 2에 붙은 같은 방
+            TestUser chulsu = signUpAndOnboard();
+            TestUser younghee = signUpAndOnboard();
+            int room = apply(one(), chulsu, TOMORROW.atTime(20, 0), 10000).number("runningRoomId");
+            assertThat(apply(two(), younghee, TOMORROW.atTime(20, 0), 10000).number("runningRoomId")).isEqualTo(room);
+            executeSql("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
+                    + "- interval '1 minute' WHERE running_room_id = " + room);
+            try (RunningWebSocket chulsuSocket = startOn(one(), chulsu, room);
+                 RunningWebSocket youngheeSocket = startOn(two(), younghee, room)) {
+
+                // when - 철수의 진행이 방 채널로 인스턴스 2에 간다
+                chulsuSocket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", track(10)));
+                youngheeSocket.await("RUNNING_PROGRESS_UPDATED", FINISH_TIMEOUT);
+
+                // then - 전달은 공용 컨테이너로도 되므로 기능만으로는 가를 수 없다. 공용 컨테이너가 @Primary라
+                //        구독이 이름만으로 붙으면 메시지마다 새 스레드로 돌고 상한 · 버림 처리가 쓰이지 않는다(리뷰 지적)
+                assertThat(secondInstanceThreadNames()).anyMatch(name -> name.startsWith("running-room-"));
+            }
+        }
+
+        @Test
         @DisplayName("[F6] 두 인스턴스 모두 liveness · readiness가 토큰 없이 UP이다")
         void probesUpOnBothInstances() {
             for (String baseUrl : List.of(one(), two())) {

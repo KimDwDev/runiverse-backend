@@ -417,6 +417,16 @@ public abstract class E2eTestSupport {
         throw new IllegalStateException("두 번째 인스턴스가 %s 안에 다시 뜨지 않았습니다".formatted(startupTimeout));
     }
 
+    /**
+     * 두 번째 인스턴스의 JVM 스레드 이름을 읽는다(리눅스 스레드 이름, 15자에서 잘린다).
+     * 메시지가 오갔다는 것만으로는 어느 실행기가 처리했는지 알 수 없을 때 — 전용 실행기의 이름 접두사로 확인한다
+     */
+    protected static List<String> secondInstanceThreadNames() {
+        String output = run(List.of("docker", "exec", SECOND_APP_CONTAINER, "sh", "-c",
+                "for t in /proc/1/task/*; do cat \"$t/comm\" 2>/dev/null; done"), "두 번째 인스턴스 스레드 이름");
+        return output.lines().map(String::trim).filter(line -> !line.isEmpty()).toList();
+    }
+
     protected static String secondContainerLogs() {
         return run(List.of("docker", "logs", SECOND_APP_CONTAINER), "두 번째 인스턴스 로그");
     }
