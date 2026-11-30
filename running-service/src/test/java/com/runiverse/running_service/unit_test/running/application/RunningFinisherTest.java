@@ -13,6 +13,7 @@ import com.runiverse.running_service.application.running.common.RunningFinisher;
 import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningFinishInProgressException;
+import com.runiverse.running_service.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_service.application.running.exception.RunningNotStartableException;
 import com.runiverse.running_service.application.running.exception.RunningRoomNotFoundException;
 import com.runiverse.running_service.application.running.port.out.CreateRunningRecordPort;
@@ -1468,6 +1469,20 @@ public class RunningFinisherTest {
             // 기다리지도 잠그지도 않는다 — 앞 요청이 쥔 임대를 잠금을 쥔 채 기다리면 교착이다
             verifyNoInteractions(lockRunningPlayerPort, lockRunningRoomPort, loadRunningTrackPort);
             verify(recordRunningMetricPort).finishInProgress(false);
+            verify(finishLeasePort, never()).release(anyLong(), any(), any());
+        }
+
+        @Test
+        @DisplayName("임대를 잡다 Redis가 끊기면 트랙 저장소 장애로 돌려보내고, 잠그지도 놓지도 않는다")
+        void propagatesTrackUnavailableWhenLeaseStoreFails() {
+            // given - 끝내기의 첫 Redis 호출이 실패한다. 어댑터가 트랙 읽기와 같은 예외로 바꿔 던진다
+            given(finishLeasePort.tryAcquire(ROOM_ID, USER)).willThrow(new RunningTrackUnavailableException());
+
+            // when & then - RUNNING_TRACK_UNAVAILABLE로 나가 앱이 잠시 뒤 RUNNING_FINISH를 다시 보낸다(탈퇴는 503)
+            assertThatThrownBy(() -> finisher.finish(ROOM_ID, USER_ID, true))
+                    .isInstanceOf(RunningTrackUnavailableException.class);
+            verifyNoInteractions(lockRunningPlayerPort, saveGpsTrackPort, loadWeatherPort);
+            // 잡은 토큰이 없으니 놓을 것도 없다
             verify(finishLeasePort, never()).release(anyLong(), any(), any());
         }
 

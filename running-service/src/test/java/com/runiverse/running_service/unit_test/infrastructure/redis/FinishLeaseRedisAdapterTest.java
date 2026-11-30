@@ -1,5 +1,6 @@
 package com.runiverse.running_service.unit_test.infrastructure.redis;
 
+import com.runiverse.running_service.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.infrastructure.redis.running.FinishLeaseProperties;
 import com.runiverse.running_service.infrastructure.redis.running.FinishLeaseRedisAdapter;
@@ -12,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -24,6 +26,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -88,6 +91,19 @@ public class FinishLeaseRedisAdapterTest {
 
         // when & then
         assertThat(adapter.tryAcquire(ROOM_ID, new UserId(USER_ID))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Redis가 끊기면 트랙 저장소 장애로 바꿔 던진다")
+    void wrapsRedisFailureAsTrackUnavailable() {
+        // given - 끝내기의 첫 Redis 호출이다. 그대로 올리면 RUNNING_FINISH는 INTERNAL_SERVER_ERROR, 탈퇴는 500이 된다
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(eq(KEY), anyString(), eq(TTL)))
+                .thenThrow(new RedisConnectionFailureException("down"));
+
+        // when & then - 트랙 읽기와 같은 예외라 앱은 RUNNING_TRACK_UNAVAILABLE로 다시 보내고 탈퇴는 503이다
+        assertThatThrownBy(() -> adapter.tryAcquire(ROOM_ID, new UserId(USER_ID)))
+                .isInstanceOf(RunningTrackUnavailableException.class);
     }
 
     @Test

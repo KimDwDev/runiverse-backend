@@ -1,9 +1,11 @@
 package com.runiverse.running_service.infrastructure.redis.running;
 
+import com.runiverse.running_service.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_service.application.running.port.out.FinishLeasePort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.infrastructure.redis.RedisKey;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -14,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class FinishLeaseRedisAdapter implements FinishLeasePort {
@@ -27,8 +30,16 @@ public class FinishLeaseRedisAdapter implements FinishLeasePort {
     @Override
     public Optional<String> tryAcquire(Long runningRoomId, UserId userId) {
         String token = UUID.randomUUID().toString();
-        Boolean acquired = redisTemplate.opsForValue()
-                .setIfAbsent(key(runningRoomId, userId), token, properties.ttl());
+        Boolean acquired;
+        try {
+            acquired = redisTemplate.opsForValue()
+                    .setIfAbsent(key(runningRoomId, userId), token, properties.ttl());
+        } catch (RuntimeException e) {
+            // 끝내기의 첫 Redis 호출이다 — 트랙 읽기(RunningTrackRedisAdapter)와 같은 저장소 장애로 바꾼다.
+            // 그대로 올리면 RUNNING_FINISH는 INTERNAL_SERVER_ERROR(앱이 다시 보내지 않는다), 러닝 중 탈퇴는 500이 된다
+            log.error("[러닝] 끝내기 임대 잡기 실패: Redis 오류 - roomId={}, userId={}", runningRoomId, userId.value(), e);
+            throw new RunningTrackUnavailableException();
+        }
         return Boolean.TRUE.equals(acquired) ? Optional.of(token) : Optional.empty();
     }
 
