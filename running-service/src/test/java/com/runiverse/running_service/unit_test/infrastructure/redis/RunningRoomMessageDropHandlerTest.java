@@ -167,6 +167,43 @@ class RunningRoomMessageDropHandlerTest {
     }
 
     @Test
+    @DisplayName("막힌 위치는 일하는 줄 스레드의 스택 맨 위와 우리 코드의 첫 칸이다")
+    void reportsWhereBusyThreadIsStuck() throws InterruptedException {
+        // given -> 실제 스레드 덤프를 쓴다. 줄 스레드 이름으로 찾으므로 실제 접두어를 쓴다
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(QUEUE_CAPACITY);
+        executor.setThreadNamePrefix(RunningRoomLane.REPLACEABLE.threadNamePrefix());
+        executor.setRejectedExecutionHandler(
+                new RunningRoomMessageDropHandler(RunningRoomLane.REPLACEABLE, QUEUE_CAPACITY, registry));
+        executor.initialize();
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch started = new CountDownLatch(1);
+        executor.execute(new RunningRoomTask("progress", ROOM_ID, () -> {
+            started.countDown();
+            awaitQuietly(release);
+        }));
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        executor.execute(task("progress"));
+        LogCapture log = LogCapture.of(RunningRoomMessageDropHandler.class);
+
+        try {
+            // when
+            executor.execute(task("progress"));
+
+            // then -> 맨 위는 JDK 잠금 대기, 어디서 불렀는지는 우리 코드 칸(이 테스트의 대기)이 알려 준다
+            assertThat(log.messages(Level.WARN)).singleElement().asString()
+                    .contains("busyAt=")
+                    .contains(" @ RunningRoomMessageDropHandlerTest.awaitQuietly");
+        } finally {
+            release.countDown();
+            executor.shutdown();
+            log.stop();
+        }
+    }
+
+    @Test
     @DisplayName("서버가 꺼지는 중 거절한 메시지는 세기만 하고 로그는 남기지 않는다")
     void countsWithoutLoggingDuringShutdown() throws InterruptedException {
         // given

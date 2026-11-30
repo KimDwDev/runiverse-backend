@@ -27,7 +27,8 @@ public class RunningRoomMessageDropHandler implements RejectedExecutionHandler {
     public static final String DROPPED = "runiverse.running.room.dropped";
     private static final String UNKNOWN = "unknown";
     private static final long LOG_INTERVAL_MILLIS = 10_000;
-    private static final int BUSY_FRAMES = 4;
+    private static final int BUSY_FRAMES = 3;
+    private static final String APP_PACKAGE = "com.runiverse.";
 
     private final RunningRoomLane lane;
     private final int queueCapacity;
@@ -106,19 +107,34 @@ public class RunningRoomMessageDropHandler implements RejectedExecutionHandler {
                 pool.getActiveCount(), pool.getPoolSize(), completedSinceLog, busyAt);
     }
 
-    // 일하는 중인 이 줄 스레드 하나의 스택 맨 위 — 대기 줄에서 기다리는(쉬는) 스레드는 건너뛴다.
-    // 스레드 덤프라 10초에 한 번, 넘칠 때만 뜬다
+    // 일하는 중인 이 줄 스레드 하나가 멈춘 곳 — 스택 맨 위 몇 칸과 우리 코드의 첫 칸.
+    // 맨 위는 JDK 안(소켓 쓰기 · 잠금 대기)이라 어디서 불렀는지는 우리 코드 칸이 알려 준다.
+    // 대기 줄에서 기다리는(쉬는) 스레드는 건너뛴다. 스레드 덤프라 10초에 한 번, 넘칠 때만 뜬다
     private static String busyAt(RunningRoomLane lane) {
         return Thread.getAllStackTraces().entrySet().stream()
                 .filter(entry -> entry.getKey().getName().startsWith(lane.threadNamePrefix()))
                 .map(Map.Entry::getValue)
                 .filter(stack -> stack.length > 0 && !isIdle(stack))
                 .findFirst()
-                .map(stack -> Arrays.stream(stack)
-                        .limit(BUSY_FRAMES)
-                        .map(frame -> simpleName(frame.getClassName()) + "." + frame.getMethodName())
-                        .collect(Collectors.joining(" <- ")))
+                .map(RunningRoomMessageDropHandler::describe)
                 .orElse("none");
+    }
+
+    private static String describe(StackTraceElement[] stack) {
+        String top = Arrays.stream(stack)
+                .limit(BUSY_FRAMES)
+                .map(RunningRoomMessageDropHandler::frame)
+                .collect(Collectors.joining(" <- "));
+        return Arrays.stream(stack)
+                .filter(frame -> frame.getClassName().startsWith(APP_PACKAGE))
+                .filter(frame -> !frame.getClassName().equals(RunningRoomTask.class.getName()))
+                .findFirst()
+                .map(frame -> top + " @ " + frame(frame))
+                .orElse(top);
+    }
+
+    private static String frame(StackTraceElement frame) {
+        return simpleName(frame.getClassName()) + "." + frame.getMethodName();
     }
 
     private static boolean isIdle(StackTraceElement[] stack) {
