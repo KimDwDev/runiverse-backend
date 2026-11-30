@@ -122,7 +122,7 @@ RUNNING_FINISH ──┐
 | 같은 인스턴스에서 갈아타기 | `RegisterRunningSessionHandler`가 연결표에서 옛 연결을 꺼내 바로 `4001`로 닫는다. 옛 연결의 종료 처리는 '내 연결일 때만 정리' 가드에 걸려 건너뛴다 |
 | 다른 인스턴스로 다시 붙기 | 새 연결이 먼저 붙고 방 채널에 `SUPERSEDE`(이긴 연결 ID)를 발행한다. 인스턴스마다 자기 표만 보고 진 연결을 닫는다(`CloseSupersededSessionHandler`). A(1) → B(2) → C(1)로 이어 붙어도 C만 남는다 — 앱 두 대 E2E(11-11) |
 | 늦게 도는 종료 처리 | `RemoveRunningSessionHandler`는 자기 연결이 빠졌을 때만 명부에서 빼고 `DISCONNECTED`를 알린다. `FINISHED` 뒤에는 바뀌지 않는다 (I3) |
-| 같은 러너의 끝내기가 두 인스턴스에서 겹침 | 임대가 Redis 키라 인스턴스를 넘어 보인다 — 늦은 `RUNNING_FINISH`는 `RUNNING_TRACK_UNAVAILABLE`로 재전송을 받고, 기록은 하나다(확정의 재확인 · `running_records` UNIQUE) (D-82) — 앱 두 대 E2E(11-25) |
+| 같은 러너의 끝내기가 두 인스턴스에서 겹침 | 임대가 Redis 키라 인스턴스를 넘어 보인다 — 늦은 `RUNNING_FINISH`는 `RUNNING_TRACK_UNAVAILABLE`로 거절된다 — 앱은 자동으로 다시 보내지 않고 '다시 길게 눌러주세요'로 안내해 사용자가 다시 누른다. 기록은 하나다(확정의 재확인 · `running_records` UNIQUE) (D-82) — 앱 두 대 E2E(11-25) |
 | 강제 종료 알람을 여러 인스턴스가 타이머로 든다 | 예약 행 잠금 + `is_sent` · 실행 시각 확인으로 하나만 돈다. 다시 건 예약은 커밋 뒤 모든 인스턴스에 타이머로 퍼져, 워커 도중 인스턴스가 내려가도 1분 뒤 다른 인스턴스나 재기동 복구가 이어받는다 (D-83) — 재기동 복구는 앱 두 대 E2E(11-25, 두 번째 인스턴스를 SIGTERM으로 재시작) |
 
 - **알고 두는 것 — 늦은 `DISCONNECTED`** — 다른 인스턴스로 다시 붙으면 옛 인스턴스의 종료 콜백이 가드를 통과해(그 인스턴스 표에는 아직 옛 연결이 있다) `DISCONNECTED`를 알린다. 상대 화면은 다음 좌표(약 10초)에 `RUNNING`으로 돌아온다 — api-spec 5-D가 허용한다. 고칠 안은 `CloseSupersededSessionHandler`가 닫기 전에 표에서 빼고 명부에서 나가는 것이다(매칭 `CloseSupersededMatchStreamHandler`와 같은 모양). k6에서는 `false_disconnected_broadcast`로 센다.
