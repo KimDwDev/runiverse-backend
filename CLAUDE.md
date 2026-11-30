@@ -21,6 +21,7 @@ cd running-service
 - `docs/code-convention.md` — 네이밍·주석·테스트 규칙 / `docs/git-convention.md` — 커밋·브랜치·PR 규칙 / `docs/api-convention.md` — API 표면 규칙 (에러 포맷·페이지네이션·인증·단위 접미사)
 - `docs/logging-convention.md` — 로그 메시지 형식·도메인 태그·레벨 기준·레이어별 규칙·금지 항목 (로그를 쓰거나 고칠 때 필독)
 - `docs/metrics-convention.md` — 메트릭 이름·태그·계측 종류·기록 위치·노출 규칙 (메트릭을 만들거나 고칠 때 필독)
+- `docs/operations/maintenance-checklist.md` — 앱 서버를 모두 내리는 작업(손 DDL·Redis 교체·긴급 점검)의 전·후 체크리스트 (배포 전 손으로 할 일이 생기면 여기에 추가)
 - `docs/msa/` — 서비스 사이 구조(Kafka·아웃박스/inbox·CDC), 서비스별 설계(`running-session-server/`·`ai-server/`), 결정 기록·플랫폼·EKS (서비스 사이 이벤트·Kafka·인프라, 러닝 세션 분리 작업 때 필독, `README.md`부터 — 러닝 세션 분리의 진행 단계·다음 작업·막힌 것은 `running-session-server/README.md`)
 - `load_test/msa/` — 러닝 세션 분리 검증 k6(2차 캠페인), 판정 기준은 `PREREG.md`에만
 - `docs/api-spec.md` — API 명세 / `docs/erd.md` — DB 스키마 / `docs/feature-spec.md` — 기능 명세·도메인 제약

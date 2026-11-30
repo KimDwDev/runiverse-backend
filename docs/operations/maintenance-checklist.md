@@ -1,0 +1,46 @@
+# 점검 체크리스트
+
+앱 서버를 **모두** 내리거나 오래 멈추는 작업 때 따른다 — 손으로 하는 DDL, Redis 교체, 긴급 점검, 인스턴스 전체 교체. 한 대씩 바꾸는 롤링 배포는 해당하지 않는다. 규칙의 이유는 [msa/platform.md](../msa/platform.md) 「Redis」, 강제 종료 동작은 [msa/decisions.md](../msa/decisions.md) D-83 「상한」.
+
+주소 · 계정 · 비밀값은 여기에 적지 않는다. SQL은 운영 DB가 UTC라 시각을 쓰지 않고 상태로만 본다.
+
+## 전
+
+- [ ] **배포 전에 손으로 할 DDL이 있는가** — PR 본문 「배포」 칸을 본다. 있으면 앱보다 먼저 적용한다(새 코드가 옛 스키마에서 돌면 실패하는 경우가 있다).
+  - 2026-11-30 `scheduled_jobs` UNIQUE를 `(job_type, target_id, execute_at)`으로 — 옛 2컬럼 UNIQUE면 강제 종료 다시 걸기의 새 행 INSERT가 실패한다([erd.md](../erd.md) `scheduled_jobs`).
+    ```sql
+    -- 지금 정의 확인
+    SELECT conname, pg_get_constraintdef(oid)
+    FROM pg_constraint
+    WHERE conrelid = 'scheduled_jobs'::regclass AND contype = 'u';
+
+    -- UNIQUE (job_type, target_id)이면 바꾼다 — 한 트랜잭션이라 UNIQUE가 없는 순간이 없다
+    BEGIN;
+    ALTER TABLE scheduled_jobs DROP CONSTRAINT uk_scheduled_job;
+    ALTER TABLE scheduled_jobs ADD CONSTRAINT uk_scheduled_job UNIQUE (job_type, target_id, execute_at);
+    COMMIT;
+    ```
+    되돌릴 때는 코드만 되돌린다 — 다시 건 행이 생긴 뒤에는 2컬럼 UNIQUE를 다시 걸 수 없다.
+- [ ] **뛰고 있는 방이 있는가**
+  ```sql
+  SELECT status, count(*) FROM running_rooms WHERE status IN ('STARTED', 'MATCHED') GROUP BY status;
+  ```
+  - 0이면 진행한다.
+  - 0이 아니면 가능한 한 미룬다 — 러닝 트랙은 마지막 좌표부터 7시간 뒤 Redis에서 지워지고, 그 뒤 끝나는 러닝은 기록 없이 상태만 확정된다.
+- [ ] **0이 아닌데 미룰 수 없으면 러닝 키의 만료를 늘린다** — 앱 서버를 내리기 **전에**. 예상 작업 시간보다 넉넉히(기본 24시간).
+  ```bash
+  # REDISCLI_AUTH로 비밀번호를 넘긴다 — 명령줄에 적지 않는다
+  for pattern in 'running:track:*' 'running:combo:*'; do
+    redis-cli --scan --pattern "$pattern" | while read -r key; do redis-cli EXPIRE "$key" 86400 > /dev/null; done
+  done
+  ```
+  - `running:finish-lease:*`(끝내기 임대, 30초)는 늘리지 않는다 — 늘린 만큼 그 러너의 끝내기가 막힌다.
+  - 백업(AOF · RDB 복사)으로 대신하지 않는다 — 만료가 시각으로 저장돼 되살려도 지난 키는 바로 지워진다.
+- [ ] **Redis 서버를 바꿔 끼우는 작업이면** 뛰는 방 0일 때만 한다 — 늘린 키도 새 서버로 가지 않는다([msa/platform.md](../msa/platform.md) 「Redis」).
+
+## 뒤
+
+- [ ] 모든 인스턴스의 readiness가 UP이다 — `/api/v1/actuator/health/readiness`.
+- [ ] 밀린 강제 종료가 돌았다 — 부팅 복구가 지난 예약을 바로 실행한다. 다음 ERROR가 있으면 그 `roomId` · `userId`를 손으로 정리한다(다음 알람이 없다).
+  - `[러닝] 강제 종료 러너 처리 실패: 다시 걸기 기간 초과로 다시 하지 않음`
+- [ ] 뛰는 방이 남지 않았다 — 「전」의 SQL을 다시 돌려 작업 전보다 늘어난 `STARTED`가 없는지 본다. 남아 있으면 그 방의 `RUNNING_FORCE_FINISH` 예약이 미실행(`is_sent = false`)으로 있는지 본다.
