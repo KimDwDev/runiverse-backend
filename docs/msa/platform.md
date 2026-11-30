@@ -102,6 +102,16 @@
 - **세션 키·채널에는 접두어를 붙인다**(이름은 「새 이름」) — 세션 Redis는 dev compose부터 따로 두지만(D-78) 옛 엔진의 `running:*`와 이름이 겹치지 않게 한다. 세션은 자기 연결 팩토리와 리스너 컨테이너를 쓴다 — [migration](running-session-server/migration.md) 「원격처럼」.
 - **키를 옮기지 않는다** — 전환은 진행 중 방이 0인 조용한 시간에 하고(D-78) 새 엔진 방은 처음부터 세션 Redis에 쓴다. 옛 엔진 방의 `running:*`는 방과 함께 끝나고 TTL(`running-track.ttl=7h`)로 사라진다. 옛 엔진을 지우기 전(M8)에 메인 Redis에 `running:*`가 남지 않았는지 본다.
 - **Redis 서버를 바꿔 끼울 때는 SQL로 활성 방 0을 확인한 때에만 한다** — 매칭 마지막 슬롯(22:00)의 강제 종료는 04:00(`match.force-finish-offset=6h`)이지만 초대 방은 23:59까지 시작해 05:59까지 갈 수 있고(`OpenInviteRoomHandler`), 강제 종료도 남은 러너가 있으면 1분 뒤로 다시 걸린다(F3, D-83) — 시간대로 정하지 않는다. 메인 Redis는 데이터를 옮긴다(AOF·RDB 복사) — 비우면 리프레시 토큰이 사라져 다시 로그인해야 하고, 블랙리스트가 사라져 폐기한 토큰이 만료까지 통한다.
+- **앱 서버를 모두 오래 내리는 점검은 활성 방 0일 때 한다** — 뛰던 러너의 트랙(`running:track:*`)과 콤보(`running:combo:*`)는 마지막 좌표부터 7시간(`running-track.ttl`) 뒤 지워지고, 강제 종료는 시작 + 6시간 + 7시간을 넘긴 알람에서 한 번만 끝내 본다(D-83 「상한」). 그 사이 앱 서버가 없으면 트랙이 사라져 기록 없이 상태만 확정된다. 백업(AOF · RDB 복사)으로는 살리지 못한다 — 만료는 시각으로 저장돼 되살려도 지난 키는 바로 지워진다.
+  1. 점검 전 SQL로 뛰는 방이 없는지 본다 — `SELECT count(*) FROM running_rooms WHERE status = 'STARTED';` (곧 시작할 방도 보려면 `'MATCHED'`를 함께).
+  2. 0이 아닌데 미룰 수 없으면, 앱 서버를 내리기 전에 러닝 키의 만료를 예상 점검 시간보다 넉넉히(기본 24시간) 늘린다. 끝내기 임대(`running:finish-lease:*`)는 건드리지 않는다 — 30초짜리라 늘리면 그 러너의 끝내기가 그만큼 막힌다.
+     ```bash
+     # REDISCLI_AUTH로 비밀번호를 넘긴다 — 명령줄에 적지 않는다
+     for pattern in 'running:track:*' 'running:combo:*'; do
+       redis-cli --scan --pattern "$pattern" | while read -r key; do redis-cli EXPIRE "$key" 86400 > /dev/null; done
+     done
+     ```
+  3. 점검 뒤 앱 서버가 켜지면 부팅 복구가 밀린 강제 종료 알람을 바로 돌려 남은 트랙으로 기록을 만든다. `[러닝] 강제 종료 러너 처리 실패: 다시 걸기 기간 초과로 다시 하지 않음` ERROR가 있으면 그 `roomId` · `userId`를 손으로 정리한다.
 - **해시 태그는 붙이지 않는다** — 클러스터 모드로 갈 때만 필요하다(트랙 Lua가 키 둘을 쓴다, D-49).
 
 ## 러닝 DB CDC
