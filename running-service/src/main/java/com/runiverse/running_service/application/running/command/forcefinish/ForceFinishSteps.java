@@ -1,5 +1,6 @@
 package com.runiverse.running_service.application.running.command.forcefinish;
 
+import com.runiverse.running_service.application.common.port.out.ClearPersistenceContextPort;
 import com.runiverse.running_service.application.match.common.MatchProperties;
 import com.runiverse.running_service.application.running.common.RunningComboArchiver;
 import com.runiverse.running_service.application.running.port.out.ExistsRunningRecordPort;
@@ -44,10 +45,15 @@ public class ForceFinishSteps {
     private final ExistsRunningRecordPort existsRunningRecordPort;
     private final MatchProperties matchProperties;
     private final RunningComboArchiver runningComboArchiver;
+    private final ClearPersistenceContextPort clearPersistenceContextPort;
 
     // 안 나타난 사람을 이탈로 닫고, 뛰는 사람이 없으면 방도 닫는다. 남은 러너(RUNNING)를 돌려준다
     @Transactional
     public List<UserId> settle(RunningRoomId roomId) {
+        // 알람이 잠금 없이 읽은 방·참가자가 같은 트랜잭션의 영속성 컨텍스트에 남아 있다. 비우지 않으면 아래 잠금 조회가
+        // 행은 잠그되 그 옛 객체를 돌려줘, 그사이 커밋된 RUNNING_START를 못 보고 뛰는 사람을 미출석으로 이탈시키거나
+        // 본인 종료가 닫은 방을 옛 세션으로 덮어쓴다
+        clearPersistenceContextPort.flushAndClear();
         // 참가자를 방보다 먼저 잠근다 — 시작·취소·탈퇴 정산·끝내기가 모두 참가자 → 방 순이라,
         // 방을 먼저 잡으면 같은 순간 들어온 RUNNING_START와 서로의 잠금을 기다리다 교착에 빠진다
         lockRunningPlayerPort.lockActiveInRoom(roomId);

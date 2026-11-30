@@ -1,6 +1,7 @@
 package com.runiverse.running_service.unit_test.running.application;
 
 import com.github.f4b6a3.uuid.UuidCreator;
+import com.runiverse.running_service.application.common.port.out.ClearPersistenceContextPort;
 import com.runiverse.running_service.application.match.common.MatchProperties;
 import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
 import com.runiverse.running_service.application.running.command.forcefinish.ForceFinishRunningRoomCommand;
@@ -109,6 +110,9 @@ class ForceFinishRunningRoomHandlerTest {
     @Mock
     private RunningComboArchiver runningComboArchiver;
 
+    @Mock
+    private ClearPersistenceContextPort clearPersistenceContextPort;
+
     private ForceFinishRunningRoomHandler forceFinishRunningRoomHandler;
 
     // 잠금 안 단계와 워커는 실물을 쓴다 — 무엇을 잠그고 언제 넘기는지가 이 테스트의 주제다.
@@ -117,7 +121,7 @@ class ForceFinishRunningRoomHandlerTest {
     void setUp() {
         ForceFinishSteps steps = new ForceFinishSteps(lockRunningPlayerPort, lockRunningRoomPort,
                 loadRoomPlayerPort, updateRunningRoomPort, updateRunningPlayerPort, startMatchCooldownPort,
-                existsRunningRecordPort, PROPERTIES, runningComboArchiver);
+                existsRunningRecordPort, PROPERTIES, runningComboArchiver, clearPersistenceContextPort);
         forceFinishRunningRoomHandler = new ForceFinishRunningRoomHandler(
                 loadRunningRoomPort, loadRoomPlayerPort, steps,
                 new ForceFinishRunnerDispatcher(Runnable::run, finishRunningUsecase),
@@ -153,6 +157,25 @@ class ForceFinishRunningRoomHandlerTest {
 
         // then
         InOrder inOrder = inOrder(lockRunningPlayerPort, lockRunningRoomPort);
+        inOrder.verify(lockRunningPlayerPort).lockActiveInRoom(new RunningRoomId(ROOM_ID));
+        inOrder.verify(lockRunningRoomPort).lockById(new RunningRoomId(ROOM_ID));
+    }
+
+    @Test
+    @DisplayName("잠그고 다시 읽기 전에 영속성 컨텍스트를 비운다")
+    void clearsPersistenceContextBeforeLocking() {
+        // given -> 잠금 없이 읽은 방·참가자가 같은 트랜잭션에 남는다. 비우지 않으면 Hibernate가 잠금 조회에도
+        //          그 옛 객체를 돌려줘, 그사이 RUNNING_START로 뛰기 시작한 사람을 미출석으로 이탈시킨다(리뷰 지적)
+        givenRoom(() -> room(RunningRoomStatus.STARTED, RUNNER, NO_SHOW));
+        givenPlayer(RUNNER, RunningPlayerStatus.RUNNING);
+        givenPlayer(NO_SHOW, RunningPlayerStatus.JOINED);
+
+        // when
+        forceFinishRunningRoomHandler.handle(new ForceFinishRunningRoomCommand(ROOM_ID));
+
+        // then
+        InOrder inOrder = inOrder(clearPersistenceContextPort, lockRunningPlayerPort, lockRunningRoomPort);
+        inOrder.verify(clearPersistenceContextPort).flushAndClear();
         inOrder.verify(lockRunningPlayerPort).lockActiveInRoom(new RunningRoomId(ROOM_ID));
         inOrder.verify(lockRunningRoomPort).lockById(new RunningRoomId(ROOM_ID));
     }
@@ -334,8 +357,8 @@ class ForceFinishRunningRoomHandlerTest {
         Optional<LocalDateTime> retryAt =
                 forceFinishRunningRoomHandler.handle(new ForceFinishRunningRoomCommand(ROOM_ID));
 
-        // then -> 확정은 워커가 일반 종료로 한다. 끝났는지는 다음 알람이 DB로 본다
-        verifyNoInteractions(lockRunningPlayerPort, lockRunningRoomPort);
+        // then -> 확정은 워커가 일반 종료로 한다. 끝났는지는 다음 알람이 DB로 본다. 잠그지 않으니 비우지도 않는다
+        verifyNoInteractions(lockRunningPlayerPort, lockRunningRoomPort, clearPersistenceContextPort);
         verify(finishRunningUsecase).handle(new FinishRunningCommand(ROOM_ID, RUNNER.value(), true));
         assertThat(retryAt).hasValueSatisfying(at -> assertThat(at)
                 .isCloseTo(LocalDateTime.now().plus(RETRY_INTERVAL), within(5, ChronoUnit.SECONDS)));
@@ -393,7 +416,10 @@ class ForceFinishRunningRoomHandlerTest {
     @Test
     @DisplayName("잠금 없이 본 미출석자가 잠그기 전에 뛰기 시작했으면 이탈시키지 않는다")
     void doesNotLeavePlayerWhoStartedBetween() {
-        // given -> 스냅숏에서는 JOINED, 잠그고 다시 읽으니 RUNNING_START가 먼저 들어와 RUNNING이다
+        // given -> 스냅숏에서는 JOINED, 잠그고 다시 읽으니 RUNNING_START가 먼저 들어와 RUNNING이다.
+        //          mock은 두 번째 조회에 새 값을 준다 — 실제 JPA에서 이 가정이 성립하는 것은 잠그기 전의
+        //          flushAndClear 덕분이다(clearsPersistenceContextBeforeLocking). 비우지 않으면 같은 트랜잭션의
+        //          Hibernate가 첫 조회의 객체(JOINED)를 그대로 돌려준다
         givenRoom(() -> room(RunningRoomStatus.STARTED, NO_SHOW));
         given(loadRoomPlayerPort.load(new RunningRoomId(ROOM_ID), NO_SHOW))
                 .willReturn(Optional.of(player(NO_SHOW, RunningPlayerStatus.JOINED)),

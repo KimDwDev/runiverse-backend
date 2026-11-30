@@ -168,7 +168,10 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                                 this::recordCooldown, // StartMatchCooldownPort
                                 runningRecordStore,   // ExistsRunningRecordPort
                                 MATCH_PROPERTIES,
-                                newRunningComboArchiver()),
+                                newRunningComboArchiver(),
+                                // 메모리 저장소에는 영속성 컨텍스트가 없다 — 비울 것이 없다
+                                () -> {
+                                }), // ClearPersistenceContextPort
                         // 워커는 그 자리에서 돈다 — 스레드를 띄우면 단언 시점에 끝났는지 알 수 없다
                         new ForceFinishRunnerDispatcher(Runnable::run, finishRunningHandler),
                         MATCH_PROPERTIES,
