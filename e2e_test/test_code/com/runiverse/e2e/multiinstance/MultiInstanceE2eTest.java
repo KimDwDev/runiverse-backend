@@ -625,10 +625,12 @@ class MultiInstanceE2eTest extends E2eTestSupport {
                 // 마지막 러너의 확정이 방을 닫았다
                 awaitSql("SELECT status IN ('FINISHED', 'CANCELLED') FROM running_rooms WHERE running_room_id = " + room,
                         "t", SETTLE_TIMEOUT);
-                // 뛰던 사람이 있었으니 완료로 적지 않고 1분 뒤로 다시 걸었다 — 다음 알람이 다 끝난 것을 보고 완료로 적는다(D-83)
+                // 뛰던 사람이 있었으니 첫 알람은 실행 이력으로 남고 1분 뒤 시각의 새 행이 생겼다 —
+                // 다음 알람이 다 끝난 것을 보고 완료로 적는다(D-83). UNIQUE (job_type, target_id, execute_at)가 받아 준다
                 assertThat(querySql("SELECT is_sent, execute_at > (now() AT TIME ZONE 'Asia/Seoul') FROM scheduled_jobs "
-                        + "WHERE job_type = 'RUNNING_FORCE_FINISH' AND target_id = '" + room + "'").get(0).trim())
-                        .isEqualTo("f|t");
+                        + "WHERE job_type = 'RUNNING_FORCE_FINISH' AND target_id = '" + room + "' ORDER BY scheduled_job_id")
+                        .stream().map(String::trim).toList())
+                        .containsExactly("t|f", "f|t");
             }
         }
     }

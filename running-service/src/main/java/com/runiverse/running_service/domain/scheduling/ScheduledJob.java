@@ -22,7 +22,7 @@ public class ScheduledJob {
 
     private final Long scheduledJobId;
     private final JobTarget target;
-    private LocalDateTime executeAt;
+    private final LocalDateTime executeAt;
     private boolean sent;
     private LocalDateTime sentAt;
 
@@ -62,15 +62,14 @@ public class ScheduledJob {
         this.sentAt = sentAt;
     }
 
-    // 끝나지 않은 작업을 다른 시각에 다시 건다 — 선점한 실행 안에서만 부른다.
-    // 새 행이 아니라 같은 행을 되살린다: (job_type, target_id)가 UNIQUE라 같은 대상의 예약은 하나다
-    public void reschedule(LocalDateTime executeAt) {
-        if (executeAt == null) {
-            throw new ExecuteAtRequiredException();
-        }
-        this.executeAt = executeAt;
-        this.sent = false;
-        this.sentAt = null;
+    // 끝나지 않은 작업의 다음 시도를 새 예약으로 만든다 — 선점한 실행 안에서만 부른다.
+    // 이 예약은 실행된 이력으로 남고 다음 시도는 새 행이다: 행마다 시각이 하나로 굳어 있어야
+    // 같은 ID가 다른 시각으로 다시 오지 않는다(인스턴스마다 든 타이머가 ID로 걸린다)
+    public ScheduledJob retryAt(LocalDateTime executeAt) {
+        return ScheduledJob.builder()
+                .target(target)
+                .executeAt(executeAt)
+                .build();
     }
 
     // 부팅 복구가 쓴다 — 이미 지난 예약은 타이머를 걸지 않고 즉시 실행한다

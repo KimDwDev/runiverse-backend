@@ -13,7 +13,7 @@ public interface ScheduledJobExecutor {
 
     ScheduledJobType type();
 
-    // 끝나지 않은 작업이면 다시 실행할 시각을 돌려준다 — 예약 실행기가 같은 예약을 그 시각으로 다시 건다.
+    // 끝나지 않은 작업이면 다시 실행할 시각을 돌려준다 — 예약 실행기가 그 시각의 새 예약을 넣는다.
     // 비어 있으면 끝났다(완료로 적는다). 대부분의 타입은 한 번으로 끝난다
     Optional<LocalDateTime> execute(JobTarget target);
 }

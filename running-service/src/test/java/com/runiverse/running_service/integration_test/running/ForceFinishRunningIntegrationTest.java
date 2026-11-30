@@ -179,7 +179,7 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                 );
         forceFinishListener = new RunningForceFinishListener(forceFinishRunningRoomHandler);
         runScheduledJobHandler = new RunScheduledJobHandler(
-                scheduledJobStore, scheduledJobStore, event -> {
+                scheduledJobStore, scheduledJobStore, scheduledJobStore, event -> {
                 },
                 List.of(new RunningForceFinishExecutor(forceFinishRunningRoomHandler)));
         // 타이머 등록과 전파는 이 테스트의 주제가 아니다 — 발화는 아래에서 직접 부른다
@@ -200,17 +200,22 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
         // when -> 첫 알람: 미출석 이탈 + 러너는 워커가 끝낸다
         fire(roomId);
 
-        // then -> 워커가 끝냈는지 알람은 모른다 — 완료로 적지 않고 1분 뒤로 다시 건다
+        // then -> 워커가 끝냈는지 알람은 모른다 — 첫 알람은 실행 이력으로 남고 1분 뒤 시각의 새 예약이 생긴다
         assertThat(storedRoom(roomId).getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
-        assertThat(storedJob(roomId).isSent()).isFalse();
-        assertThat(storedJob(roomId).getExecuteAt()).isAfter(LocalDateTime.now());
+        List<ScheduledJob> jobs = scheduledJobStore.findAllBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId);
+        assertThat(jobs).hasSize(2);
+        assertThat(jobs.get(0).isSent()).isTrue();
+        assertThat(jobs.get(1).isSent()).isFalse();
+        assertThat(jobs.get(1).getExecuteAt()).isAfter(LocalDateTime.now());
+        assertThat(jobs.get(1).getScheduledJobId()).isNotEqualTo(jobs.get(0).getScheduledJobId());
 
         // when -> 1분 뒤 알람
         makeDue(roomId);
         fire(roomId);
 
-        // then -> 다 끝난 것을 보고 완료로 적는다. 기록은 하나다
+        // then -> 다 끝난 것을 보고 완료로 적는다. 더 걸지 않고, 기록은 하나다
         assertThat(storedJob(roomId).isSent()).isTrue();
+        assertThat(scheduledJobStore.findAllBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId)).hasSize(2);
         assertThat(runningRecordStore.size()).isOne();
     }
 
@@ -536,11 +541,10 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
         return scheduledJobStore.findBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId).orElseThrow();
     }
 
-    // 1분을 기다리지 않는다 — 다시 건 시각을 지난 것으로 돌려 다음 알람을 흉내 낸다
+    // 1분을 기다리지 않는다 — 다시 건 새 예약의 시각을 지난 것으로 돌려 다음 알람을 흉내 낸다
     private void makeDue(long roomId) {
-        ScheduledJob job = storedJob(roomId);
-        job.reschedule(LocalDateTime.now().minusSeconds(1));
-        scheduledJobStore.update(job);
+        scheduledJobStore.moveExecuteAt(storedJob(roomId).getScheduledJobId().orElseThrow(),
+                LocalDateTime.now().minusSeconds(1));
     }
 
     private RunningRoom storedRoom(long roomId) {

@@ -25,9 +25,10 @@ import java.time.LocalDateTime;
 @Entity
 @Table(
         name = "scheduled_jobs",
-        // 한 대상에 같은 종류의 예약은 하나 — 인스턴스 여럿이 넣으려 해도 DB가 막는다
+        // 한 대상·종류·시각의 예약은 하나 — 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다.
+        // 끝나지 않은 작업을 다시 걸면 다음 시각으로 새 행이 생긴다(강제 종료, D-83)
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_scheduled_job", columnNames = {"job_type", "target_id"}),
+                name = "uk_scheduled_job", columnNames = {"job_type", "target_id", "execute_at"}),
         // 부팅 복구는 미실행분만 읽는다. is_sent가 선두라 끝난 대다수를 인덱스에서 배제한다
         indexes = @Index(name = "idx_scheduled_job_pending", columnList = "is_sent, execute_at")
 )
@@ -69,9 +70,8 @@ public class ScheduledJobJpaEntity extends BaseCreatedAtEntity {
     }
 
     // 선점 결과를 되받는다 — 도메인이 짝을 검증했으므로 여기서는 다시 보지 않는다.
-    // 다시 건 예약(reschedule)은 실행 시각도 함께 바뀐다
-    public void changeSchedule(LocalDateTime executeAt, boolean sent, LocalDateTime sentAt) {
-        this.executeAt = executeAt;
+    // 실행 시각은 바꾸지 않는다: 다시 걸기는 새 행이다
+    public void changeSent(boolean sent, LocalDateTime sentAt) {
         this.sent = sent;
         this.sentAt = sentAt;
     }

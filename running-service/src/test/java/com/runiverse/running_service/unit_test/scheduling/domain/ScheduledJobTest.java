@@ -121,23 +121,30 @@ class ScheduledJobTest {
 
     @Nested
     @DisplayName("다시 걸기")
-    class Reschedule {
+    class RetryAt {
 
         @Test
-        @DisplayName("선점한 예약을 새 시각의 미실행 예약으로 되살린다")
-        void revivesClaimedJob() {
+        @DisplayName("같은 대상의 다음 시도를 새 예약으로 만들고 실행한 예약은 그대로 둔다")
+        void createsNewJobForNextAttempt() {
             // given -> 강제 종료가 뛰는 사람이 남아 1분 뒤로 다시 건다
-            ScheduledJob job = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID, EXECUTE_AT);
+            ScheduledJob job = ScheduledJob.builder()
+                    .scheduledJobId(7L)
+                    .target(JobTarget.of(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .build();
             job.markSent(EXECUTE_AT.plusSeconds(1));
 
             // when
-            job.reschedule(EXECUTE_AT.plusMinutes(1));
+            ScheduledJob retry = job.retryAt(EXECUTE_AT.plusMinutes(1));
 
-            // then -> 발화 여부와 시각은 짝이라 함께 비운다 — 한쪽만 남으면 복원 때 걸러진다
-            assertThat(job.isSent()).isFalse();
-            assertThat(job.getSentAt()).isEmpty();
-            assertThat(job.getExecuteAt()).isEqualTo(EXECUTE_AT.plusMinutes(1));
-            assertThat(job.isDue(EXECUTE_AT.plusSeconds(30))).isFalse();
+            // then -> 새 행이라 ID가 없다. 같은 ID가 다른 시각으로 다시 오면 인스턴스의 타이머가 새 시각을 놓친다
+            assertThat(retry.isNew()).isTrue();
+            assertThat(retry.getTarget()).isEqualTo(job.getTarget());
+            assertThat(retry.getExecuteAt()).isEqualTo(EXECUTE_AT.plusMinutes(1));
+            assertThat(retry.isSent()).isFalse();
+            // 실행한 예약은 이력으로 남는다
+            assertThat(job.isSent()).isTrue();
+            assertThat(job.getExecuteAt()).isEqualTo(EXECUTE_AT);
         }
 
         @Test
@@ -147,7 +154,7 @@ class ScheduledJobTest {
             ScheduledJob job = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID, EXECUTE_AT);
 
             // when & then
-            assertThatThrownBy(() -> job.reschedule(null)).isInstanceOf(ExecuteAtRequiredException.class);
+            assertThatThrownBy(() -> job.retryAt(null)).isInstanceOf(ExecuteAtRequiredException.class);
         }
     }
 
