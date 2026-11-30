@@ -108,7 +108,7 @@ RUNNING_FINISH ──┐
 | 밀린 작업 훑기 | 30초마다 | 시각이 지났는데 끝나지 않은 예약을 다시 실행한다 | 제안 |
 | 콤보 보관 | 방 닫힘 커밋 뒤 | 콤보 구간을 러닝 DB에 남긴다. 실패해도 종료는 그대로다(지금 `RunningComboArchiver`) | 운영 중 — 세션 안의 로컬 단계 |
 
-- **강제 종료의 지킬 순서 (D-83)** — 잠금 순서는 예약 행 → 참가자 → 방. 잠금 없이 읽은 값으로 고치지 않는다(잠그고 다시 읽는다). 예약은 알람 트랜잭션에서 다시 걸고, 워커는 그 커밋 뒤에 보낸다. 실행 시각 전에 깬 옛 타이머는 건너뛴다. 다 끝난 것을 본 알람만 완료로 적는다.
+- **강제 종료의 지킬 순서 (D-83)** — 잠금 순서는 예약 행 → 참가자 → 방. 잠금 없이 읽은 값으로 고치지 않는다 — 잠그고 다시 읽되, 그 전에 영속성 컨텍스트를 비운다(`ClearPersistenceContextPort.flushAndClear`). 같은 트랜잭션에서 먼저 읽은 엔티티가 남아 있으면 Hibernate가 잠금 조회에도 그 옛 객체를 돌려준다. 예약은 알람 트랜잭션에서 다시 걸고, 워커는 그 커밋 뒤에 보낸다. 실행 시각 전에 깬 옛 타이머는 건너뛴다. 다 끝난 것을 본 알람만 완료로 적는다.
 - **모놀리스 코드 (F3)** — `RunScheduledJobHandler`가 실행기가 돌려준 다시 실행할 시각(`Optional<LocalDateTime>`)으로 `ScheduledJob.reschedule`을 불러 같은 행을 다시 건다(커밋 뒤 `ScheduledJobRescheduledEvent`로 타이머 등록 · 전파). 알람은 `ForceFinishRunningRoomHandler`, 잠금 안 고치기는 `ForceFinishSteps.settle`, 워커는 `ForceFinishRunnerDispatcher`가 `forceFinishExecutor`(스레드 4, 대기 100)에서 러너마다 `FinishRunningUsecase`(forced=true)를 부른다.
 - **실패한 타이머는 기동 때만 회복된다** — `JobTimerAdapter` · `ScheduledJobRecoveryRunner`. F1–F9에 없다 — 세션은 위 표의 밀린 작업 훑기로 막는다.
 - **마지막 그물은 메인의 대조다** — [consistency.md](consistency.md) 「대조」.
