@@ -61,7 +61,7 @@
 | A′c | A′ + `running:*` 키 · 채널 전용 Redis 연결 팩토리 하나 더(같은 Redis 서버) | SC4 · SC5 | G2 연결 절반 |
 | A′R2 | A′c에서 실시간 상태만 두 번째 Redis EC2로 — 프로세스를 나누지 않은 D-49 모양 | SC4 · SC5 | B2와 견준다 |
 | A′-burst | A′의 계획 종료를 시차 없이 한 번에 닫기 | — | 버림 (D-85) — ASG의 A′는 등록 해제가 SIGTERM보다 먼저라 나눠 닫기가 없어 이미 한꺼번에 끊긴다. 나눠 닫기와 한꺼번에의 차이는 EKS(B2)에서 본다 |
-| A′+VT | A′ + 가상 스레드 — `spring.threads.virtual.enabled`에 Redis 리스너 실행기까지. 리스너 컨테이너와 실행기(F7 `runningRoomListenerExecutor` 등)는 직접 만든 빈이라 이 설정을 따르지 않아 코드로 바꿔 따로 빌드한다 | SC10 | X3 |
+| A′+VT | A′ + 가상 스레드 — `spring.threads.virtual.enabled`에 Redis 리스너 실행기까지. 리스너 컨테이너와 실행기(F7 · D-87 `runningRoomListenerExecutor` · `runningRoomControlExecutor` 등)는 직접 만든 빈이라 이 설정을 따르지 않아 코드로 바꿔 따로 빌드한다 | SC10 | X3 |
 | A′+JSONB | A′ + 구간 행 대신 기록마다 jsonb 배열 하나 — 부하 시험 DB에만 | SC12 (A′가 기준을 못 넘을 때만) | G8 |
 | B0-main | B0에서 메인 함대만 다시 배포 | SC1 | 러너 끊김 · 재전송이 0이 아니면 배선 결함 — AG6 판정을 막는다 |
 | B0-session | B0에서 세션 함대만 다시 배포 | SC1 · SC2 | 세션 배포의 값 |

@@ -56,7 +56,7 @@
 - **끊김만으로 콤보가 끊기지 않는다** — 좌표가 `running-combo.freshness`(19초)보다 오래 안 오면 관측 없음으로 보고 쌓지도 깎지도 않는다. 다시 붙어 재전송이 따라잡은 뒤의 거리 차로 판정한다. 끊는 것은 일시정지 · 끝남, 그리고 창(`running-combo.exit-meters` 30m) 밖이거나 한쪽이 서 있는 판정이 `running-combo.miss-allowance`(1)번을 넘게 이어질 때다 — feature-spec 러닝 콤보.
 - **실패 처리가 다르다** — `SUPERSEDE` 발행이 실패하면 `RUNNING_SESSION_UNAVAILABLE`로 시작을 막는다(좌표도 담지 못할 상태다). 진행 · 콤보 발행 실패는 로그만 남긴다.
 - **pub/sub은 세션 인스턴스 사이에만 쓴다** — 방 채널 `running:room:{id}`가 진행 · 콤보 · `SUPERSEDE`를 나른다. 서비스 사이 pub/sub은 없다 (D-49, [README.md](../README.md) 「통신 — 어디로 무엇이 지나가는가」).
-- **세션 자기 리스너 컨테이너에 상한 있는 실행기를 둔다** — 제안. 모놀리스는 F7로 넣었다 — 방 채널(`running:room:*`) 전용 `runningRoomChannelContainer` + 상한 있는 실행기(넘치면 버리고 `runiverse.running.room.dropped`를 센다), 매칭 · 알림 · 예약은 기존 `runningChannelContainer`(`RunningChannelConfig`). 값은 [migration.md](migration.md) 「단계 M0–M9」 M0.
+- **세션 자기 리스너 컨테이너에 상한 있는 실행기를 둔다** — 제안. 모놀리스는 F7로 넣었다 — 방 채널(`running:room:*`) 전용 `runningRoomChannelContainer` + 상한 있는 실행기 두 줄(D-87 — 다음 배치가 덮어쓰는 진행 · 콤보는 큰 줄, 다시 오지 않는 `FINISHED` · `SUPERSEDE`는 작은 줄. 넘치면 버리고 `runiverse.running.room.dropped{lane,event}`를 센다), 매칭 · 알림 · 예약은 기존 `runningChannelContainer`(`RunningChannelConfig`). 값은 [migration.md](migration.md) 「단계 M0–M9」 M0.
 
 ## 끝내기
 

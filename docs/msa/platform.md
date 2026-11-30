@@ -81,7 +81,7 @@
 
 ### 키 · 채널 주인
 
-키·채널의 주인은 여기 한 곳에 둔다. 지금은 모두 한 Redis다. 리스너 컨테이너는 둘이다 — `running:room:*`는 전용 `runningRoomChannelContainer`(상한 있는 실행기, F7), 나머지 채널은 `runningChannelContainer`.
+키·채널의 주인은 여기 한 곳에 둔다. 지금은 모두 한 Redis다. 리스너 컨테이너는 둘이다 — `running:room:*`는 전용 `runningRoomChannelContainer`(상한 있는 실행기 두 줄, F7 · D-87), 나머지 채널은 `runningChannelContainer`.
 
 | 키 · 채널 (지금 이름) | 지금 쓰는 곳 | 목표 주인 | 상태 |
 |---|---|---|---|

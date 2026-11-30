@@ -71,7 +71,7 @@
 | D-31 | 11-24 | 메인 | 끝낸 뒤 메인 반영 전까지의 창을 받아들인다 | 제안 |
 | D-32 | 11-24 | 공통 | 날씨 조회를 끝내기 경로에서 뺀다 | 바뀜 → D-63 |
 | D-33 | 11-24 | 세션 | k6 첫 설계(v1) — 성능 중심 | 바뀜 → D-57 |
-| D-34 | 11-24 | 세션 | 끝내기 결함은 옛 엔진에서 먼저 고친다 (F1–F9) | F1 정함 → D-79 · D-82 · F2 버림 → D-80 · F3 정함 → D-66 · D-83 · F4 버림 → D-84 · F5–F8 정함 → D-66 · F9 정함 → D-85 |
+| D-34 | 11-24 | 세션 | 끝내기 결함은 옛 엔진에서 먼저 고친다 (F1–F9) | F1 정함 → D-79 · D-82 · F2 버림 → D-80 · F3 정함 → D-66 · D-83 · F4 버림 → D-84 · F5–F8 정함 → D-66 · F7 줄 나눔 → D-87 · F9 정함 → D-85 |
 | D-35 | 11-24 | 세션 | 새 엔진은 Gradle 서브프로젝트 | 바뀜 → D-78 |
 | D-36 | 11-24 | 세션 | 엔진은 방마다 정하고 바꾸지 않는다 | 바뀜 → D-78 |
 | D-37 | 11-24 | 세션 | 지울 기준 A · B | 제안 — B 버림 (D-78) |
@@ -124,6 +124,7 @@
 | D-84 | 11-25 | 메인 | `app_versions` 캐시(F4)를 버린다 | 정함 |
 | D-85 | 11-25 | 세션 | EC2의 계획 종료는 graceful 종료만, WS 나눠 닫기는 EKS에서 | 정함 |
 | D-86 | 11-25 | 공통 | 다중 인스턴스 E2E는 CI에서 돌리지 않고 로컬에서 돌린다 | 정함 |
+| D-87 | 11-30 | 세션 | 러닝 방 채널은 두 줄 — 다시 오지 않는 FINISHED · SUPERSEDE는 버리지 않는 작은 줄, 버림은 로그 · 지표 · 알람으로 드러낸다 | 정함 |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -385,7 +386,7 @@
 
 ### D-34 끝내기 결함은 옛 엔진에서 먼저 고친다 (F1–F9) (2026-11-24)
 
-`세션` · **F1 정함 → D-79 · D-82** · **F2 버림 → D-80** · **F3 정함 → D-66 · D-83** · **F4 버림 → D-84** · **F5–F8 정함 → D-66** · **F9 정함 → D-85** (11-25) — F1은 D-63이 새 엔진에서만 고치기로 바꿨다가 D-79가 이번 PR(M0)에서 모놀리스에 먼저 넣기로 되돌렸고, 모양은 D-82(판정 → 봉인 → 확정 + Redis 임대)다. F4는 D-67이 승인했다가 D-84가 버렸다. F9는 D-65가 나눠 닫기로 정했다가 D-85가 EC2에서는 graceful 종료만으로 바꿨다(나눠 닫기는 EKS). 비교군 A′는 F1 · F3 · F5–F9다
+`세션` · **F1 정함 → D-79 · D-82** · **F2 버림 → D-80** · **F3 정함 → D-66 · D-83** · **F4 버림 → D-84** · **F5–F8 정함 → D-66** · **F7 줄 나눔 → D-87 (11-30)** · **F9 정함 → D-85** (11-25) — F1은 D-63이 새 엔진에서만 고치기로 바꿨다가 D-79가 이번 PR(M0)에서 모놀리스에 먼저 넣기로 되돌렸고, 모양은 D-82(판정 → 봉인 → 확정 + Redis 임대)다. F4는 D-67이 승인했다가 D-84가 버렸다. F9는 D-65가 나눠 닫기로 정했다가 D-85가 EC2에서는 graceful 종료만으로 바꿨다(나눠 닫기는 EKS). 비교군 A′는 F1 · F3 · F5–F9다
 - **결정** — run 14의 원인(잠금과 커넥션을 쥔 채 S3 업로드·트랙 분석, 같은 방 행 잠금 대기 — [load_test/RESULTS.md](../../load_test/RESULTS.md) 「정정 (11-24)」)과, 운영에서만 드러나는 같은 트랜잭션 안 날씨 조회(최대 2초)를 옛 엔진에서 먼저 고치고 다시 잰다. 고친 묶음 F1–F9가 비교군 A′다.
 - **버린 대안** — 나눠서 해결하기 — 나눠도 같은 `RunningFinisher`가 같은 폭주에서 실패한다
 - **이유** — [running-session-server/rationale.md](running-session-server/rationale.md) 「G4 끝내기 폭주는 고칠 결함」
@@ -829,3 +830,15 @@
 - **이유** — 두 인스턴스가 필요한 변경은 드물고, 그때는 로컬 실행으로 충분하다. 첫 실행(11-25)에서 176건 모두 통과했다
 - **대가** — 다중 인스턴스 회귀는 PR 작성자가 로컬에서 돌리지 않으면 CI에서 잡히지 않는다
 - **영향** — migration 「선행 조건」 CI 행 · 「단계 M0–M9」, [docs/architecture.md](../architecture.md) 「다중 인스턴스」 테스트 문단, [load_test/msa/README.md](../../load_test/msa/README.md) 「로컬 smoke」
+
+### D-87 러닝 방 채널은 두 줄 — 다시 오지 않는 메시지는 버리지 않는 작은 줄 (2026-11-30)
+
+`세션` · **정함** — D-66의 F7(방 채널 전용 컨테이너 + 상한 있는 실행기)에서 '넘치면 버린다'의 범위를 좁힌다
+- **결정** — 방 채널(`running:room:*`) 메시지를 리스너가 받자마자 종류로 나눠 두 실행기에 넣는다. 컨테이너는 받은 스레드에서 리스너를 바로 부른다(`SyncTaskExecutor`).
+  - **큰 줄** `runningRoomListenerExecutor`(기본 8 · 5000, `room-replace-N`) — 진행(`RUNNING` · `PAUSED` · 재개 · `DISCONNECTED`) · 콤보. 다음 배치가 덮어쓴다. 넘치면 버리고 WARN.
+  - **작은 줄** `runningRoomControlExecutor`(기본 2 · 1000, `room-control-N`) — `FINISHED` 진행 · `SUPERSEDE`. 다시 오지 않는다. 넘치면 버리고 ERROR.
+  - **드러내기** — 버림 로그는 처음 한 번 바로, 그 뒤 10초에 한 줄로 모으고 원인 값(줄 · 종류별 버린 수 · 대기 줄 길이 · 일하는 스레드 · 지난 로그 뒤 처리 수 · 일하는 스레드 하나의 스택 맨 위)을 싣는다. `runiverse.running.room.dropped{lane,event}` · `runiverse.running.room.queue{lane}`에 알람을 건다([docs/metrics-convention.md](../metrics-convention.md) 「알람」).
+- **버린 대안** — 그대로 두기(종류를 가리지 않고 버림) — `FINISHED`를 잃으면 상대 화면에 끝까지 '뛰는 중', `SUPERSEDE`를 잃으면 옛 서버가 idle timeout(2분) 뒤 가짜 `DISCONNECTED`를 퍼뜨린다. 줄이 차는 순간이 곧 종료가 몰리는 순간이라 `FINISHED`가 가장 많이 섞인다 / 채널을 둘로 나누기(`…:control`) — 방마다 구독이 둘이 돼 인스턴스 메모리(구독 명부)를 고쳐야 한다 / 일시정지 · 끊김도 작은 줄 — 재개 · 다시 붙기 뒤 첫 배치가 덮어쓰고, 안 돌아온 끊김도 결국 강제 종료의 `FINISHED`가 바로잡는다 / 작은 줄이 넘칠 때 받는 스레드가 대신 처리(CallerRuns) — 받기가 밀려 구독이 끊기면 그 서버의 모든 방이 멈춘다
+- **이유** — 버림을 '다음 배치가 덮어쓰는 메시지'로만 좁힌다. 다시 오지 않는 메시지는 러너당 몇 번이라 작은 줄이 평소엔 비어 있다. 버리는 쪽은 감싼 일만 받으므로 종류는 넣기 전에 가려야 한다
+- **대가** — 리스너가 Lettuce 이벤트 루프에서 JSON을 한 번 읽는다(수백 바이트, 넣기는 기다리지 않는다). 두 줄 사이 순서는 지키지 않는다 — 같은 사람의 늦은 진행이 `FINISHED`보다 늦게 처리될 수 있다(큰 줄 8스레드도 원래 순서를 지키지 않았다). 리스너 예외는 컨테이너 대신 `RunningRoomTask`가 잡는다
+- **영향** — `RunningChannelConfig` · `RunningRoomListener` · `RunningRoomMessageDropHandler` · `RunningRoomLane` · `RunningRoomTask`, 설정 `running-room-listener.control-*`(`RUNNING_ROOM_LISTENER_CONTROL_*`), [docs/metrics-convention.md](../metrics-convention.md), [running-session-server/runtime.md](running-session-server/runtime.md) 「리스너」, migration 「선행 수정 F1–F9」, [platform.md](platform.md) 「Redis」
