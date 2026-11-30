@@ -505,7 +505,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
         }
 
         @Test
-        @DisplayName("[F7] 다른 인스턴스에서 온 러닝 방 메시지는 전용 실행기(running-room-*)가 처리한다")
+        @DisplayName("[F7] 다른 인스턴스에서 온 러닝 방 메시지는 두 줄 전용 실행기(room-replace-*·room-control-*)가 처리한다")
         void runningRoomMessagesUseDedicatedExecutor() {
             // given - 철수는 인스턴스 1, 영희는 인스턴스 2에 붙은 같은 방
             TestUser chulsu = signUpAndOnboard();
@@ -522,8 +522,11 @@ class MultiInstanceE2eTest extends E2eTestSupport {
                 youngheeSocket.await("RUNNING_PROGRESS_UPDATED", FINISH_TIMEOUT);
 
                 // then - 전달은 공용 컨테이너로도 되므로 기능만으로는 가를 수 없다. 공용 컨테이너가 @Primary라
-                //        구독이 이름만으로 붙으면 메시지마다 새 스레드로 돌고 상한 · 버림 처리가 쓰이지 않는다(리뷰 지적)
-                assertThat(secondInstanceThreadNames()).anyMatch(name -> name.startsWith("running-room-"));
+                //        구독이 이름만으로 붙으면 메시지마다 새 스레드로 돌고 상한 · 버림 처리가 쓰이지 않는다(리뷰 지적).
+                //        진행은 큰 줄, 영희가 붙을 때 낸 SUPERSEDE는 작은 줄이 처리한다(D-87)
+                List<String> threads = secondInstanceThreadNames();
+                assertThat(threads).anyMatch(name -> name.startsWith("room-replace-"));
+                assertThat(threads).anyMatch(name -> name.startsWith("room-control-"));
             }
         }
 
