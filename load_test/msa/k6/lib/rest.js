@@ -5,7 +5,7 @@
 // 시나리오가 부른다:
 //   restMix(phaseAt)     db_heavy 6개 중 하나
 //   restStatus(phaseAt)  2-2 상태 조회
-//   probeReadiness(host, phaseAt) / probeLight(host, phaseAt)  인스턴스마다 1 rps 프로브
+//   probeReadiness(host, phaseAt) / probeLight(host, phaseAt)  인스턴스마다 1 rps 프로브(probeHosts())
 
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
@@ -15,6 +15,11 @@ import { recordCardIdOf, resultRoomIdOf, viewerIdOf } from './ids-v2.js';
 // 메인 주소 — A′는 두 대, B2는 메인 한 대
 const REST_HOSTS = (__ENV.REST_HOSTS || __ENV.APP_HOSTS || 'localhost:8080')
   .split(',').map((h) => h.trim()).filter(Boolean);
+// 프로브 대상 — 앱(WS) · 메인 주소 전부. B2의 세션 인스턴스도 프로브한다
+const PROBE_HOSTS = [...new Set([
+  ...(__ENV.APP_HOSTS || 'localhost:8080').split(','),
+  ...REST_HOSTS,
+].map((h) => h.trim()).filter(Boolean))];
 const BASE_PATH = '/api/v1';
 const RUN_ID = Number(__ENV.RUN_ID || 1);
 const VIEWERS = Number(__ENV.VIEWERS || 200);
@@ -112,6 +117,6 @@ export function probeLight(host, phaseAt) {
   }
 }
 
-export function restHosts() {
-  return REST_HOSTS;
+export function probeHosts() {
+  return PROBE_HOSTS;
 }

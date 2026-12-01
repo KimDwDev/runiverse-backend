@@ -91,7 +91,7 @@ runiverse-backend/
 |---|---|---|
 | 메인 `running-service` | 8080 | |
 | 세션 `running-session-server` | 8090 | 8081은 관리 포트(「선행 조건」) |
-| 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS · (정하면) 확정 뒤 이탈 → 세션, 나머지(6-1 · 6-2 포함, D-92) → 메인 ([architecture.md](architecture.md) 「공개 경로」) |
+| 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS · (정하면) 확정 뒤 이탈 → 세션, 나머지(6-1 · 6-2 포함, D-92) → 메인 ([architecture.md](architecture.md) 「공개 경로」). 메인 엔진 스위치가 옛 엔진이면 러닝 WS도 메인으로 보낸다 — 세션에 엔진이 생기는 M3에서 스위치와 함께 바꾼다 |
 | Postgres 둘 | | 서비스 DB · 러닝 DB |
 | Redis 둘 | | 메인 · 세션 (D-49) |
 | Kafka + Debezium | | 방 확정 · 참가자 결과가 실제로 오간다 |
@@ -252,11 +252,14 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 같은 저장소. 겹치는 EKS 단계: E2.
 - [ ] `running-session-server/` — Spring Boot 앱, 자기 `build.gradle` · Dockerfile, base package `com.runiverse.running_session` — 「앱 모양」
 - [ ] 루트 `compose.yml` — 메인 8080 · 세션 8090 · Postgres 둘 · Redis 둘 · Kafka + Debezium · 경로 프록시
-- [ ] 경로 프록시 설정 — architecture 「공개 경로」와 같은 규칙
-- [ ] JWT 검증만 · 핸드셰이크 최소 버전 관문 · 자기 오류 코드와 WS 오류 변환기
-- [ ] CI에 새 앱 빌드 · 테스트를 더한다(경로 필터)
+- [ ] 경로 프록시 설정 — architecture 「공개 경로」와 같은 규칙. 단 M1–M2는 메인 엔진 스위치가 옛 엔진이라 러닝 WS(20번 규칙)도 메인으로 보낸다 — M3에서 스위치와 함께 세션으로 돌린다
+- [ ] JWT 검증만(HS256, D-30 임시안 — 측정까지 그대로) · 자기 오류 코드와 WS 오류 변환기. 세션 핸드셰이크는 메인 Redis · DB를 읽지 않는다
+- [ ] CI에 새 앱 빌드 · 테스트를 더한다(경로 필터) — 측정 이미지 워크플로(`loadtest-image.yml`)의 세션 단계에도 test · bootJar를 넣는다
+- [ ] 경계 검사 — 옛 엔진 목록 파일과 규칙 1–6(「경계 검사」)을 check_conventions.py에 넣고 CI에서 PR마다 돌린다. PR 템플릿에 `mirrored` 체크 상자
+- [ ] 옛 엔진 동결 시작(「병행 유지」 1) · M1–M7 목표 기간을 decisions.md에 적는다(「병행 유지」 5)
+- 옮김 — 핸드셰이크 최소 버전 관문과 폐기 토큰(블랙리스트) 읽기는 아직 정하지 않았다(architecture 「정하지 않은 것」 4 · 5). M3 전에 정한다
 
-**나가는 조건** — compose 하나로 두 앱이 뜨고, 기존 E2E가 프록시 주소로 고치지 않고 통과한다(새 앱은 아직 받는 길이 없다).
+**나가는 조건** — compose 하나로 두 앱이 뜨고, 기존 E2E가 프록시 주소로 고치지 않고 통과한다(러닝 WS도 메인으로 간다 — 새 앱은 아직 받는 길이 없다). 경계 검사가 CI에서 위반 0이다.
 
 ### M2 계약 (아웃박스 · CDC · inbox, DLT)
 

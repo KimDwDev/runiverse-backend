@@ -16,12 +16,12 @@
 // TIME_SCALE은 로컬 스모크용(예: 0.1이면 3.4분 회차) — 측정 회차에서는 쓰지 않는다.
 //
 // 필수: JWT_SECRET, RUN_ID, L60(rps, SC0에서 얼린 값)
-// 선택: APP_HOSTS(WS), REST_HOSTS(REST · 프로브, 없으면 APP_HOSTS), ROOMS(250), FINISH_ROOMS(100),
+// 선택: APP_HOSTS(WS), REST_HOSTS(REST, 없으면 APP_HOSTS — 프로브는 둘을 합친 주소 전부), ROOMS(250), FINISH_ROOMS(100),
 //       PROBE_ROOMS(10), OVERLOAD_MULT(5), STATUS_RPS(4), MAXVUS_L60, MAXVUS_OVERLOAD, VIEWERS
 
 import exec from 'k6/execution';
 import { runRunner } from '../lib/runner.js';
-import { probeLight, probeReadiness, restHosts, restMix, restStatus } from '../lib/rest.js';
+import { probeHosts, probeLight, probeReadiness, restMix, restStatus } from '../lib/rest.js';
 
 const JWT_SECRET = __ENV.JWT_SECRET;
 const RUN_ID = Number(__ENV.RUN_ID || 1);
@@ -138,7 +138,7 @@ export const options = {
       executor: 'constant-arrival-rate',
       exec: 'readiness',
       duration: dur(TOTAL_SEC),
-      rate: restHosts().length,
+      rate: probeHosts().length,
       timeUnit: '1s',
       preAllocatedVUs: 10,
       maxVUs: 50,
@@ -147,7 +147,7 @@ export const options = {
       executor: 'constant-arrival-rate',
       exec: 'light',
       duration: dur(TOTAL_SEC),
-      rate: restHosts().length,
+      rate: probeHosts().length,
       timeUnit: '1s',
       preAllocatedVUs: 10,
       maxVUs: 50,
@@ -169,11 +169,11 @@ export function runner(data) {
   const startAtMs = at((room / allRooms) * m(3));
 
   if (userIndex < FINISHERS) {
-    // 0–300 ms 안에 퍼진 동시 끝내기
+    // 0–300 ms 안에 퍼진 동시 끝내기 — 러너가 이 시각에 타이머를 건다
     const jitterMs = (userIndex / FINISHERS) * 300;
     runRunner({
       userIndex, runId: RUN_ID, lane: 'finisher', phaseAt, jwtSecret: JWT_SECRET,
-      startAtMs, finishAtMs: at(SEC.t0) + jitterMs, endAtMs: null, reconnectAtMs: [],
+      startAtMs, finishAtMs: at(SEC.t0) + jitterMs, t0Ms: at(SEC.t0), endAtMs: null, reconnectAtMs: [],
     });
     return;
   }
@@ -206,11 +206,11 @@ export function status(data) {
 }
 
 export function readiness(data) {
-  const hosts = restHosts();
+  const hosts = probeHosts();
   probeReadiness(hosts[exec.scenario.iterationInTest % hosts.length], phaseFn(data.startMs));
 }
 
 export function light(data) {
-  const hosts = restHosts();
+  const hosts = probeHosts();
   probeLight(hosts[exec.scenario.iterationInTest % hosts.length], phaseFn(data.startMs));
 }

@@ -21,8 +21,10 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 
-# 판정 창 — 4500 · 오류 기준을 보는 L60 창(무효 규칙의 dropped_iterations 대상)
+# L60 창 — 무효 규칙의 dropped_iterations 대상(발생기 건강, W1 · W2 포함)
 L60_WINDOWS = ['pre_spike', 'recovery', 'pre_burst', 'w1', 'w2']
+# SC9 유효 조건의 REST 오류는 몰림 전까지만 본다 — W1 · W2 오류는 K-SC9-2 기준 몫이라 넣으면 실패가 무효로 바뀐다
+SC9_VALIDITY_WINDOWS = ['pre_spike', 'recovery', 'pre_burst']
 REPORT_ONLY_WINDOWS = ['ramp', 'overload']
 PHASE_ORDER = ['connect', 'runners_only', 'pre_spike', 'ramp', 'overload', 'recovery', 'pre_burst',
                'w1', 'w2', 'after']
@@ -105,18 +107,20 @@ class Data:
     def __init__(self):
         self.rest = defaultdict(list)          # phase → [(보낸 시각 ms, 지연 ms, api_group, status)]
         self.probe_failed = defaultdict(int)   # (probe, host, phase)
-        self.probe_count = defaultdict(int)    # (probe, phase)
+        self.probe_count = defaultdict(int)    # (probe, host, phase)
         self.batch_rtt = defaultdict(list)     # (lane, phase)
         self.batch_sent = defaultdict(int)
         self.batch_missed = defaultdict(int)
-        self.ws_errors = defaultdict(int)      # (lane, phase, code)
+        self.ws_errors = defaultdict(int)      # (lane, phase, code, source)
         self.unexpected_close = defaultdict(int)  # (lane, phase)
         self.handshake = defaultdict(int)      # (lane, phase, code)
         self.start_rtt = defaultdict(list)     # (lane, phase)
         self.start_failed = defaultdict(int)   # (lane, phase, code)
+        self.start_timeout = defaultdict(int)  # (lane, phase)
         self.early_finish = 0
         self.finish_rates = defaultdict(list)  # 정의 → [0/1]
         self.finish_ack_ms = []
+        self.finish_first_sent = []            # T0 기준 첫 전송 ms
         self.finish_fail = defaultdict(int)    # cause
         self.finish_attempts = 0
         self.finish_acked_users = set()
@@ -145,7 +149,7 @@ def load_csv(path):
                 if 'api_group' in tags:
                     d.rest[phase].append((ts - value, value, tags['api_group'], row.get('status', '')))
             elif name == 'v2_probe_ms':
-                d.probe_count[(tags.get('probe', ''), phase)] += 1
+                d.probe_count[(tags.get('probe', ''), tags.get('host', ''), phase)] += 1
             elif name == 'v2_probe_failed':
                 d.probe_failed[(tags.get('probe', ''), tags.get('host', ''), phase)] += int(value)
             elif name == 'v2_batch_rtt':
@@ -155,7 +159,7 @@ def load_csv(path):
             elif name == 'v2_batch_missed':
                 d.batch_missed[(lane, phase)] += int(value)
             elif name == 'v2_ws_errors':
-                d.ws_errors[(lane, phase, tags.get('code', ''))] += int(value)
+                d.ws_errors[(lane, phase, tags.get('code', ''), tags.get('source', ''))] += int(value)
             elif name == 'v2_unexpected_close':
                 d.unexpected_close[(lane, phase)] += int(value)
             elif name == 'v2_handshake_status':
@@ -164,6 +168,10 @@ def load_csv(path):
                 d.start_rtt[(lane, phase)].append(value)
             elif name == 'v2_start_failed':
                 d.start_failed[(lane, phase, tags.get('code', ''))] += int(value)
+            elif name == 'v2_start_timeout':
+                d.start_timeout[(lane, phase)] += int(value)
+            elif name == 'v2_finish_first_sent_ms':
+                d.finish_first_sent.append(value)
             elif name == 'v2_early_finish':
                 d.early_finish += int(value)
             elif name in ('v2_finish_within_10s', 'v2_finish_run14', 'v2_finish_within_60s'):
@@ -239,14 +247,15 @@ def analyze(d, meta, sched, integrity):
             groups[s[2]].append(s[1])
         st['api_group_p95_ms'] = {g: {'count': len(v), 'p95_ms': percentile(v, 95)} for g, v in sorted(groups.items())}
         st['probe_failed'] = {f'{p}@{h}': n for (p, h, phx), n in sorted(d.probe_failed.items()) if phx == ph}
-        st['probe_requests'] = {p: n for (p, phx), n in sorted(d.probe_count.items()) if phx == ph}
+        st['probe_requests'] = {f'{p}@{h}': n for (p, h, phx), n in sorted(d.probe_count.items()) if phx == ph}
         steady_rtt = d.batch_rtt.get(('steady', ph), [])
         sent = d.batch_sent.get(('steady', ph), 0)
         missed = d.batch_missed.get(('steady', ph), 0)
         st['steady_batch'] = {'rtt_count': len(steady_rtt), 'rtt_p95_ms': percentile(steady_rtt, 95),
                               'rtt_p50_ms': percentile(steady_rtt, 50), 'sent': sent, 'missed': missed,
                               'missed_rate': (missed / sent) if sent else None}
-        st['ws_errors'] = {f'{lane}:{code}': n for (lane, phx, code), n in sorted(d.ws_errors.items()) if phx == ph}
+        st['ws_errors'] = {f'{lane}:{code}@{src or "-"}': n
+                           for (lane, phx, code, src), n in sorted(d.ws_errors.items()) if phx == ph}
         st['unexpected_close'] = {lane: n for (lane, phx), n in sorted(d.unexpected_close.items()) if phx == ph}
         phases[ph] = st
     res['phases'] = phases
@@ -258,6 +267,9 @@ def analyze(d, meta, sched, integrity):
         hs_fail = sum(n for (lane, phx, code), n in d.handshake.items()
                       if lane == 'probe' and phx == ph and code != '101')
         sf = {code: n for (lane, phx, code), n in d.start_failed.items() if lane == 'probe' and phx == ph}
+        to = d.start_timeout.get(('probe', ph), 0)
+        if to:
+            sf['START_TIMEOUT'] = to
         probe[ph] = {'starts': len(rtt), 'start_rtt_median_ms': percentile(rtt, 50),
                      'start_rtt_max_ms': max(rtt) if rtt else None, 'handshake_failures': hs_fail,
                      'start_failures': sf}
@@ -311,13 +323,20 @@ def analyze(d, meta, sched, integrity):
               'error_rate': phases[ph]['error_rate'], 'errors': phases[ph]['errors'], 'count': phases[ph]['count']}
          for ph in ('w1', 'w2')}
     worse = max((v['ratio'] for v in w.values() if v['ratio'] is not None), default=None)
-    readiness_fail = sum(n for (p, h, ph), n in d.probe_failed.items() if p == 'readiness' and ph in ('w1', 'w2'))
+    # 기준은 메인(REST_HOSTS) readiness만 — 그 밖의 인스턴스(B2 세션)는 보고만 한다
+    main_hosts = set(h.strip() for h in (meta.get('REST_HOSTS') or meta.get('APP_HOSTS') or '').split(',') if h.strip())
+    readiness_fail = sum(n for (p, h, ph), n in d.probe_failed.items()
+                         if p == 'readiness' and ph in ('w1', 'w2') and h in main_hosts)
+    other_probe_fail = {f'{p}@{h}': n for (p, h, ph), n in sorted(d.probe_failed.items())
+                        if ph in ('w1', 'w2') and h not in main_hosts}
+    probed = sorted(set(h for (p, h, ph) in d.probe_count))
     err_ok = all(v['error_rate'] is not None and v['error_rate'] <= 0.001 for v in w.values())
     res['K-SC9-2'] = {
         'pre_burst_p95_ms': pb_p95, 'k': k, 'k_from': 'pre_burst N',
         'k_if_pre_spike_N': nz['pre_spike']['k'], 'windows': w, 'worse_ratio': worse,
         'ratio_ok': None if worse is None or k is None else worse <= k,
-        'errors_ok': err_ok, 'readiness_failures_w1_w2': readiness_fail,
+        'errors_ok': err_ok, 'main_hosts': sorted(main_hosts), 'readiness_failures_w1_w2': readiness_fail,
+        'other_host_probe_failures_w1_w2': other_probe_fail, 'probed_hosts': probed,
         'scrape_gap': 'external',
     }
 
@@ -326,7 +345,7 @@ def analyze(d, meta, sched, integrity):
     ov = phases['overload']['steady_batch']
     rtt_limit = None if ps_rtt is None else max(1.25 * ps_rtt, ps_rtt + 50)
     probe_fail = probe['overload']['handshake_failures'] + sum(probe['overload']['start_failures'].values())
-    steady_ws_err = sum(n for (lane, ph, code), n in d.ws_errors.items() if lane == 'steady' and ph == 'overload')
+    steady_ws_err = sum(n for (lane, ph, code, src), n in d.ws_errors.items() if lane == 'steady' and ph == 'overload')
     steady_close = d.unexpected_close.get(('steady', 'overload'), 0)
     ov_rest = phases['overload']['p95_ms']
     res['K-SC10-2'] = {
@@ -343,11 +362,11 @@ def analyze(d, meta, sched, integrity):
     }
 
     # ---- SC9 유효 조건 ----
-    ro_ws = sum(n for (lane, ph, code), n in d.ws_errors.items() if ph == 'runners_only')
-    l60_err = {ph: phases[ph]['error_rate'] for ph in L60_WINDOWS}
+    ro_ws = sum(n for (lane, ph, code, src), n in d.ws_errors.items() if ph == 'runners_only')
+    l60_err = {ph: phases[ph]['error_rate'] for ph in SC9_VALIDITY_WINDOWS}
     res['SC9_validity'] = {
         'recovery_gate': res['recovery_gate']['pass'], 'runners_only_ws_errors': ro_ws,
-        'l60_rest_error_rates': l60_err,
+        'pre_burst_l60_rest_error_rates': l60_err,
         'l60_errors_ok': all(v is not None and v <= 0.001 for v in l60_err.values()),
     }
 
@@ -357,9 +376,15 @@ def analyze(d, meta, sched, integrity):
         return {'n': len(v), 'rate': (sum(v) / len(v)) if v else None}
 
     finisher_err = defaultdict(int)
-    for (lane, ph, code), n in d.ws_errors.items():
+    for (lane, ph, code, src), n in d.ws_errors.items():
         if lane == 'finisher' and ph in ('w1', 'w2', 'after', 'end'):
-            finisher_err[code] += n
+            finisher_err[f'{code}@{src or "-"}'] += n
+    # 분모는 끝내기 러너 전원 — 못 보낸 러너도 실패 원인으로 들어와야 n이 맞는다
+    expected = int(meta.get('FINISH_ROOMS') or 100) * 4
+    n60 = len(d.finish_rates.get('v2_finish_within_60s', []))
+    if n60 != expected:
+        warn.append(f'끝내기 표본 {n60} ≠ 끝내기 러너 {expected} — 결과를 못 남긴 러너가 있다(maxDuration?)')
+    first = d.finish_first_sent
     finish = {
         'within_10s': rate('v2_finish_within_10s'), 'run14': rate('v2_finish_run14'),
         'within_60s': rate('v2_finish_within_60s'),
@@ -367,7 +392,9 @@ def analyze(d, meta, sched, integrity):
         'ack_max_ms': max(d.finish_ack_ms) if d.finish_ack_ms else None,
         'fail_causes': dict(d.finish_fail), 'attempts': d.finish_attempts,
         'errors_received_after_T0': dict(finisher_err), 'early_finish': d.early_finish,
-        'acked_users': len(d.finish_acked_users),
+        'acked_users': len(d.finish_acked_users), 'finishers_expected': expected,
+        'first_sent_vs_T0_ms': {'n': len(first), 'min': min(first) if first else None,
+                                'max': max(first) if first else None},
     }
     i1 = None
     if integrity is not None:
@@ -379,7 +406,7 @@ def analyze(d, meta, sched, integrity):
     ten = finish['within_10s']['rate']
     res['K-SC9-5'] = {
         'within_10s_rate': ten, 'within_10s_ok': None if ten is None else ten >= 0.99,
-        'internal_server_error_to_finish': finisher_err.get('INTERNAL_SERVER_ERROR', 0),
+        'internal_server_error_to_finish': finisher_err.get('INTERNAL_SERVER_ERROR@RUNNING_FINISH', 0),
         'ack_without_record': None if i1 is None else i1['ack_without_record'],
         'scrape_gap': 'external',
     }
@@ -450,7 +477,9 @@ def report(res):
     for ph, v in s9['windows'].items():
         p(f'{ph}: p95 {fmt(v["p95_ms"], "ms", 1)} · 비율 {fmt(v["ratio"], "배", 2)} · 오류 {pct(v["error_rate"])} ({v["errors"]}/{v["count"]})')
     p(f'나쁜 쪽 비율 {fmt(s9["worse_ratio"], "배", 2)} ≤ k → {fmt(s9["ratio_ok"])} · 오류 ≤ 0.1% → {fmt(s9["errors_ok"])}'
-      f' · readiness 실패 {s9["readiness_failures_w1_w2"]} · 수집 공백 외부')
+      f' · 메인 readiness 실패 {s9["readiness_failures_w1_w2"]} · 수집 공백 외부')
+    p(f'프로브 대상 {", ".join(s9["probed_hosts"]) or "-"} · 메인 {", ".join(s9["main_hosts"]) or "-"}'
+      f' · 메인 밖 프로브 실패(보고만) {s9["other_host_probe_failures_w1_w2"] or 0}')
     s10 = res['K-SC10-2']
     p('')
     p(f'## K-SC10-2 입력 — 상시 배치 p95 {fmt(s10["overload_rtt_p95_ms"], "ms", 1)} ≤ {fmt(s10["rtt_limit_ms"], "ms", 1)}'
@@ -461,11 +490,14 @@ def report(res):
     v = res['SC9_validity']
     p('')
     p(f'## SC9 유효 조건 — 회복 관문 {fmt(v["recovery_gate"])} · 러너만 WS 오류 {v["runners_only_ws_errors"]}'
-      f' · L60 창 REST 오류 ≤ 0.1% {fmt(v["l60_errors_ok"])}')
+      f' · 몰림 전까지 L60 창 REST 오류 ≤ 0.1% {fmt(v["l60_errors_ok"])}')
     f = res['SC9_finish']
     p('')
-    p(f'## SC9 끝내기 — ack {f["acked_users"]}명 · 전송 {f["attempts"]}회 · 이른 끝남 {f["early_finish"]}')
-    p(f'10초 {pct(f["within_10s"]["rate"])} · run14 {pct(f["run14"]["rate"])} · 60초 {pct(f["within_60s"]["rate"])} (n={f["within_60s"]["n"]})')
+    fs = f['first_sent_vs_T0_ms']
+    p(f'## SC9 끝내기 — ack {f["acked_users"]}명 · 전송 {f["attempts"]}회 · 이른 끝남 {f["early_finish"]}'
+      f' · 첫 전송 T0+{fmt(fs["min"], "", 0)}–{fmt(fs["max"], "", 0)} ms ({fs["n"]}명)')
+    p(f'10초 {pct(f["within_10s"]["rate"])} · run14 {pct(f["run14"]["rate"])} · 60초 {pct(f["within_60s"]["rate"])}'
+      f' (n={f["within_60s"]["n"]} / 끝내기 러너 {f["finishers_expected"]})')
     p(f'ack p50 {fmt(f["ack_p50_ms"], "ms", 0)} · p95 {fmt(f["ack_p95_ms"], "ms", 0)} · 최대 {fmt(f["ack_max_ms"], "ms", 0)}'
       f' · 실패 원인 {f["fail_causes"] or 0} · T0 뒤 받은 ERROR {f["errors_received_after_T0"] or 0}')
     i1 = f['I1']
