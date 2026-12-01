@@ -59,7 +59,7 @@
 
 - **`runningRoomId`는 메인 혼자 매긴다** — 혼자 달리기 방도 같다. 공개 API의 방 번호는 정수 하나의 공간이라, 세션이 자기 번호로 방을 만들면 겹친다.
 - **사용자마다 활성 신청은 하나다** — 지금처럼 `running_players`가 그 자리이고 `ExistsActiveApplicationPort`(신청·초대 열기·초대 수락)와 `ExistsActiveRunningPlayerPort`(혼자 달리기)가 지킨다.
-- **넘긴 자리는 메인이 혼자 풀지 않는다** — 세션의 참가자 결과 이벤트로만 푼다(D-72). 이중 예약은 생기지 않고, 대가는 반영 전까지 사용자가 활성으로 보이는 것이다([consistency.md](consistency.md) 「종료 뒤 최종 일관 창」, D-31 `제안`).
+- **넘긴 자리는 메인이 혼자 풀지 않는다** — 세션의 참가자 결과 이벤트(탈퇴는 정리 완료 응답, D-89 · D-91)로만 푼다(D-72). 이중 예약은 생기지 않고, 대가는 반영 전까지 사용자가 활성으로 보이는 것이다([consistency.md](consistency.md) 「종료 뒤 최종 일관 창」, D-31 `제안`).
 - **혼자 달리기 생성은 메인에 남는다** — 세션이 만들면 메인 자리에 대한 예약 saga와 청소기가 하나 더 생긴다.
 
 ## 데이터 주인
@@ -70,7 +70,7 @@
 |---|---|---|---|
 | `running_rooms` 모집 단계 · 방 번호 | 메인 | 세션은 넘기기로 받는다 | 정함 (D-26) · 번호는 정함 (D-27) |
 | `running_rooms` 러닝 단계 (`STARTED` 뒤, `close_at`, 확정 뒤 인원) | 세션 — 러닝 DB, 메인의 `runningRoomId`가 키 | 메인은 참가자 결과 이벤트에 실린 방 상태로 사본을 고친다(D-72). '시작됨'은 `MATCHED` + 지금 ≥ `startAt`으로 본다 | 정함 (D-26) |
-| `running_players` 활성 신청 자리 | 메인 | 넘긴 자리는 참가자 결과 이벤트로만 푼다 (D-72) | 정함 (D-27) |
+| `running_players` 활성 신청 자리 | 메인 | 넘긴 자리는 참가자 결과 이벤트(탈퇴는 정리 완료 응답, D-89 · D-91)로만 푼다 (D-72) | 정함 (D-27) |
 | `running_players` 러닝 상태 | 세션 (참가자, 같은 `runningPlayerId`) | 메인은 최종 상태를 이벤트로 받아 사본에 적는다 | 정함 (D-26) |
 | `running_room_sessions` (자리·연결) | 확정 전 메인, 뒤 세션 | 명단은 넘기기에 실린다 | 정함 (D-26) |
 | `running_room_invitations` | 메인만 — 전이가 모두 `MATCHING` 중이다. 확정 뒤 `ACCEPTED` → `LEFT`는 이탈 결과로 메인이 적는다 | 세션은 읽지 않는다. FK와 `FlushPendingChangesPort` 우회는 메인 안에 남는다 | 제안 |
@@ -79,7 +79,7 @@
 | 러닝 DB `outbox_events` · inbox · `cdc_heartbeats` | 세션 | 두 번째 커넥터·슬롯 — [platform.md](../platform.md) 「러닝 DB CDC」 | 정함 (D-24) |
 | `scheduled_jobs` + 예약 채널 | 종류별 — 메인 `MATCH_CLOSE` · `RUNNING_READY` · `RUNNING_REMINDER`, 세션 `RUNNING_START` · `RUNNING_FORCE_FINISH` + 혼자 달리기 청소기 + 밀린 작업 훑기. 서비스마다 자기 테이블·채널, `(job_type, target_id, execute_at)` 유일(다시 걸기는 새 행) | 없음 — 같이 쓰면 `RunScheduledJobHandler.executorOf`가 자기 실행기 없는 종류에 `IllegalStateException`을 던진다 | 제안 (D-29) |
 | 쿨다운 (지금 `MatchCooldownRedisAdapter`) | 지키는 쪽은 메인(신청·상태가 읽는다), 정하는 쪽은 세션(페널티 판정) | 세션이 절대 시각 `cooldownUntil`을 참가자 결과에 싣고, 메인이 `SET EXAT` 뒤 자리를 푼다(I6) | 정함 (D-72) |
-| `user_onboardings.avg_pace` | 메인 — inbox에서 사본의 최근 5개로 다시 계산한다(지금은 끝내기 확정 `RunningFinishSteps.confirm` → `UpdateUserAvgPacePort`) | 세션은 넘기기 스냅샷의 참가자 페이스로 방 평균을 낸다(I7) | 제안 |
+| `user_onboardings.avg_pace` | 메인 — inbox에서 사본의 최근 5개로 다시 계산한다(지금은 끝내기 확정 `RunningFinishSteps.confirm` → `UpdateUserAvgPacePort`) | 세션은 넘기기 스냅샷의 참가자 페이스로 방 평균을 낸다(I7) | 정함 (D-91) |
 | `saga_instances` (탈퇴 saga 진행표) | 메인 — 지휘자 | 세션은 `saga_id`(멱등 키)로만 안다 | 정함 (D-89) |
 | 몸무게 (칼로리, 지금 `LoadUserWeightPort`) | 메인 | 넘기기 스냅샷 — 끝내기가 사용자 테이블을 읽지 않아 사용자 행이 지워져도 정산된다 | 제안 |
 | 프로필 (닉네임·`profile_image_key`·삭제 여부) | 메인 | 넘기기 스냅샷 + 사용자 변경 이벤트(상태 전체, D-72)로 세션의 작은 사본. 프로필 URL을 누가 만드는지는 정하지 않음 — 후보 (가) 세션 직접 presign ([runtime.md](runtime.md)) | 제안 |
@@ -104,7 +104,7 @@
 **세션이 받는 길** — 모두 같은 '없을 때만 넣기'(러닝 세션 · 참가자 · 예약 작업 `RUNNING_START` · `RUNNING_FORCE_FINISH`)다. 먼저 넣은 것이 이기고, 늦게 온 것은 아무것도 바꾸지 않는다.
 
 1. **방 확정 이벤트** — 아웃박스 → Debezium → Kafka → 세션 inbox. 보통 몇 초, 여유는 10분 · 1분.
-2. **탈퇴 정리 요청** — 비동기 명령이다(D-89). 넘기기가 아직 닿지 않은 사용자면 세션은 그 사용자를 삭제 표시로 남기고 '정리 완료(없음)'로 답한다 — 뒤늦게 온 방 확정에서 그 참가자는 넣지 않고 이탈로 정리한다(제안).
+2. **탈퇴 정리 요청** — 비동기 명령이다(D-89). 넘기기가 아직 닿지 않은 사용자면 세션은 할 일이 없어 '정리 완료(`null`)'로 답하고 아무것도 남기지 않는다. 뒤늦게 온 방 확정은 그 참가자까지 그대로 넣는다 — 메인은 넘긴 자리가 남아 있어 사용자를 지우지 않고 같은 `saga_id`로 다시 보내며, 다시 온 요청이 그 참가자를 정산한다(D-93).
 3. **당겨 오기** — 세션이 모르는 방에 `RUNNING_START`가 닿을 때만(거의 혼자 달리기). 방 하나에 한 번으로 묶고, 못 당겨 오면 `RUNNING_SESSION_UNAVAILABLE`로 답해 앱이 다시 보낸다.
 
 **같이 두는 장치**
@@ -118,15 +118,15 @@
 
 ## 이벤트 (후보)
 
-`정함 (D-72)` — 서버 사이 이벤트는 셋이다. 이름은 후보이고, 본문이 정해지면 api-spec 14장으로 옮기고 여기에는 행과 링크만 남긴다. 지금 돌고 있는 이벤트는 [outbox-inbox.md](../outbox-inbox.md) 「지금 있는 이벤트」.
+`정함 (D-72 · D-89 · D-92)` — 서버 사이 이벤트는 여섯이다: 방 확정 · 사용자 변경 · 참가자 결과(D-72), 탈퇴 정리 요청 · 완료(D-89), 방 콤보(D-92). 이름은 후보이고, 본문이 정해지면 api-spec 14장으로 옮기고 여기에는 행과 링크만 남긴다. 지금 돌고 있는 이벤트는 [outbox-inbox.md](../outbox-inbox.md) 「지금 있는 이벤트」.
 
 | 이벤트 (이름 후보) | 방향 | key | 언제 | 싣는 것 | 받는 쪽이 하는 일 |
 |---|---|---|---|---|---|
 | 방 확정 (`RoomConfirmed`) | 메인 → 세션 | 방 ID | 모집 마감 커밋 · 혼자 달리기 생성 (D-71) | 「넘기기」의 싣는 것 | 러닝 세션 · 참가자 · 예약 작업을 없을 때만 넣는다 |
 | 사용자 변경 (`UserChanged`) | 메인 → 세션 | 사용자 ID | 닉네임 · 프로필 사진 변경, 탈퇴 saga 끝 | 지금 상태 전체 — 닉네임 · `profileImageKey` · 삭제 여부 · 바뀐 시각 | 프로필 사본을 덮어쓴다. 삭제면 모든 인스턴스의 그 사용자 소켓을 닫는다 |
-| 참가자 결과 (`ParticipantResult`) | 세션 → 메인 | 방 ID | 완주 · 목표 도달 자동 종료 · 조기 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈 (탈퇴 정산은 정리 완료 응답에 싣는다, D-91) | 방 · 사용자 · `runningPlayerId`, 원인, 최종 상태, 페널티, `cooldownUntil`(절대 시각), 기록이 있으면 기록 요약(`running_record_id` · 확정 시각 · 거리 · 시간 · 페이스 · 케이던스 · 칼로리 · 고도 · 시작 · 끝 · 날씨 · `gps_track_key` · 경로 조각 번호 · 순번 · 폴리라인, D-91), 그 결과 뒤 방 상태(진행 중 · `FINISHED` · `CANCELLED`)와 닫힌 시각 | 「메인 사본과 반영」 |
-| 탈퇴 정리 요청 (`AccountCleanupRequested`) | 메인 → 세션 | 사용자 ID | 탈퇴 saga 시작 · 다시 보내기 (D-89) | `saga_id` · 사용자 · 요청 시각 | 정리(정산 · 신청 · 대기 · 프로필 사본 · 소켓) 뒤 정리 완료를 쓴다. 같은 `saga_id`는 한 번만 처리하고 다시 오면 같은 응답을 다시 쓴다 |
-| 탈퇴 정리 완료 (`AccountCleanupCompleted`) | 세션 → 메인 | 사용자 ID | 정리를 마친 뒤 | `saga_id` · 사용자 · 완료 시각, 정산 결과(참가자 결과와 같은 모양, 없으면 `null`) | 결과를 반영한 뒤 `delete_users` 스냅샷 · 사용자 삭제 · `saga_instances` 끝 (D-89) |
+| 참가자 결과 (`ParticipantResult`) | 세션 → 메인 | 방 ID | 완주 · 목표 도달 자동 종료 · 조기 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈 (탈퇴 정산은 정리 완료 응답에 싣는다, D-91) | 방 · 사용자 · `runningPlayerId`, 원인, 최종 상태, 페널티, `cooldownUntil`(절대 시각), 기록이 있으면 기록 요약(`running_record_id` · 확정 시각 · 거리 · 시간 · 페이스 · 케이던스 · 칼로리 · 고도 · 시작 · 끝 · 날씨 · `gps_track_key` · 경로 조각 번호 · 순번 · 폴리라인, D-91 · 10 m 구간(필드별 배열, D-92)), 그 결과 뒤 방 상태(진행 중 · `FINISHED` · `CANCELLED`)와 닫힌 시각 | 「메인 사본과 반영」 |
+| 탈퇴 정리 요청 (`AccountCleanupRequested`) | 메인 → 세션 | 사용자 ID | 탈퇴 saga 시작 · 다시 보내기 (D-89) | `saga_id` · 사용자 · 요청 시각 | 정리(정산 · 신청 · 대기 · 프로필 사본 · 소켓) 뒤 정리 완료를 쓴다. 같은 `saga_id`가 다시 오면 지금 상태로 다시 정리한다 — 이미 정산한 참가자는 건너뛴다 (D-93) |
+| 탈퇴 정리 완료 (`AccountCleanupCompleted`) | 세션 → 메인 | 사용자 ID | 정리를 마친 뒤 | `saga_id` · 사용자 · 완료 시각, 정산 결과(참가자 결과와 같은 모양, 없으면 `null`) | 결과를 반영한 뒤 `delete_users` 스냅샷 · 사용자 삭제 · `saga_instances` 끝 (D-89) — 넘긴 자리가 아직 남아 있으면 '정리 대기'로 두고 다시 보낸다 (D-93) |
 | 방 콤보 (`RoomCombos`) | 세션 → 메인 | 방 ID (참가자 결과와 같은 토픽) | 방이 닫힐 때 | 방 전체 콤보(쌍 · 구간 순번 · 시작 · 끝 · 폴리라인) | 콤보 사본을 없을 때만 넣는다(메인 번호, D-92) |
 | 토큰 폐기 — 후보 | 메인 → 세션 | 사용자 ID | 로그아웃 | 「인증」에서 정한다 | 세션 폐기 캐시 |
 | 관리자 방 숨김 — 후보 | 메인 → 세션 | 방 ID | 관리자 숨김 | 방 | 「정하지 않은 것」 |
@@ -137,7 +137,7 @@
 
 ### 이벤트 본문 (후보)
 
-`후보 (D-91)` — JSON, 필드는 `snake_case`, 시각은 +09:00, 이벤트 키는 헤더 `id`(UUIDv7). 확정되면 api-spec 14장으로 옮긴다.
+`제안 (D-91)` — JSON, 필드는 `snake_case`, 시각은 +09:00. 중복을 거르는 이벤트 ID는 헤더 `id`(UUIDv7), Kafka 키는 이벤트마다 아래에 적는다. 확정되면 api-spec 14장으로 옮긴다.
 
 **참가자 결과** — `{env}.running-session.participant-result`, 키 `running_room_id`
 
@@ -162,16 +162,17 @@
     "total_calories": 310,
     "weather_code": 61,
     "temperature": 15.0,
-    "gps_track_key": "gps-tracks/125/01a0f2d4-.../20261201T210003.json.gz",
+    "gps_track_key": "gps-tracks/01a0f2d4-6180-7000-8000-446655440000/125/2026-12-01.json",
     "segments": [
       { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
-    ]
+    ],
+    "splits": { "running_segment_id": [1000003], "split_number": [1], "duration": [4], "avg_pace": [400] }
   },
   "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
 }
 ```
 
-- `end_reason` — `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(정리 완료 응답에서만). 끝나는 경로와 다시 맞추는 것은 구현 때다.
+- `end_reason` — `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(정리 완료 응답에서만 — 늦게 넘겨받은 참가자도 다시 보낸 정리 요청의 응답에 싣는다, D-93). 끝나는 경로와 다시 맞추는 것은 구현 때다.
 - `final_status` — `RunningPlayerStatus` 그대로. 페널티 여부가 들어 있어 따로 두지 않는다.
 - `record` — 기록이 있으면 전체, 없으면 `null`. 번호는 러닝 DB가 붙인 1,000,000 이상(D-90). `avg_cadence` · `total_elevation_gain`은 없을 수 있다.
 - `room.status` — 진행 중이면 `IN_PROGRESS`, `closed_at`은 `null`.
@@ -182,7 +183,7 @@
 { "saga_id": "01a0f2d5-0000-7000-8000-000000000d01", "user_id": "01a0f2d4-6180-7000-8000-446655440000", "requested_at": "2026-12-01T21:30:00+09:00" }
 ```
 
-- `saga_id`는 `saga_instances` PK이자 멱등 키다. 다시 보낼 때도 같은 값이다 — 헤더 `id`는 보낼 때마다 새로 붙으므로 세션은 `saga_id`로 거른다.
+- `saga_id`는 `saga_instances` PK다. 다시 보낼 때도 같은 값이다 — 헤더 `id`는 보낼 때마다 새로 붙는다. 세션은 같은 `saga_id`라도 다시 정리하고, 이미 정산한 참가자는 건너뛰어 멱등이다(D-93).
 
 **탈퇴 정리 완료** — `{env}.running-session.account-cleanup.completed`, 키 `user_id`
 
@@ -195,13 +196,13 @@
 }
 ```
 
-- 정리할 러닝이 없었으면 `"result": null`. `result` 모양은 참가자 결과와 같고 메인은 같은 반영 코드를 쓴 뒤 스냅샷 · 삭제를 한다.
+- 정리할 러닝이 없었으면 `"result": null`. `result`는 그 요청에서 새로 정산한 결과다. 모양은 참가자 결과와 같고 메인은 같은 반영 코드를 쓴 뒤, 넘긴 자리가 남지 않았으면 스냅샷 · 삭제를 한다(D-93).
 - **구간 기록(splits)을 싣는다** — 6-2를 메인이 응답한다(D-92). 10 km면 구간 행이 천 개 안팎, 42.195 km면 4천 개를 넘어 한 건이 1 MB에 닿을 수 있다 — 구간은 필드별 배열로 싣고 압축 · 토픽 · 프로듀서 한도를 함께 정하며, 세션이 쓰기 전에 크기를 검사한다. 크기는 SC6 2부(`K-SC6-3`)에서 42.195 km · 장거리 혼자 달리기까지 잰다.
 - **계약은 더하기만 하고 버전을 붙인다** — 저장소가 둘이라 계약 테스트와 공개 픽스처를 둔다(D-47). 이벤트마다 [outbox-inbox.md](../outbox-inbox.md) 「새 이벤트를 더할 때」를 따른다.
 
 ## 메인 사본과 반영
 
-메인이 사본을 갖는 것은 `정함 (D-24)`. 사본의 모양은 `정함 (D-68)` — 지금 테이블 그대로, 반영 순서는 `제안`, 날씨는 아래 '날씨'.
+메인이 사본을 갖는 것은 `정함 (D-24)`. 사본의 모양은 `정함 (D-68 · D-92)` — 지금 테이블 그대로, 반영 순서는 `제안`, 날씨는 아래 '날씨'.
 
 **사본에 있어야 하는 것** — 메인이 사본에서 읽는 곳이다.
 
@@ -234,7 +235,7 @@
 9. 커밋 → 오프셋 커밋
 10. 커밋 뒤 그 방 참가자들에게 앱 스트림 갱신 알림(Redis pub/sub, 힌트 — 정답은 6-1, D-92)
 
-**방 콤보** — 방이 닫힐 때 세션이 같은 토픽 · 같은 방 키로 보낸다. 메인은 inbox 기록 뒤 콤보를 없을 때만 넣는다(메인 번호). 콤보가 늦게 와도 결과 화면은 콤보 없이 먼저 보인다(D-92).
+**방 콤보** — 방이 닫힐 때 세션이 같은 토픽 · 같은 방 키로 보낸다. 메인은 inbox 기록 뒤 콤보를 없을 때만 넣는다(메인 번호). 콤보가 늦게 와도 결과 화면은 콤보 없이 먼저 보인다(D-92). 콤보 반영 뒤 갱신 알림을 보낼지는 정하지 않음.
 
 - **사본 상태는 상태 전이 규칙을 거치지 않는다** — 메인 사본은 `STARTED` · `RUNNING`을 모른다(시작됨은 시각으로 본다). 그래서 `MATCHED` → `FINISHED`, `JOINED` → `COMPLETED` 같은 사본 적기는 전이 검사를 우회하는 전용 메서드로, 다시 와도 같은 결과로 한다.
 - **Redis 오류도 다시 시도한다** — 5의 쿨다운이 메인 Redis 순간 장애로 실패하면 지금 오류 처리기는 DB 오류만 다시 시도하고 나머지는 건너뛴다. 결과 이벤트를 받기 전에 Redis 연결 오류를 재시도 대상에 넣는다.
@@ -320,7 +321,7 @@
 |---|---|---|
 | WS `/api/v1/ws/running` | **바뀜** — 확정 직후부터 붙는다. 대기 멤버 변화 · 시작 카운트다운 · (정하면) 이탈 메시지가 더해진다. 같은 JWT · `X-App-Version`, ALB가 세션으로 보낸다 | 정함 (D-26, D-73) — 메시지 이름은 정하지 않음 |
 | 6-1 · 6-2 | 모양 그대로, **메인이 응답** — 반영 전 참가자는 '달리는 중'으로 보인다 | 정함 (D-92) |
-| WS `RUNNING_FINISHED` ack (5-D) | **바뀜** — 내 확정 요약 · 경로 조각 · 10 m 구간을 싣는다(지금은 비어 있어 옛 앱은 무시한다) | 정함 (D-92) |
+| WS `RUNNING_FINISHED` ack (5-D) | **바뀜** — 내 확정 요약 · 경로 조각 · 10 m 구간을 싣는다(지금은 비어 있어 옛 앱은 무시한다). 늦은 배치 · 다시 끝내기에 다시 보내는 ack도 러닝 DB에서 읽어 싣는다 | 정함 (D-92 · D-94) |
 | 앱 스트림 (2-3) | **바뀜** — 결과 반영 알림 이벤트가 더해진다(옛 앱은 모르는 이벤트를 버린다) | 정함 (D-92) |
 | `POST /running-rooms/solo` | **그대로** — 메인 | 정함 (D-27) |
 | `DELETE /users/me` (12-4) | **바뀜** — '접수됨'으로 답하고 러닝 서버의 정리 완료를 받은 뒤 삭제한다. 실패는 메인이 다시 보내고 자동으로 되돌리지 않는다 | 정함 (D-89) |
@@ -328,7 +329,7 @@
 | `RUNNING_START` 오류 `RUNNING_SESSION_UNAVAILABLE` | 모양 그대로, 원인 하나 더(넘기기를 당겨 오지 못함) — 앱은 지금처럼 다시 보낸다 | 제안 |
 | `/users/me/status` (2-2) | 모양 그대로, 뜻이 바뀜 — 끝낸 뒤 반영 전 `RUNNING`, `cooldownUntil`이 늦게 보인다 | 제안 (D-31) |
 | 매칭 신청 · 초대 수락 · 혼자 달리기 | 모양 그대로, 반영 전 409가 날 수 있다 | 제안 (D-31) |
-| 7-1 · 홈 활동 · 친구 추천 | 모양 그대로, 반영 뒤 보인다 — api-spec 7-1에 메모를 단다(전환 때, [migration.md](migration.md) 「단계마다 고칠 문서」) | 정함 (D-58 · D-92) |
+| 7-1 · 홈 활동 · 친구 추천 | 모양 그대로, 반영 뒤 보인다 — api-spec 7-1에 메모를 단다(전환 때, [migration.md](migration.md) 「단계마다 고칠 문서」) | 정함 (D-92) |
 | 9-1 ~ 9-6 · 9-5 이벤트 | 본문 그대로 — `weather_code`는 지금처럼 기록에 이미 있다 | 정함 (D-63) |
 | `POST /match-rooms/leave` | **바뀜** — 모집 중 방만 받는다. 확정된 방이면 409 새 코드(이름 정하지 않음) — 도메인별 `*ErrorCode` enum · `GlobalExceptionHandler.toStatus()` · `ErrorExposurePolicy.EXPOSED_CODES`에 함께 넣는다 | 정함 (D-73) |
 | 확정 뒤 이탈 (새) | 세션이 받는다 — 러닝 WS 메시지 또는 `POST /running-rooms/{runningRoomId}/leave` | 정함 (D-73) — 형식은 정하지 않음 |
