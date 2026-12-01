@@ -123,13 +123,77 @@
 |---|---|---|---|---|---|
 | 방 확정 (`RoomConfirmed`) | 메인 → 세션 | 방 ID | 모집 마감 커밋 · 혼자 달리기 생성 (D-71) | 「넘기기」의 싣는 것 | 러닝 세션 · 참가자 · 예약 작업을 없을 때만 넣는다 |
 | 사용자 변경 (`UserChanged`) | 메인 → 세션 | 사용자 ID | 닉네임 · 프로필 사진 변경, 탈퇴 saga 끝 | 지금 상태 전체 — 닉네임 · `profileImageKey` · 삭제 여부 · 바뀐 시각 | 프로필 사본을 덮어쓴다. 삭제면 모든 인스턴스의 그 사용자 소켓을 닫는다 |
-| 참가자 결과 (`ParticipantResult`) | 세션 → 메인 | 방 ID | 완주 · 목표 도달 자동 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈 · 탈퇴 정산 | 방 · 사용자 · `runningPlayerId`, 원인, 최종 상태, 페널티, `cooldownUntil`(절대 시각), 완주면 기록 요약(`runningRecordId` · 거리 · 시간 · 페이스 · 케이던스 · 칼로리 · 고도 · 시작 · 끝 · 날씨 · 구간 폴리라인), 그 결과 뒤 방 상태(진행 중 · `FINISHED` · `CANCELLED`)와 닫힌 시각 | 「메인 사본과 반영」 |
+| 참가자 결과 (`ParticipantResult`) | 세션 → 메인 | 방 ID | 완주 · 목표 도달 자동 종료 · 조기 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈 (탈퇴 정산은 정리 완료 응답에 싣는다, D-91) | 방 · 사용자 · `runningPlayerId`, 원인, 최종 상태, 페널티, `cooldownUntil`(절대 시각), 기록이 있으면 기록 요약(`running_record_id` · 확정 시각 · 거리 · 시간 · 페이스 · 케이던스 · 칼로리 · 고도 · 시작 · 끝 · 날씨 · `gps_track_key` · 경로 조각 번호 · 순번 · 폴리라인, D-91), 그 결과 뒤 방 상태(진행 중 · `FINISHED` · `CANCELLED`)와 닫힌 시각 | 「메인 사본과 반영」 |
+| 탈퇴 정리 요청 (`AccountCleanupRequested`) | 메인 → 세션 | 사용자 ID | 탈퇴 saga 시작 · 다시 보내기 (D-89) | `saga_id` · 사용자 · 요청 시각 | 정리(정산 · 신청 · 대기 · 프로필 사본 · 소켓) 뒤 정리 완료를 쓴다. 같은 `saga_id`는 한 번만 처리하고 다시 오면 같은 응답을 다시 쓴다 |
+| 탈퇴 정리 완료 (`AccountCleanupCompleted`) | 세션 → 메인 | 사용자 ID | 정리를 마친 뒤 | `saga_id` · 사용자 · 완료 시각, 정산 결과(참가자 결과와 같은 모양, 없으면 `null`) | 결과를 반영한 뒤 `delete_users` 스냅샷 · 사용자 삭제 · `saga_instances` 끝 (D-89) |
 | 토큰 폐기 — 후보 | 메인 → 세션 | 사용자 ID | 로그아웃 | 「인증」에서 정한다 | 세션 폐기 캐시 |
 | 관리자 방 숨김 — 후보 | 메인 → 세션 | 방 ID | 관리자 숨김 | 방 | 「정하지 않은 것」 |
 
 - **방 종료는 따로 보내지 않는다** — 방은 언제나 어떤 참가자의 결과와 함께 끝난다(마지막 완주 · 마지막 이탈 · 강제 종료의 마지막 정리). 메인은 같은 방에서 마지막으로 받은 결과의 방 상태를 쓴다.
 - **사용자 변경은 상태 전체다** — 같은 사용자의 이벤트가 순서대로 오고, 다시 와도 같은 값으로 덮어쓴다.
 - **파티션 수는 토픽을 만들기 전에 정한다** — 나중에 늘리면 같은 방 · 같은 사용자의 순서가 깨진다. 이름 · 파티션은 [platform.md](../platform.md) 「새 이름」.
+
+### 이벤트 본문 (후보)
+
+`후보 (D-91)` — JSON, 필드는 `snake_case`, 시각은 +09:00, 이벤트 키는 헤더 `id`(UUIDv7). 확정되면 api-spec 14장으로 옮긴다.
+
+**참가자 결과** — `{env}.running-session.participant-result`, 키 `running_room_id`
+
+```json
+{
+  "running_room_id": 125,
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "running_player_id": 301,
+  "end_reason": "COMPLETED",
+  "final_status": "COMPLETED",
+  "cooldown_until": null,
+  "record": {
+    "running_record_id": 1000001,
+    "finalized_at": "2026-12-01T21:42:10+09:00",
+    "start_at": "2026-12-01T21:00:03+09:00",
+    "end_at": "2026-12-01T21:41:55+09:00",
+    "total_distance": 5000,
+    "total_duration": 2512,
+    "avg_pace": 502,
+    "avg_cadence": 168,
+    "total_elevation_gain": 22,
+    "total_calories": 310,
+    "weather_code": 61,
+    "temperature": 15.0,
+    "gps_track_key": "gps-tracks/125/01a0f2d4-.../20261201T210003.json.gz",
+    "segments": [
+      { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
+    ]
+  },
+  "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
+}
+```
+
+- `end_reason` — `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(정리 완료 응답에서만). 끝나는 경로와 다시 맞추는 것은 구현 때다.
+- `final_status` — `RunningPlayerStatus` 그대로. 페널티 여부가 들어 있어 따로 두지 않는다.
+- `record` — 기록이 있으면 전체, 없으면 `null`. 번호는 러닝 DB가 붙인 1,000,000 이상(D-90). `avg_cadence` · `total_elevation_gain`은 없을 수 있다.
+- `room.status` — 진행 중이면 `IN_PROGRESS`, `closed_at`은 `null`.
+
+**탈퇴 정리 요청** — `{env}.running-session.account-cleanup.requested`, 키 `user_id`
+
+```json
+{ "saga_id": "01a0f2d5-0000-7000-8000-000000000d01", "user_id": "01a0f2d4-6180-7000-8000-446655440000", "requested_at": "2026-12-01T21:30:00+09:00" }
+```
+
+- `saga_id`는 `saga_instances` PK이자 멱등 키다. 다시 보낼 때도 같은 값이다 — 헤더 `id`는 보낼 때마다 새로 붙으므로 세션은 `saga_id`로 거른다.
+
+**탈퇴 정리 완료** — `{env}.running-session.account-cleanup.completed`, 키 `user_id`
+
+```json
+{
+  "saga_id": "01a0f2d5-0000-7000-8000-000000000d01",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "completed_at": "2026-12-01T21:30:04+09:00",
+  "result": { "running_room_id": 125, "running_player_id": 301, "end_reason": "ACCOUNT_DELETION", "final_status": "RUNNING_LEFT_NO_PENALTY", "cooldown_until": null, "record": null, "room": { "status": "IN_PROGRESS", "closed_at": null } }
+}
+```
+
+- 정리할 러닝이 없었으면 `"result": null`. `result` 모양은 참가자 결과와 같고 메인은 같은 반영 코드를 쓴 뒤 스냅샷 · 삭제를 한다.
 - **구간 기록(splits)은 싣지 않는다** — 메인은 구간을 쓰지 않고(6-2는 세션이 응답) 10km면 구간 행이 천 개 안팎이다. 결과 한 건 크기는 SC6 2부(`K-SC6-3`)에서 잰다.
 - **계약은 더하기만 하고 버전을 붙인다** — 저장소가 둘이라 계약 테스트와 공개 픽스처를 둔다(D-47). 이벤트마다 [outbox-inbox.md](../outbox-inbox.md) 「새 이벤트를 더할 때」를 따른다.
 
@@ -157,9 +221,9 @@
 **반영 순서** — `제안`. 참가자 결과 하나에 메인 트랜잭션 하나다.
 
 1. inbox 기록 (`(topic, event_id)` 충돌이면 이미 처리 — 끝)
-2. 완주면 사본 upsert
+2. 기록이 있으면 사본을 없을 때만 넣는다 — 받은 번호 그대로, 갱신 · 삭제 없음, `created_at` = `finalized_at` (D-90 · D-91)
 3. 참가자 최종 상태를 사본에 적는다
-4. 완주면 평균 페이스를 다시 계산한다(사본의 최근 5개)
+4. 기록이 있으면 평균 페이스를 다시 계산한다(사본의 최근 5개, D-91)
 5. 쿨다운 `SET EXAT` (절대 시각이라 다시 와도 같다)
 6. 자리를 푼다(`running_players.deleted_at`)
 7. 확정 뒤 이탈 · 탈퇴 정산이면 초대 `LEFT`와 채팅 멤버를 고친다
