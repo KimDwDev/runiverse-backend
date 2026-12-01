@@ -27,13 +27,18 @@
 | `scripts/deploy-cadence.sh` | 운영 배포마다 바뀐 파일을 실시간 · 끝내기 · 나머지로 가른다 | 있음 |
 | `sql/prod-evidence.sql` | 0단계 운영 증거 — 종료 순간 진행 중 러닝, 슬롯 시간 합계, 대조 기준선 (읽기 전용) | 있음 |
 | `results/0-prod-evidence/` | 0단계 화면 캡처 — ASG 활동 · Grafana · Kibana (11-25, RESULTS 「0. 운영 증거」) | 있음 |
-| `k6/lib/` | `runner.js`(소켓 하나), `room.js`(VU 하나 = 방 하나), `rest.js`(REST · 결과 조회 탐침), `sse.js`(스트림 유지), `metrics.js` | 계획 |
-| `k6/scenarios/` | 시나리오마다 한 파일 (아래 표) | 계획 |
+| `k6/lib/runner.js` · `rest.js` · `ids-v2.js` | VU 하나 = 러너 하나(소켓 하나, D-95) · REST 섞기와 프로브 · 보기 사용자 번호 규칙. 끝내기 ack만 `v2_finish_acked{user}`로 남겨 I1을 낸다 | 있음 |
+| `k6/lib/` 나머지 | `room.js`(VU 하나 = 방 하나 — D-95로 러너 하나가 됐다), `sse.js`(스트림 유지), `metrics.js` | 계획 |
+| `k6/scenarios/combined.js` | 합친 회차(SC10 → 회복 → SC9), 창마다 `phase` 태그 | 있음 |
+| `k6/scenarios/` 나머지 | 시나리오마다 한 파일 (아래 표) | 계획 |
 | `k6/profiles/` | `rates.json`(L30 · L60 · L100 고정 도착률), `baselines.json`(SC0), `rest-mix.json` · `pace.json` · `finish-density.json`(운영 합계에서), `prod-busiest-day.json`(SC13) | 계획 |
-| `scripts/` | `k6-run.sh`(digest 고정, 원시 CSV + native histogram), `presets.sh`, `gate.sh`, `arm-jobs.sh`, `deploy-sim.sh`, `weather-mode.sh`, `netem.sh`, `gc-sample.sh`, `lag-prober` | 계획 |
+| `scripts/seed-v2.sh` · `run-combined.sh` | 시드 넣기 · 합친 회차 실행(대상 대역 검사, k6 digest 고정, 원시 CSV · 요약 · 콘솔 · meta, T0 + 3 · 15초 스레드 덤프) | 있음 |
+| `scripts/` 나머지 | `presets.sh`, `gate.sh`, `arm-jobs.sh`, `deploy-sim.sh`, `weather-mode.sh`, `netem.sh`, `gc-sample.sh`, `lag-prober` | 계획 |
 | `chaos/` | 장애 주입 (아래 표) | 계획 |
-| `sql/` | `seed-slot.sql`, `seed-display.sql`, `verify-integrity.sql`, `reconcile-results.sql` | 계획 |
-| `analyze/` | `windowed.py`(구간별 백분위), `slope.py`(기울기 + 95% 구간), `verify-tracks.py` | 계획 |
+| `sql/seed-v2.sql` · `cleanup-v2.sql` · `integrity-v2.sql` | 러너 방 + 보기 사용자 시드 · v2 범위 정리 · 끝내기 방 무결성(규칙 19 — 기록 1건 · 구간 수 · 방 닫힘 · 남은 참가자, I1용 기록 목록) | 있음 |
+| `sql/` 나머지 | `reconcile-results.sql` | 계획 |
+| `analyze/combined.py` | 합친 회차 원시 CSV → 창별 백분위 · 잡음 N · 회복 관문 · `K-SC9-2` · `K-SC10-2` · SC9 끝내기 · I1 · 무효 사유 (보고 + JSON) | 있음 |
+| `analyze/` 나머지 | `slope.py`(기울기 + 95% 구간), `verify-tracks.py` | 계획 |
 | `stub/weather-stub.js` | 고정 지연(기본 2초)과 SC8 분포를 고르는 날씨 스텁 | 계획 |
 | `monitoring/` | 대시보드 v2 | 계획 |
 | `results/` | 회차별 원시 자료 목록만 — 원시 자료는 S3 (위치 정하지 않음, verification 「정하지 않은 것」) | 계획 |

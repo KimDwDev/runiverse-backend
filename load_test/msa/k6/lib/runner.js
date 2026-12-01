@@ -62,6 +62,8 @@ const finishRun14 = new Rate('v2_finish_run14');
 const finishWithin60s = new Rate('v2_finish_within_60s');
 const finishAttempts = new Counter('v2_finish_attempts');
 const finishFailCause = new Counter('v2_finish_fail');
+// ack를 받은 끝내기 러너 — user 태그는 여기에만 단다(끝내기 러너 수만큼). 무결성 출력과 맞춰 I1(ack_without_record)을 낸다
+const finishAcked = new Counter('v2_finish_acked');
 
 export function hostFor(userIndex) {
   return APP_HOSTS[userIndex % APP_HOSTS.length];
@@ -129,6 +131,7 @@ function recordFinish(runner, ok, cause) {
   finishRun14.add(ok && !f.retried && f.lastError === null && elapsed <= 30000, t);
   if (ok) {
     finishAckMs.add(elapsed, t);
+    finishAcked.add(1, { ...t, user: runner.userId });
   } else {
     finishFailCause.add(1, { ...t, cause });
   }
@@ -243,9 +246,12 @@ function connect(runner, resend) {
   const url = `ws://${runner.host}${WS_PATH}`;
   const params = { headers: { Authorization: `Bearer ${runner.token}`, ...APP_VERSION_HEADERS } };
 
+  const connectAt = Date.now();
   const response = ws.connect(url, params, (socket) => {
     socket.on('open', () => {
       connection.startSentAt = Date.now();
+      // 성공한 핸드셰이크는 연 순간의 창에 센다 — ws.connect는 소켓이 닫힐 때 돌아온다
+      handshakeStatus.add(1, { ...tags(runner, connection.startSentAt), code: '101' });
       send(socket, 'RUNNING_START', { runningRoomId: runner.roomId });
       socket.setInterval(() => tick(socket, runner, connection), 1000);
       socket.setInterval(() => {
@@ -261,8 +267,11 @@ function connect(runner, resend) {
     });
   });
 
+  // 실패한 핸드셰이크는 바로 돌아온다 — 연결을 시도한 시각의 창에 센다
   const status = response ? response.status : 0;
-  handshakeStatus.add(1, { ...tags(runner, Date.now()), code: String(status) });
+  if (status !== 101) {
+    handshakeStatus.add(1, { ...tags(runner, connectAt), code: String(status) });
+  }
   check(response, { 'WS 핸드셰이크 101': (r) => r && r.status === 101 });
 }
 
