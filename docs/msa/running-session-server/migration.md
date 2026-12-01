@@ -142,7 +142,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 | F9 | **M0 모놀리스 — 됨 (11-25) · graceful 종료만 (D-85)** — EC2는 등록 해제가 SIGTERM보다 먼저라 readiness 내림 · `RUNNING_START` 거절 · 4500 나눠 닫기 · SSE 완료는 EKS에서 한다(「선행 조건」 드레이너 · SSE 행). prod 시작 템플릿의 정지 대기는 확인할 운영 값 | `server.shutdown=graceful`, `spring.lifecycle.timeout-per-shutdown-phase=${SHUTDOWN_TIMEOUT:20s}`. test 배포(`backend-ci-cd.yml`)는 `docker stop -t 30` + `docker rm`, `docker run --stop-timeout 30` |
 
 - **EKS의 계획 종료**(readiness 내림 · `4500` 나눠 닫기 · SSE 완료)는 순서와 시간이 [runtime.md](runtime.md) 「계획 종료」, 파드 값이 [../eks.md](../eks.md) 「계획 종료」에 있다. 닫기 코드는 `4500`을 다시 쓴다 — `정함 (D-42)`.
-- **나가는 조건** — A′(F9 포함)의 ASG 배포는 graceful 종료만이라 `K-SC1-5`(나눠 닫기)는 EKS(B2)에서 본다(D-85). 끝내기 수정(F1)의 효과는 SC9의 A vs A′로 보고(D-79), 끝내기 기준 `K-SC9-5`는 A′(M0)와 새 엔진(M3 · M5)에서 본다(채택한 행만). A′만으로 풀린 근거는 분리 근거에서 뺀다([verification.md](verification.md) 「판정과 결과」).
+- **나가는 조건** — A′(F9 포함)의 ASG 배포는 graceful 종료만이라 `K-SC1-5`(나눠 닫기)는 EKS(B2)에서 본다(D-85). 끝내기 수정(F1)의 효과는 SC9의 A′를 1차 run 14와 대략 견주어 보고(D-79 · D-95), 끝내기 기준 `K-SC9-5`는 M5 뒤 같은 날 A′와 새 엔진에서 본다(채택한 행만, D-95). A′만으로 풀린 근거는 분리 근거에서 뺀다([verification.md](verification.md) 「판정과 결과」).
 
 ## 선행 조건
 
@@ -232,9 +232,9 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 옛 엔진만, test와 운영. 겹치는 EKS 단계: E0 · E1.
 - [ ] 0단계 운영 증거 (11-25 ASG · Kibana · Grafana까지, SQL 집계 · 대조일 · REST 비율 · CPU 크레딧은 남았다) — [RUNBOOK](../../../load_test/msa/RUNBOOK.md) 「0. 운영 증거」 → [RESULTS](../../../load_test/msa/RESULTS.md) 「0. 운영 증거」
 - [ ] 앱 재접속 값을 받아 [runtime.md](runtime.md)에 넣는다
-- [ ] 하네스 v2([load_test/msa/README.md](../../../load_test/msa/README.md))와 PREREG 동결 — ack 없는 기록 검사와 불변식 SQL(I1 · I2 · I4)을 「무결성 검사」에 둔다
-- [ ] 비교군 A 기준선 — SC0 관문, 그다음 SC1 · SC3 · SC4 · SC9 · SC10
-- [x] F1 끝내기 구조 (D-79, D-82) — 코드 · 단위 · 통합 · E2E 11-25(두 인스턴스: 임대가 인스턴스를 넘어 보이고, 다른 인스턴스로 다시 붙어 끝내도 기록이 하나다). 탈퇴 정리가 임대에 막히면 500이 아니라 503 `ACCOUNT_DELETION_UNAVAILABLE`로 돌려보낸다(11-25 수정 — 정리 중 끝내기를 부르는 경로가 '처리 중' 예외를 받지 못했다). 효과(SC9 A vs A′)는 아래 A′ 측정에서 본다
+- [ ] 하네스 v2([load_test/msa/README.md](../../../load_test/msa/README.md))와 PREREG 정리(동결은 첫 측정 회차 전, D-95) — ack 없는 기록 검사와 불변식 SQL(I1 · I2 · I4)을 「무결성 검사」에 둔다
+- [x] ~~비교군 A 기준선 — SC0 관문, 그다음 SC1 · SC3 · SC4 · SC9 · SC10~~ — 버림 (D-95), M0 효과는 1차 캠페인 run 14와 대략 견준다
+- [x] F1 끝내기 구조 (D-79, D-82) — 코드 · 단위 · 통합 · E2E 11-25(두 인스턴스: 임대가 인스턴스를 넘어 보이고, 다른 인스턴스로 다시 붙어 끝내도 기록이 하나다). 탈퇴 정리가 임대에 막히면 500이 아니라 503 `ACCOUNT_DELETION_UNAVAILABLE`로 돌려보낸다(11-25 수정 — 정리 중 끝내기를 부르는 경로가 '처리 중' 예외를 받지 못했다). 효과는 M5 뒤 A′ 측정에서 1차 run 14와 대략 견준다(D-95)
 - [x] F3 강제 종료 (D-83) — 코드 · 단위 · 통합 · E2E 11-25(두 인스턴스: 두 번째 인스턴스를 SIGTERM으로 재시작한 뒤 기동 복구가 미출석 이탈 · 러너 확정 · 방 닫기 · 1분 뒤 다시 걸기를 한다)
 - [x] F5 Hikari 명시 (D-66) — E2E 11-25: 누수 경고 0 · 대기 시간 초과 0 · 최장 사용 0.33초
 - [x] F6 health 그룹 (D-66) — E2E 11-25(두 인스턴스 probe UP). Redis를 멈추면 기존 health는 15초 넘게 답하지 않고 readiness는 바로 UP. **남은 것: 배포 뒤 test · prod 대상 그룹 검사 경로를 `/api/v1/actuator/health/readiness`로 바꾸기(개발자)**
@@ -243,9 +243,9 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] F9 graceful 종료 (D-85) — 11-25 컨테이너 `docker stop`에 'Graceful shutdown complete'(남은 일이 없으면 0.4초), 두 인스턴스 E2E에서 두 번째 인스턴스를 SIGTERM으로 재시작. 나눠 닫기는 EKS. **남은 것: prod 시작 템플릿 `docker run --stop-timeout`이 30초인지 확인(개발자)**
 - [x] ~~F4 `app_versions` 30초 캐시~~ — 버림 (D-84)
 - [ ] 「선행 조건」의 M0 행
-- [ ] 비교군 A′로 다시 잰다 — 'A vs A′' 장
+- [x] ~~비교군 A′로 다시 잰다 — 'A vs A′' 장~~ — M5 뒤 A′ · B2 측정으로 옮김 (D-95)
 
-**나가는 조건** — `K-SC0-*` 관문 통과. 0단계 증거와 A 기준선이 RESULTS에 있다. A′가 PREREG 「후보 기준」의 `K-SC9-5`(F1)를 넘는다(채택한 행만) — `K-SC1-5`는 EKS(B2)에서 본다(D-85). 다중 인스턴스 E2E가 로컬에서 통과하고(D-86) prod 빌드가 테스트를 돈다. 새 지표가 metrics-convention에서 사용 중이다.
+**나가는 조건** — 다중 인스턴스 E2E가 로컬에서 통과하고(D-86) prod 빌드가 테스트를 돈다. 측정 조건(`K-SC0-*` · `K-SC9-5`)은 M5 뒤 A′ · B2 측정에서 본다(D-95) — M1을 막지 않는다. 새 지표는 그 지표가 든 이미지가 나오는 단계로 옮긴다.
 
 ### M1 별도 앱 뼈대 + 루트 compose (D-78)
 
