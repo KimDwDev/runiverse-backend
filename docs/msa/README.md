@@ -65,14 +65,14 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
    ALB ── 경로 규칙
     │
     ├─────────────────────────▶ 메인 서버 (running-service) ── REST · SSE
-    │                             모집 · 회원 · 관계 · 알림 · 채팅 · 기록 카드 · 7-1
+    │                             모집 · 회원 · 관계 · 알림 · 채팅 · 기록 카드 · 6-1 · 6-2 · 7-1
     │                             ├ 메인 Redis (EC2, AOF)
     │                             ├ 서비스 DB (RDS) ── 메인 사본 테이블 · 아웃박스 · inbox
     │                             └ OAuth (카카오 · 구글 · 애플)
     │                                    ▲
     │                                    │ 동기 호출 ── 허용 목록만
     │                                    ▼
-    └─────────────────────────▶ 러닝 세션 서버 ── WebSocket · 결과 조회 (6-1 · 6-2)
+    └─────────────────────────▶ 러닝 세션 서버 ── WebSocket (끝내기 응답에 내 결과)
                                   명단 확정 뒤 대기 · 이탈 · 러닝 · 끝내기 · 강제 종료
                                   ├ 세션 Redis (EC2, AOF)
                                   ├ 러닝 DB (RDS) ── 러닝 기록 정본 · 아웃박스 · inbox
@@ -83,8 +83,8 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
  AI 전용 서버 (완료 발행 방식은 정하지 않음) ────────┘
    └ AI DB · SageMaker · S3 음악
 
- Kafka 위 이벤트  세션 → 메인  참가자 결과 — 정함 (D-72)
-                  메인 → 세션  방 확정 · 사용자 변경 — 정함 (D-71, D-72)
+ Kafka 위 이벤트  세션 → 메인  참가자 결과 · 방 콤보 · 탈퇴 정리 완료 — 정함 (D-72, D-89, D-92)
+                  메인 → 세션  방 확정 · 사용자 변경 · 탈퇴 정리 요청 — 정함 (D-71, D-72, D-89)
                   메인 ↔ AI    음악 요청 · 완료 — 정함 (D-03)
 ```
 
@@ -92,8 +92,8 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 |---|---|---|
 | 러닝 세션 서버를 별도 저장소의 별도 서버로 | 정함 (D-47) — 옮기기 전에는 같은 저장소의 별도 앱 폴더 (D-78), 옮기는 때(운영 추출 앞)도 정함 (D-62) | [running-session-server/migration.md](running-session-server/migration.md) 「단계 M0–M9」 |
 | 경계 — 매칭 방은 메인, 러닝 방(모집 마감 뒤 대기 · 이탈 · 달리기)은 세션 | 정함 (D-26, D-71, D-73) | [running-session-server/architecture.md](running-session-server/architecture.md) 「경계 — 생애 단계」 |
-| 메인 ↔ 세션 이벤트 — 방 확정 · 사용자 변경 · 참가자 결과 | 정함 (D-71, D-72) — 이름 · 본문은 api-spec 14장을 쓸 때 | [running-session-server/architecture.md](running-session-server/architecture.md) 「넘기기」 「이벤트 (후보)」 |
-| 러닝 DB가 러닝 기록의 정본, 메인은 사본 테이블 (커넥터 (2) → 메인 inbox) | 정함 (D-24) — 사본은 지금 `running_records` · `running_segments` 그대로 (D-68) | [running-session-server/architecture.md](running-session-server/architecture.md) 「메인 사본과 반영」 |
+| 메인 ↔ 세션 이벤트 — 방 확정 · 사용자 변경 · 참가자 결과 · 탈퇴 정리 요청 · 완료 · 방 콤보 | 정함 (D-71, D-72, D-89, D-92) — 이름 · 본문은 api-spec 14장을 쓸 때 | [running-session-server/architecture.md](running-session-server/architecture.md) 「넘기기」 「이벤트 (후보)」 |
+| 러닝 DB가 러닝 기록의 정본, 메인은 사본 테이블 (커넥터 (2) → 메인 inbox) | 정함 (D-24) — 사본은 지금 테이블 그대로 — 기록 · 조각은 받은 번호(D-90), 구간 · 콤보는 메인 번호(D-92) | [running-session-server/architecture.md](running-session-server/architecture.md) 「메인 사본과 반영」 |
 | 결과 이벤트를 받기 전에 처리 못 한 메시지 모으기 · 건너뜀 알람 · 대조 | 정함 (D-51) — DLT 토픽인지 보관 테이블인지는 정하지 않음 | [running-session-server/consistency.md](running-session-server/consistency.md) 「대조」 |
 | ALB 경로 규칙 — 러닝 WebSocket은 세션, 나머지(결과 조회 6-1 · 6-2 포함)는 메인. 끝난 기록은 전부 메인 사본으로 보이고, 끝낸 본인 결과는 끝내기 응답에 | 정함 (D-26, D-92) — 새 규칙의 순위 값은 제안, 확정 뒤 이탈 경로는 정하지 않음 (D-73) | [running-session-server/architecture.md](running-session-server/architecture.md) 「공개 경로」 「결과 조회」 |
 | 동기 호출 — 허용 목록만 | 정함 (D-52) — 호출 1은 정함 (D-71) · 2 버림 (D-89, 비동기 이벤트로) · 3 버림 (D-73) · 나머지 제안 (D-53) | [running-session-server/architecture.md](running-session-server/architecture.md) 「동기 호출 허용 목록」 |
@@ -112,7 +112,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | Debezium (Kafka Connect) | 커밋된 아웃박스 행을 Kafka로 발행 | 없음 — 어디까지 보냈는지는 복제 슬롯과 Connect 오프셋 |
 | Kafka | 서비스 사이 이벤트 전달 | 이벤트 7일 보관 |
 
-- **메인 서버는 하나로 둔다** — 콘텐츠와 러닝 밖 기능을 계속 고치고 자주 배포하는 쪽이고, 매칭은 배포 때 끊겨도 견딘다(D-45). 더 나누면 DB·커넥터·파이프라인 운영이 작은 팀에 하나씩 더 붙는다([running-session-server/rationale.md](running-session-server/rationale.md) 「반대 근거 AG1–AG6」 AG4).
+- **메인 서버는 하나로 둔다** — 콘텐츠와 러닝 밖 기능을 계속 고치고 자주 배포하는 쪽이고, 매칭은 배포 때 끊겨도 견딘다([running-session-server/rationale.md](running-session-server/rationale.md) 「분리 이유 — 운영에서 확인한 것」). 더 나누면 DB·커넥터·파이프라인 운영이 작은 팀에 하나씩 더 붙는다([running-session-server/rationale.md](running-session-server/rationale.md) 「반대 근거 AG1–AG6」 AG4).
 - **목표** — 테이블·S3 객체·예약 작업 종류·스냅샷의 주인은 [running-session-server/architecture.md](running-session-server/architecture.md) 「데이터 주인」, Redis 키·채널의 주인은 [platform.md](platform.md) 「Redis」.
 - **데이터는 서비스마다 따로 갖는다** — 다른 서비스의 DB·Redis를 읽거나 쓰지 않는다. 필요한 값은 이벤트에 실어 보낸다(예: 음악 요청의 `running_summary` — [ai-server/architecture.md](ai-server/architecture.md) 「경계」).
 - **서비스끼리 함께 쓰는 저장소는 S3뿐이다** — 버킷마다 쓰는 쪽·읽는 쪽은 [platform.md](platform.md) 「S3」, AI와 주고받는 key는 [ai-server/architecture.md](ai-server/architecture.md) 「함께 쓰는 것」.
@@ -146,7 +146,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | `record-card.music.generated` | AI → 메인 | AI 전용 서버가 직접 발행 | test·prod 구독 중 (11-20) — AI 서버의 헤더 `id` 반영 전 |
 
 - **쓰는 코드와 받는 쪽 중복 거르기** — [outbox-inbox.md](outbox-inbox.md) 「지금 있는 이벤트」. 파티션·보관은 [kafka.md](kafka.md) 「토픽」. 기록 카드 음악의 흐름은 [ai-server/architecture.md](ai-server/architecture.md) 「흐름 — 기록 카드 음악」.
-- **러닝 세션 이벤트는 아직 없다** — 정한 셋(D-72)과 이름 후보는 [running-session-server/architecture.md](running-session-server/architecture.md) 「이벤트 (후보)」, 이름은 [platform.md](platform.md) 「새 이름」. 정하면 api-spec 14장에 계약을 적고, 만들어 확인한 뒤 이 표에 더한다.
+- **러닝 세션 이벤트는 아직 없다** — 정한 이벤트(D-72 · D-89 · D-92)와 이름 후보는 [running-session-server/architecture.md](running-session-server/architecture.md) 「이벤트 (후보)」, 이름은 [platform.md](platform.md) 「새 이름」. 정하면 api-spec 14장에 계약을 적고, 만들어 확인한 뒤 이 표에 더한다.
 
 ## 환경
 

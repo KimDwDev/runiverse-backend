@@ -55,7 +55,7 @@
 | 보안 · WS | HS256 비밀값 하나(`JwtEncoderConfig` · `JwtDecoderConfig`, 블랙리스트 `BlockedTokenValidator`). `JwtHandshakeInterceptor`가 모놀리스 필터 체인에 기대고 `AppVersionFilter`가 WS 업그레이드에도 돈다. 레이어 규칙 ([docs/architecture.md](../../architecture.md))이 허용한 직접 import `WebSocketConfig` → `JwtHandshakeInterceptor` · `RunningWebSocketHandler` | architecture 「인증」 (D-30), 「새 저장소가 따르는 규칙」 |
 | 검사 | `settings.gradle`은 루트 프로젝트 하나. `check_conventions.py`는 레이어 방향 · legacy 격리 등을 보고 모듈 경계는 보지 않으며 CI에서 돌지 않는다. ArchUnit · Modulith · Flyway 없음 | 「앱 모양」 「경계 검사」 |
 
-**메인이 러닝 테이블을 읽는 곳** — 새 엔진 방의 기록이 러닝 DB에만 생기기 전에(compose 두 앱 E2E 전, 운영은 M7 전) 모두 사본이나 허용 목록 호출로 바꾼다. 사본은 지금 `running_records` · `running_segments` 그대로다 — 정함 (D-68, [architecture.md](architecture.md) 「메인 사본과 반영」).
+**메인이 러닝 테이블을 읽는 곳** — 새 엔진 방의 기록이 러닝 DB에만 생기기 전에(compose 두 앱 E2E 전, 운영은 M7 전) 모두 사본이나 허용 목록 호출로 바꾼다. 사본은 지금 테이블 그대로다 — 기록 · 조각은 받은 번호(D-90), 구간 · 콤보는 메인 번호(D-92) — 정함 (D-68 · D-90 · D-92, [architecture.md](architecture.md) 「메인 사본과 반영」).
 
 | 읽는 곳 | 지금 코드 | 분리 뒤 |
 |---|---|---|
@@ -262,10 +262,11 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 루트 compose의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
-- [ ] 이벤트 · 내부 API 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 (D-71, D-72)
+- [ ] 이벤트 · 내부 API 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92)
 - [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
-- [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」
+- [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
 - [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」
+- [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 한 문장 INSERT
 - [ ] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다
 - [ ] 기본 E2E는 루트 compose의 Kafka + Debezium으로 돈다(D-78), 운영과 같은 CDC 절차는 test에서
 
@@ -278,8 +279,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
 - [ ] 러닝 DB 예약 작업(행 점유) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29)
-- [ ] 사용자 삭제 때 모든 인스턴스의 소켓을 세션 Redis 채널로 닫는다
-- [ ] 탈퇴 saga — 메인은 정산을 허용 목록 2의 HTTP 클라이언트로 부른다 — consistency 「계정 탈퇴 saga」
+- [ ] 탈퇴 정리 요청을 받으면 모든 인스턴스의 소켓을 세션 Redis 채널로 닫는다 (D-89)
+- [ ] 탈퇴 saga (D-89 · D-93) — 메인: `saga_instances` · 다시 보내기 주기 작업(1 · 2 · 4 · 8 · 16분, 그 뒤 30분) · `DELETING` 1시간 알람 · 정리 완료 inbox · 넘긴 자리가 남으면 삭제 미루기. 세션: 정리 요청 inbox(같은 `saga_id`도 다시 정리, 정산한 참가자는 건너뜀) · 정리 완료 아웃박스 — consistency 「계정 탈퇴 saga」
 - [ ] 골든 트랙 동등성 테스트, E2E를 두 구성(메인 하나 · compose 두 앱)으로, 두 구성 모두 `MultiInstanceE2eTest`
 
 **나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0.
@@ -287,7 +288,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M4 앱 변경 출시 + 최소 버전 (운영 카나리 없음, D-78)
 
 앱 · 운영 ALB. 서버 작업과 나란히 일찍 시작한다(스토어 심사).
-- [ ] 확정 뒤 대기 · 이탈 · 카운트다운을 러닝 WS로 받는 앱(D-73)을 iOS · 안드로이드 모두 낸다 — 계약은 M3 전에 api-spec에 먼저 적는다
+- [ ] 확정 뒤 대기 · 이탈 · 카운트다운(D-73), 끝내기 응답의 내 결과(다시 보낸 ack 포함) · 6-1 '달리는 중' · 결과 반영 알림(D-92 · D-94), 탈퇴 '접수됨'(D-89)을 담은 앱을 iOS · 안드로이드 모두 낸다 — 계약은 M3 전에 api-spec에 먼저 적는다
 - [ ] M7 전에 최소 버전을 그 버전으로 올리고 ALB 차단을 건다(D-74)
 
 **나가는 조건** — 두 플랫폼 새 버전이 스토어에 있고, 최소 버전이 올라갔다.
@@ -299,7 +300,7 @@ test만. 겹치는 EKS 단계: E5.
 - [ ] 시드가 넘기기 이벤트를 내게 한다 — 지금 `load_test/sql/seed.sql`은 `MATCHED` 방을 바로 넣는다
 - [ ] 핵심 시나리오 SC1–SC7 — 'A′ vs B0 · B2' 장, 탈퇴 saga(SC7) 포함
 
-**나가는 조건** — `K-SC1-*` ~ `K-SC7-*` 결과가 RESULTS에, 판정이 verification 「판정과 결과」에 있다. 나누는 것은 정했으므로(D-45, D-47) 가부 관문이 아니라 증거다 — 기준을 넘지 못한 근거는 판정 단어를 바꾼다.
+**나가는 조건** — `K-SC1-*` ~ `K-SC7-*` 결과가 RESULTS에, 판정이 verification 「판정과 결과」에 있다. 나누는 것은 정했으므로(D-47, D-88) 가부 관문이 아니라 증거다 — 기준을 넘지 못한 근거는 판정 단어를 바꾼다.
 
 ### M6 별도 저장소로 옮기기
 
@@ -328,6 +329,7 @@ test만. 겹치는 EKS 단계: E5.
 - [ ] 옛 엔진 목록의 파일을 지운다
 - [ ] 공유 클래스를 줄인다 — `RunningRoom`의 러닝 메서드, `RunningPersistenceAdapter`의 러닝 포트, 끝내기만 쓰던 사용자 포트
 - [ ] 메인 엔진 스위치를 지운다(세션만 남는다)
+- [ ] 메인 `running_records` · `running_segments`의 IDENTITY를 지우고(`DROP IDENTITY`) 사본 전용 엔티티와 합친다 (D-90)
 
 **나가는 조건** — 「지울 기준 A · B」의 A.
 
@@ -381,14 +383,15 @@ test만. 겹치는 EKS 단계: E5.
 | M1 | 레이어 규칙 ([docs/architecture.md](../../architecture.md)) 「패키지 구조」 「의존 방향」, spec-check 스킬 | 별도 앱 폴더 `running-session-server/` · base package · 옛 엔진 목록 규칙, 검사 규칙 |
 | M1 | CLAUDE.md | 빌드 · 테스트 명령, 문서 색인 |
 | M2 | api-spec 14장 `서비스 사이 계약 — 메인 ↔ 러닝 세션` (새로) | 이벤트 · 내부 API 본문. architecture 「이벤트 (후보)」 「동기 호출 허용 목록」에는 행과 링크만 남긴다 |
-| M2–M3 | [erd.md](../../erd.md) | `outbox_events` CHECK 값, 임시 「러닝 DB」 장, 메인 쪽 `running_records` · `running_segments`가 사본이라는 표시(D-68 — FK 대상은 그대로) |
+| M2–M3 | [erd.md](../../erd.md) | `outbox_events` CHECK 값, 임시 「러닝 DB」 장, 메인 쪽 사본 표시(D-68 · D-92 — 구간 · 콤보 포함, FK 대상은 그대로), 번호 규칙(러닝 DB 1,000,000부터, 사본은 받은 번호, D-90), `saga_instances`(D-89) |
 | M2 | [../kafka.md](../kafka.md) 「이름 — 환경 접두어 `{env}`」 「토픽」, [../cdc.md](../cdc.md), [../outbox-inbox.md](../outbox-inbox.md) 「지금 있는 이벤트」 「받는 쪽 — Inbox」, [../README.md](../README.md) 「이벤트 색인」 「구성 — 지금」 | 만들고 검증한 PR에서 — 이름은 platform 「새 이름」에서 옮긴다 |
 | M3 (앱 작업 전) | [api-spec.md](../../api-spec.md) 5-A · 5-B · 5-C · 5-D, 2-3 | 확정 뒤 이탈 요청(형식 정하면), `POST /match-rooms/leave`의 확정된 방 409 코드, 확정 직후 WS 연결 · 대기 멤버 변화 · `RUNNING_READY`를 WS로(매칭 SSE에서 뺌), 최소 버전 — D-73 · D-74. 앱 출시 전에 계약을 먼저 적는다 |
 | M5 | verification 「판정과 결과」, load_test/msa RESULTS, rationale 「근거 순위」 | 판정 |
 | M6 | [../README.md](../README.md) 「서비스 이름」, [README.md](README.md) 「저장소를 나눌 때」, CLAUDE.md · 루트 README | 실제 이름, runtime.md · erd 러닝 DB 장 옮기기, 문서 색인 |
 | M7 (전환 전) | api-spec 7-1 · 2-2 | 7-1은 반영된 뒤 보인다(D-92). `/users/me/status`는 반영 전 `RUNNING`일 수 있다(D-31) |
-| M4 (앱 출시 전) | api-spec 5-D · 6-1 · 6-2 · 2-3 앱 스트림 · 12-4 | 끝내기 응답에 내 결과(D-92), 6-1 · 6-2 반영 전 참가자는 달리는 중(D-92), 결과 반영 알림(D-92), 탈퇴는 접수됨(D-89) — 최소 버전 상향과 함께 |
+| M4 (앱 출시 전) | api-spec 5-D · 6-1 · 6-2 · 2-3 앱 스트림 · 12-4 | 끝내기 응답에 내 결과(다시 보내는 ack 포함, D-92 · D-94), 6-1 · 6-2 반영 전 참가자는 달리는 중(D-92), 결과 반영 알림(D-92), 탈퇴는 접수됨(D-89) — 최소 버전 상향과 함께 |
 | M7 | architecture 「공개 경로」, msa README 「구성 — 지금」, platform 「지금 (11-25 기준)」 | 세션 규칙(WS)을 운영 중으로, 새 날짜의 지금 구성 |
+| M7 (전환 전) | [docs/operations/maintenance-checklist.md](../../operations/maintenance-checklist.md), platform 「Redis」 | '뛰는 방' 쿼리를 러닝 DB로(메인 사본은 `STARTED`를 모른다, D-92), 메인 두 시퀀스 `last_value` < 500,000 확인(D-90) |
 | M8 | 레이어 규칙 ([docs/architecture.md](../../architecture.md)), erd 2장 | 옛 엔진 목록 규칙 · WS 직접 import 예외를 지움, 메인에 남는 러닝 테이블만 |
 | M8 | 이 문서 | 상태 줄을 기록으로 (M9는 버림, D-78) |
 

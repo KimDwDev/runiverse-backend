@@ -18,7 +18,7 @@
 
 ## 목적 · 구성
 
-- **재는 것** — 메인 배포·장애 때 진행 중 러닝이 이어지는가 (D-45). 같은 부하를 비교군 A · A′ · B0 · B2에 넣고 견준다 — 정함 (D-57), 기준 숫자는 PREREG를 얼리기 전까지 초안.
+- **재는 것** — ① 정합성: 넘기기 · 결과 복제 · 탈퇴 saga · 다시 신청이 0건인지(B2) ② 정량화: 메인 배포 · 장애 · 과부하 때 러닝 연속성과 반영 지연이 A → A′ → B2에서 어떻게 바뀌는지 (D-88). 같은 부하를 비교군 A · A′ · B0 · B2에 넣고 견준다 — 정함 (D-57), 기준 숫자는 PREREG를 얼리기 전까지 초안.
 - **원칙** — 앱과 같은 클라이언트, 실제 ALB 뒤 둘 이상의 인스턴스, 운영에서 뽑은 부하 모양. 회차 규칙은 PREREG 「실행 규칙」에만 둔다.
 
 | 경로 | 내용 | 상태 |
@@ -69,7 +69,7 @@
 - **`4500`은 둘로 가른다** — 모놀리스 이미지(A · A′ · B0)에서는 전송 한도 초과뿐이고, EKS에서는 계획 종료(D-85)도 `4500`으로 닫는다 (D-42). 닫힘 이유 문자열로 가르고 `reason` 태그를 단다.
 - **RUNNER_DONE** — 러너가 끝나면 JSON 한 줄을 남긴다: run_id · 방 · 자리 · 보낸 마지막 sequence · ack 여부 · 재연결 수 · 다시 보낸 점 수 · 닫힘 분류별 수. 무결성 검사와 트랙 검사가 이 줄을 DB · S3와 맞춘다. 사용자는 시드가 만든 합성 사용자뿐이다.
 - **REST · SSE** — 같은 회차에 REST를 도착률 고정(열린 모델)으로 보낸다. 요청마다 `api_group` 태그를 달고, 섞는 비율은 0단계에서 뽑은 18~23시 비율(`profiles/rest-mix.json`)이다. 부하 L30 · L60 · L100은 SC0에서 잰 REST_CAP(A)의 배수로 한 번 얼리고 모든 비교군에 같은 절대값을 넣는다 (verification 「번호」). SSE는 앱 스트림(`/app/stream`)을 잡고만 있는 연결을 `SSE_HOLDERS`개 둔다 — 수는 시나리오마다 verification의 SSE 수.
-- **결과 조회 탐침** — ack 직후 6-1을 한 번 GET하고, 기록이 7-1에 보일 때까지 짧게 다시 묻는다 — 끝낸 직후 결과는 세션이, 7-1은 메인이 반영한 뒤 보인다 (D-58).
+- **결과 조회 탐침** — ack(다시 보낸 ack 포함)에 자기 결과(요약 · 조각 · 구간)가 실렸는지 세고, ack 직후 6-1을 읽어 함께 뛴 사람이 '달리는 중'이 아니게 될 때까지, 기록이 7-1에 보일 때까지 짧게 다시 묻는다 — B2의 6-1 · 7-1은 메인 사본이다 (D-92 · D-94).
 
 ## 시드 · 스텁
 
@@ -114,7 +114,7 @@
 |---|---|
 | `sql/verify-integrity.sql` | 유효 러너마다 기록 한 건, 구간 수 = 거리 ÷ 10m, 방이 닫혔다, `RUNNING`으로 남은 참가자 없음, ack를 받은 러너(RUNNER_DONE)마다 기록이 있다(`ack_without_record` = 0, I1) |
 | `analyze/verify-tracks.py` | S3 원본 트랙이 RUNNER_DONE이 보낸 sequence를 모두 담았다 |
-| `sql/reconcile-results.sql` | B2만 — 러닝 DB 기록 = 메인 사본(누락 0, I5), 중복 반영 · 건너뜀 · DLT 수, SC14는 세션 참가자 상태 = 메인 사본(K-SC14-2) ([consistency.md](../../docs/msa/running-session-server/consistency.md) 「대조」) |
+| `sql/reconcile-results.sql` | B2만 — 러닝 DB = 메인 사본의 기록 · 구간 수 · 콤보 수(누락 0, I5), 중복 반영 · 건너뜀 · DLT 수, SC14는 세션 참가자 상태 = 메인 사본(K-SC14-2) ([consistency.md](../../docs/msa/running-session-server/consistency.md) 「대조」) |
 
 검사를 통과하지 못한 회차는 성능 숫자로 쓰지 않고 RESULTS 「무결성」에 기능 결함으로 적는다.
 
@@ -124,9 +124,9 @@
 
 | 지표 | 계산하는 파일 | 원자료 |
 |---|---|---|
-| `ws_unexpected_close{code}` · `handshake_status{code}` · `reconnect_to_started_ms` · `reconnect_success` · `resend_points` · `resend_duration_ms` · `finish_success` · `finish_latency_to_ack` · 시작 시각 전 거부 비율 | `k6/lib/runner.js` | 소켓 이벤트 |
+| `ws_unexpected_close{code}` · `handshake_status{code}` · `reconnect_to_started_ms` · `reconnect_success` · `resend_points` · `resend_duration_ms` · `finish_success` · `finish_latency_to_ack` · `ack_missing_self_result`(B2) · 시작 시각 전 거부 비율 | `k6/lib/runner.js` | 소켓 이벤트 |
 | `partner_progress_gap_s` · `combo_broken_by_disconnect` · `false_disconnected_broadcast` | `k6/lib/room.js` | 같은 VU 안 네 소켓 — 한 시계 |
-| 그룹별 REST 지연 · 오류, health 탐침 성공, `results_first_get_not_found`, `ack_to_main_visible_ms` · `reapply_wait_ms`(B2) | `k6/lib/rest.js` | REST 응답 |
+| 그룹별 REST 지연 · 오류, health 탐침 성공, `results_first_get_not_found`, `ack_to_main_visible_ms` · `reapply_wait_ms` · `finish_to_results_visible_ms`(B2) | `k6/lib/rest.js` | REST 응답 |
 | SSE 재연결 | `k6/lib/sse.js` | 스트림 이벤트 |
 | 구간(이전 · 폭주 · 이후)별 백분위, 비율 | `analyze/windowed.py` | 원시 CSV |
 | 소켓당 힙 기울기 | `analyze/slope.py` | `gc-sample.sh` + 연결 수 |

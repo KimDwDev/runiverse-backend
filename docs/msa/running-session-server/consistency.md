@@ -11,7 +11,7 @@
 | 지금 탈퇴 코드와 지금 얽힌 곳 | [migration.md](migration.md) 「지금 얽힌 곳 (11-24 기준)」 |
 | 검증 시나리오 SC6 · SC7, 무결성 지표 | [verification.md](verification.md) 「핵심 시나리오 SC1–SC7」 「지표」 |
 | 기준 숫자 | [PREREG](../../../load_test/msa/PREREG.md) 「시나리오별 기준」 |
-| 결정 | [decisions.md](../decisions.md) D-24 · D-27 · D-29 · D-31 · D-43 · D-44 · D-51 · D-53 · D-58 · D-70 · D-71 · D-72 · D-73 · D-82 · D-83 · D-88 ~ D-92 |
+| 결정 | [decisions.md](../decisions.md) D-24 · D-27 · D-29 · D-31 · D-43 · D-44 · D-51 · D-53 · D-58 · D-70 · D-71 · D-72 · D-73 · D-82 · D-83 · D-88 ~ D-93 |
 | 지금 계약 | [api-spec.md](../../api-spec.md) 5-D · 12-4 |
 
 - **불변식 번호는 다시 쓰지 않는다** — 버린 불변식은 줄을 긋고 남긴다.

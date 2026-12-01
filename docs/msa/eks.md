@@ -102,7 +102,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 | `group.order` | 규칙 | 보내는 곳 |
 |---|---|---|
 | -10 | 고정 응답 — 막는 경로(옛 경로, 내부 경로, actuator) | ALB가 바로 응답 |
-| 5 | 러닝 세션 경로 — WS, 결과 조회 6-1 · 6-2 (architecture 「공개 경로」) | `session-ws` |
+| 5 | 러닝 세션 경로 — WS (architecture 「공개 경로」 — 6-1 · 6-2는 메인, D-92) | `session-ws` |
 | 10 | 그 밖의 `/api/v1/*` | `main-api` |
 | 20 | 운영 도구 UI (Argo CD) | ALB OIDC 뒤 |
 
@@ -228,7 +228,7 @@ M0와 같은 할 일이다 — [running-session-server/migration.md](running-ses
 - [ ] KEDA ScaledObject, PDB, 준비 게이트, 존 분산, NetworkPolicy, PSA `restricted`
 - [ ] main-api Argo Rollouts 카나리
 - [ ] R2·R3·R7·R8·R9. SC11로 파드당 연결 한계를 재서 KEDA 임계값을 정한다
-- 관문이 아니다 — 나누는 것은 이미 정했다(D-45, D-47). 결과는 AG6(같은 jar 두 함대)의 EKS 쪽 증거로 쓴다.
+- 관문이 아니다 — 나누는 것은 이미 정했다(D-47, D-88). 결과는 AG6(같은 jar 두 함대)의 EKS 쪽 증거로 쓴다.
 
 ### E4 운영 EKS — 함대만 나눈 모놀리스
 - [ ] Terraform prod: 지금 운영 VPC에 EKS 서브넷을 더하고, 지금 있는 RDS·Redis EC2·Kafka EC2를 import한다

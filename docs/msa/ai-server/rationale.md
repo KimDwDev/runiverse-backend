@@ -38,4 +38,4 @@ AI 서버에서 맞는 근거 둘(주인, 런타임)이 러닝 세션 서버에�
 | 주인 · 팀 | 다르다 — AI 쪽이 `runiverse-ai`를 맡는다 | 같다 — 같은 백엔드 개발자가 양쪽을 고친다 (X2 버림) |
 | 언어 · 런타임 | 다르다 — Python + GPU 모델 | 같다 — Java·Spring Boot. 연결 위주 맞춤은 설정으로 된다 (X3 버림) |
 | 처리 시간 | 길고 비동기 — 결과 한 번 | 실시간 — 러닝 중 계속 주고받는다 |
-| 나누는 이유 | 위 셋 | 안정성 — 메인 배포·장애가 진행 중인 러닝을 끊지 않게 ([running-session-server/rationale.md](../running-session-server/rationale.md) 「분리 이유 — 운영에서 확인한 것」, D-45) |
+| 나누는 이유 | 위 셋 | 데이터 분리와 학습 — 러닝 데이터 원본은 러닝 세션 서버, 메인은 사본(D-88). 안정성은 k6로 재는 기대 효과 ([running-session-server/rationale.md](../running-session-server/rationale.md) 「분리 이유 — 운영에서 확인한 것」) |

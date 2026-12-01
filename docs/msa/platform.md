@@ -22,7 +22,7 @@
 
 | 무엇 | 지금 (11-24) | 목표 | 상태 |
 |---|---|---|---|
-| 서비스 DB | prod RDS PostgreSQL 18 단일 AZ · test는 Kafka EC2에 직접 설치한 PostgreSQL 17 · dev 로컬 | 그대로 — 메인 사본은 지금 `running_records` · `running_segments`(D-68). 메인만 붙는다 | 정함 (D-24, D-48, D-68) |
+| 서비스 DB | prod RDS PostgreSQL 18 단일 AZ · test는 Kafka EC2에 직접 설치한 PostgreSQL 17 · dev 로컬 | 그대로 — 메인 사본은 `running_records` · `running_segments` · `running_splits` · `running_combos`(D-68 · D-92), 진행표 `saga_instances`(D-89). 메인만 붙는다 | 정함 (D-24, D-48, D-68, D-89, D-92) |
 | 러닝 DB | 없음 | 새 RDS PostgreSQL — 러닝 세션 서버만 붙는다 | 정함 (D-24, D-48) · 사양 제안 |
 | AI DB | AI 쪽 (도표: MySQL) | RDS가 둘뿐이라 자리가 없다 | 정하지 않음 |
 | Redis | EC2 한 대, AOF `everysec` — 모든 키·채널 | 메인 Redis(지금 서버) + 세션 Redis(새 EC2), 각 한 대 | 정함 (D-49) |
@@ -36,7 +36,7 @@
 
 ## 지금 (11-25 기준)
 
-**상태** — 운영 중. 2026-11-25에 저장소(워크플로·Dockerfile·설정·코드)로 확인한 사실이다 — 11-25의 선행 수정(F1 · F3 · F5–F9)과 test 배포 정지 방식은 아직 test·prod에 배포하지 않았다. 파이프라인이 바뀌면 날짜를 바꿔 다시 쓴다.
+**상태** — 운영 중. 2026-11-25에 저장소(워크플로·Dockerfile·설정·코드)로 확인한 사실이다 — 11-25의 선행 수정(F1 · F3 · F5–F9)과 test 배포 정지 방식은 test에는 11-30에 나갔고(PR #145, CI 성공) prod에는 아직이다. 파이프라인이 바뀌면 날짜를 바꿔 다시 쓴다.
 
 | 무엇 | 지금 | 설계에 준 영향 |
 |---|---|---|
@@ -60,7 +60,7 @@
 |---|---|---|
 | 엔진 · 크기 | RDS PostgreSQL 18, 단일 AZ, 스토리지 100 GiB(자동 조정) — 그대로 | RDS PostgreSQL 18, `db.t4g.small`, gp3 20 GiB, 단일 AZ — 제안 |
 | 붙는 쪽 | 메인 + Debezium | 러닝 세션 서버 + Debezium. 메인은 붙지 않는다 |
-| 더하는 것 | 메인 사본 — 지금 `running_records` · `running_segments`를 그대로 쓴다 (D-68, [architecture](running-session-server/architecture.md) 「메인 사본과 반영」). 결과는 지금 `inbox_events`로 거른다 | 세션 테이블 전부([architecture](running-session-server/architecture.md) 「데이터 주인」), `outbox_events`, inbox, `cdc_heartbeats` |
+| 더하는 것 | 메인 사본 — `running_records` · `running_segments`(받은 번호, D-90) · `running_splits` · `running_combos`(메인 번호, D-92), 진행표 `saga_instances`(D-89) ([architecture](running-session-server/architecture.md) 「메인 사본과 반영」). 결과는 지금 `inbox_events`로 거른다 | 세션 테이블 전부([architecture](running-session-server/architecture.md) 「데이터 주인」), `outbox_events`, inbox, `cdc_heartbeats` |
 | 스키마 | 손으로 쓴 SQL — 지금처럼 | Flyway — 정함 (D-56). 언제 들일지는 migration 「정하지 않은 것」 |
 | 파라미터 그룹 | `runiverse-backend-deploy-postgres18` (논리 복제 켬) | 새 사용자 정의 그룹 — 논리 복제, `rds.force_ssl=1` |
 | Multi-AZ | 정하지 않음 — [cdc.md](cdc.md) 「정하지 않은 것」 6 | 같음 |
@@ -102,16 +102,7 @@
 - **세션 키·채널에는 접두어를 붙인다**(이름은 「새 이름」) — 세션 Redis는 dev compose부터 따로 두지만(D-78) 옛 엔진의 `running:*`와 이름이 겹치지 않게 한다. 세션은 자기 연결 팩토리와 리스너 컨테이너를 쓴다 — [migration](running-session-server/migration.md) 「원격처럼」.
 - **키를 옮기지 않는다** — 전환은 진행 중 방이 0인 조용한 시간에 하고(D-78) 새 엔진 방은 처음부터 세션 Redis에 쓴다. 옛 엔진 방의 `running:*`는 방과 함께 끝나고 TTL(`running-track.ttl=7h`)로 사라진다. 옛 엔진을 지우기 전(M8)에 메인 Redis에 `running:*`가 남지 않았는지 본다.
 - **Redis 서버를 바꿔 끼울 때는 SQL로 활성 방 0을 확인한 때에만 한다** — 매칭 마지막 슬롯(22:00)의 강제 종료는 04:00(`match.force-finish-offset=6h`)이지만 초대 방은 23:59까지 시작해 05:59까지 갈 수 있고(`OpenInviteRoomHandler`), 강제 종료도 남은 러너가 있으면 1분 뒤로 다시 걸린다(F3, D-83) — 시간대로 정하지 않는다. 메인 Redis는 데이터를 옮긴다(AOF·RDB 복사) — 비우면 리프레시 토큰이 사라져 다시 로그인해야 하고, 블랙리스트가 사라져 폐기한 토큰이 만료까지 통한다.
-- **앱 서버를 모두 오래 내리는 점검은 활성 방 0일 때 한다** — 따라 할 순서는 [operations/maintenance-checklist.md](../operations/maintenance-checklist.md). 뛰던 러너의 트랙(`running:track:*`)과 콤보(`running:combo:*`)는 마지막 좌표부터 7시간(`running-track.ttl`) 뒤 지워지고, 강제 종료는 시작 + 6시간 + 7시간을 넘긴 알람에서 한 번만 끝내 본다(D-83 「상한」). 그 사이 앱 서버가 없으면 트랙이 사라져 기록 없이 상태만 확정된다. 백업(AOF · RDB 복사)으로는 살리지 못한다 — 만료는 시각으로 저장돼 되살려도 지난 키는 바로 지워진다.
-  1. 점검 전 SQL로 뛰는 방이 없는지 본다 — `SELECT count(*) FROM running_rooms WHERE status = 'STARTED';` (곧 시작할 방도 보려면 `'MATCHED'`를 함께).
-  2. 0이 아닌데 미룰 수 없으면, 앱 서버를 모두 내린 뒤에 러닝 키의 만료를 예상 점검 시간보다 넉넉히(기본 24시간) 늘린다. 끝내기 임대(`running:finish-lease:*`)는 건드리지 않는다 — 30초짜리라 늘리면 그 러너의 끝내기가 그만큼 막힌다.
-     ```bash
-     # REDISCLI_AUTH로 비밀번호를 넘긴다 — 명령줄에 적지 않는다
-     for pattern in 'running:track:*' 'running:combo:*'; do
-       redis-cli --scan --pattern "$pattern" | while read -r key; do redis-cli EXPIRE "$key" 86400 > /dev/null; done
-     done
-     ```
-  3. 점검 뒤 앱 서버가 켜지면 부팅 복구가 밀린 강제 종료 알람을 바로 돌려 남은 트랙으로 기록을 만든다. `[러닝] 강제 종료 러너 처리 실패: 다시 걸기 기간 초과로 다시 하지 않음` ERROR가 있으면 그 `roomId` · `userId`를 손으로 정리한다.
+- **앱 서버를 모두 오래 내리는 점검은 활성 방 0일 때 한다** — 뛰던 러너의 트랙(`running:track:*`)과 콤보(`running:combo:*`)는 마지막 좌표부터 7시간(`running-track.ttl`) 뒤 지워지고, 강제 종료는 시작 + 6시간 + 7시간을 넘긴 알람에서 한 번만 끝내 본다(D-83 결정 3 '상한'). 그 사이 앱 서버가 없으면 트랙이 사라져 기록 없이 상태만 확정된다. 백업(AOF · RDB 복사)으로는 살리지 못한다. 따라 할 순서(확인 SQL · 만료 늘리기 · 점검 뒤 확인)는 [operations/maintenance-checklist.md](../operations/maintenance-checklist.md)에만 둔다.
 - **해시 태그는 붙이지 않는다** — 클러스터 모드로 갈 때만 필요하다(트랙 Lua가 키 둘을 쓴다, D-49).
 
 ## 러닝 DB CDC
@@ -201,12 +192,13 @@
 | 대상 | 후보 | 상태 |
 |---|---|---|
 | 세션 Kafka 계정 | `{env}.running-session-server` | 제안 (D-61) |
-| 결과 토픽 (세션 → 메인) | `{env}.running-session.participant-result` — 참가자 결과와 방 콤보를 방 ID key로 담아 한 방 안의 순서를 지킨다(D-91 · D-92). 탈퇴 정리 요청 · 완료는 `{env}.running-session.account-cleanup.requested` · `…completed`, 사용자 ID key(D-89 · D-91). 구간을 실어 한 건이 1 MB에 닿을 수 있어 압축 · 토픽 · 프로듀서 한도를 함께 정한다 | 후보 (D-91) · 이벤트는 정함 (D-72 · D-89 · D-92) |
+| 결과 토픽 (세션 → 메인) | `{env}.running-session.participant-result` — 참가자 결과와 방 콤보를 방 ID key로 담아 한 방 안의 순서를 지킨다(D-91 · D-92). 구간을 실어 한 건이 1 MB에 닿을 수 있어 압축 · 토픽 · 프로듀서 한도를 함께 정한다 | 제안 (D-91) · 이벤트는 정함 (D-72 · D-92) |
+| 탈퇴 정리 토픽 | `{env}.running-session.account-cleanup.requested`(메인 → 세션) · `…completed`(세션 → 메인), 사용자 ID key | 제안 (D-91) · 이벤트는 정함 (D-89 · D-93) |
 | 사용자 변경 토픽 (메인 → 세션) | `{env}.user.changed` — 사용자 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-72) |
 | 넘기기 토픽 (메인 → 세션) | `{env}.running-room.confirmed` — 방 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-71) |
 | 컨슈머 그룹 | 메인 `{env}.running-service.running-results` · 세션 `{env}.running-session-server.<용도>` | 정하지 않음 |
 | DLT | `{topic}.{group}.dlt`(D-51) — `{env}`는 토픽 쪽에 한 번만 | 정하지 않음 (DLT vs 보관 테이블) |
-| ACL | `{env}.debezium`: 결과 토픽·새 heartbeat 토픽 `WRITE` `DESCRIBE` / 메인: 결과 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 자기 DLT `WRITE` / 세션: 받는 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 세션 inbox에 DLT를 두면 자기 DLT `WRITE`(D-51) — 그 밖의 직접 발행 권한은 주지 않는다 | 제안 |
+| ACL | `{env}.debezium`: 결과 · 탈퇴 정리 요청 · 완료 · 방 확정 · 사용자 변경 토픽과 새 heartbeat 토픽 `WRITE` `DESCRIBE` / 메인: 결과 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 자기 DLT `WRITE` / 세션: 받는 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 세션 inbox에 DLT를 두면 자기 DLT `WRITE`(D-51) — 그 밖의 직접 발행 권한은 주지 않는다 | 제안 |
 | 파티션 수 | 만들 때 정하고 바꾸지 않는다([kafka.md](kafka.md) 「토픽」) | 정하지 않음 |
 | 커넥터 · 파일 | `{env}-running-outbox` · `infra/kafka/connectors/{env}-running-outbox.json` | 제안 |
 | 슬롯 · publication | `debezium_running_outbox_{env}` · `outbox_publication`(DB가 달라 이름이 같아도 겹치지 않는다) | 제안 |
@@ -243,7 +235,7 @@
 3. **Multi-AZ** (두 RDS) — [cdc.md](cdc.md) 「정하지 않은 것」 6. 슬롯이 장애 조치를 넘는지 임시 RDS로 확인한 뒤 정한다.
 4. **test 러닝 DB 자리** — 같은 PostgreSQL vs test RDS(「test 환경」). 세션 Redis는 compose로 정했다(D-75, D-76).
 5. **러닝 DB WAL 상한 · 스토리지** — 20 GiB에 맞는 `max_slot_wal_keep_size` 값과 스토리지 자동 조정을 켤지.
-6. **토픽 셋의 이름 · 파티션 수** (D-72) — 「새 이름」의 후보에서 고른다. 파티션은 만든 뒤 바꾸지 않는다.
+6. **토픽 이름 · 파티션 수** (D-72 · D-89 · D-92) — 「새 이름」의 후보에서 고른다. 파티션은 만든 뒤 바꾸지 않는다.
 7. ~~로컬에서 결과 이벤트 받기~~ — **정했다 → D-78**: 루트 compose에 Kafka + Debezium.
 8. **세션이 메인 블랙리스트를 읽을지** — [architecture](running-session-server/architecture.md) 「인증」에서 정한다. 정하면 「Redis」의 접근 행과 키 표의 블랙리스트 행을 고친다.
 9. **세션 inbox(방 확정 · 사용자 변경)도 DLT를 둘지** — D-51은 메인이 받는 결과 이벤트만 정했다. 두면 「새 이름」의 세션 ACL에 자기 DLT `WRITE`가 붙는다.

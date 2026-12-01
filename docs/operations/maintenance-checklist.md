@@ -1,6 +1,6 @@
 # 점검 체크리스트
 
-앱 서버를 **모두** 내리거나 오래 멈추는 작업 때 따른다 — 손으로 하는 DDL, Redis 교체, 긴급 점검, 인스턴스 전체 교체. 한 대씩 바꾸는 롤링 배포는 해당하지 않는다. 규칙의 이유는 [msa/platform.md](../msa/platform.md) 「Redis」, 강제 종료 동작은 [msa/decisions.md](../msa/decisions.md) D-83 「상한」.
+앱 서버를 **모두** 내리거나 오래 멈추는 작업 때 따른다 — 손으로 하는 DDL, Redis 교체, 긴급 점검, 인스턴스 전체 교체. 한 대씩 바꾸는 롤링 배포는 해당하지 않는다 — 롤링 배포라도 배포 전 손 DDL은 「전」 첫 항목을 따른다. 규칙의 이유는 [msa/platform.md](../msa/platform.md) 「Redis」, 강제 종료 동작은 [msa/decisions.md](../msa/decisions.md) D-83 결정 3 '상한'.
 
 주소 · 계정 · 비밀값은 여기에 적지 않는다. SQL은 운영 DB가 UTC라 시각을 쓰지 않고 상태로만 본다.
 
