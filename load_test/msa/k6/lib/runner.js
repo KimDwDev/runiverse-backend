@@ -233,8 +233,11 @@ function onMessage(socket, runner, connection, raw) {
 
 function connect(runner, resend) {
   const connection = { started: false, startSentAt: null, resend };
-  // 끊긴 사이의 짝은 오지 않는다 — 남은 줄은 '빠짐'으로 거둔다
-  runner.pending.forEach((sentAt) => batchMissed.add(1, tags(runner, sentAt)));
+  // 끊긴 사이의 짝은 오지 않는다 — 서버 쪽 끊김이면 남은 줄을 '빠짐'으로 거둔다.
+  // 탐침이 일부러 끊었으면 세지 않고 버린다 — 끊기 직전에 보낸 배치는 짝이 올 틈이 없어 매번 하나씩 빠짐이 된다
+  if (!runner.intentionalClose) {
+    runner.pending.forEach((sentAt) => batchMissed.add(1, tags(runner, sentAt)));
+  }
   runner.pending = [];
   runner.intentionalClose = false;
   const url = `ws://${runner.host}${WS_PATH}`;

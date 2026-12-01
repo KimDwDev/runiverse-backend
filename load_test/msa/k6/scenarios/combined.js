@@ -156,9 +156,11 @@ export const options = {
   tags: { run_id: String(RUN_ID), scenario_set: 'combined' },
 };
 
-// VU 번호 = 사용자 번호. 방 0–(FINISH_ROOMS−1)은 끝내기, 그다음 방은 상시, 마지막 PROBE_ROOMS개는 탐침
+// 이 시나리오 안의 반복 번호 = 사용자 번호(VU마다 한 번이라 0부터 빠짐없다).
+// exec.vu.idInTest는 쓰지 않는다 — VU 번호는 모든 시나리오가 나눠 가져 러너가 0번부터 받는다는 보장이 없다.
+// 방 0–(FINISH_ROOMS−1)은 끝내기, 그다음 방은 상시, 마지막 PROBE_ROOMS개는 탐침
 export function runner(data) {
-  const userIndex = exec.vu.idInTest - 1;
+  const userIndex = exec.scenario.iterationInTest;
   const room = Math.floor(userIndex / 4);
   const phaseAt = phaseFn(data.startMs);
   const at = (sec) => data.startMs + sec * 1000;
