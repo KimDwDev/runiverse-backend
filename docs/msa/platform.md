@@ -201,7 +201,7 @@
 | 대상 | 후보 | 상태 |
 |---|---|---|
 | 세션 Kafka 계정 | `{env}.running-session-server` | 제안 (D-61) |
-| 결과 토픽 (세션 → 메인) | `{env}.running.results` — 참가자 결과를 방 ID key로 담아 한 방 안의 순서를 지킨다 | 이름 정하지 않음 · 이벤트는 정함 (D-72) |
+| 결과 토픽 (세션 → 메인) | `{env}.running-session.participant-result` — 참가자 결과와 방 콤보를 방 ID key로 담아 한 방 안의 순서를 지킨다(D-91 · D-92). 탈퇴 정리 요청 · 완료는 `{env}.running-session.account-cleanup.requested` · `…completed`, 사용자 ID key(D-89 · D-91). 구간을 실어 한 건이 1 MB에 닿을 수 있어 압축 · 토픽 · 프로듀서 한도를 함께 정한다 | 후보 (D-91) · 이벤트는 정함 (D-72 · D-89 · D-92) |
 | 사용자 변경 토픽 (메인 → 세션) | `{env}.user.changed` — 사용자 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-72) |
 | 넘기기 토픽 (메인 → 세션) | `{env}.running-room.confirmed` — 방 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-71) |
 | 컨슈머 그룹 | 메인 `{env}.running-service.running-results` · 세션 `{env}.running-session-server.<용도>` | 정하지 않음 |

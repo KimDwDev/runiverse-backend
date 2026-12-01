@@ -62,7 +62,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 | 워크로드 | 하는 일 | 복제 | 자원 (메모리 요청 = 한도, CPU 한도 없음) | 배치 |
 |---|---|---|---|---|
 | `main-api` | 인증·사용자, 매칭·초대·채팅과 SSE, 기록 카드, 기록 목록(7-1), 알림, 메인 예약 작업, inbox 컨슈머 | 2–6 | 500m / 1.5Gi | `apps`. Deployment로 시작해 Argo Rollouts 카나리로 옮긴다 |
-| `session-ws` | 러닝 WebSocket, 결과 조회 6-1·6-2(D-58). 예약 작업과 컨슈머는 없다 | 2–8 | 500m / 1.5Gi | `apps` on-demand만. 우선순위 클래스 `runiverse-critical`, 존 분산 `maxSkew 1` `DoNotSchedule`, PDB, ALB 준비 게이트 |
+| `session-ws` | 러닝 WebSocket(결과 조회는 메인, D-92). 예약 작업과 컨슈머는 없다 | 2–8 | 500m / 1.5Gi | `apps` on-demand만. 우선순위 클래스 `runiverse-critical`, 존 분산 `maxSkew 1` `DoNotSchedule`, PDB, ALB 준비 게이트 |
 | `session-worker` | `RUNNING_START`·`RUNNING_FORCE_FINISH` 예약 작업(DB 행 점유는 그대로), 러너마다 따로 하는 강제 종료(F3), 방 확정·사용자 변경 이벤트 inbox, 내부 API, 세션 Redis 채널로 ws 파드에 팬아웃 | 2 고정 | 250m / 1Gi | `apps`, PDB `minAvailable 1` |
 | `ai-server` | 기록 카드 음악 요청 소비 (Python) | 1–3 | AI 쪽이 정함 | `spot`. KEDA Kafka 지연 + SageMaker 완료 SQS — [ai-server/architecture.md](ai-server/architecture.md) 「실행 환경」 |
 
@@ -224,7 +224,7 @@ M0와 같은 할 일이다 — [running-session-server/migration.md](running-ses
 
 ### E3 같은 이미지를 세 워크로드로
 - [ ] main-api, session-ws, session-worker Deployment(역할 플래그)
-- [ ] ALB 경로 규칙에 WS와 6-1 · 6-2를 넣는다 (architecture 「공개 경로」, D-58)
+- [ ] ALB 경로 규칙에 WS를 넣는다 (architecture 「공개 경로」 — 6-1 · 6-2는 메인, D-92)
 - [ ] KEDA ScaledObject, PDB, 준비 게이트, 존 분산, NetworkPolicy, PSA `restricted`
 - [ ] main-api Argo Rollouts 카나리
 - [ ] R2·R3·R7·R8·R9. SC11로 파드당 연결 한계를 재서 KEDA 임계값을 정한다

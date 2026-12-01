@@ -126,7 +126,7 @@ RUNNING_FINISH ──┐
 | 강제 종료 알람을 여러 인스턴스가 타이머로 든다 | 예약 행 잠금 + `is_sent` · 실행 시각 확인으로 하나만 돈다. 다시 건 예약은 커밋 뒤 모든 인스턴스에 타이머로 퍼져, 워커 도중 인스턴스가 내려가도 1분 뒤 다른 인스턴스나 재기동 복구가 이어받는다 (D-83) — 재기동 복구는 앱 두 대 E2E(11-25, 두 번째 인스턴스를 SIGTERM으로 재시작) |
 
 - **알고 두는 것 — 늦은 `DISCONNECTED`** — 다른 인스턴스로 다시 붙으면 옛 인스턴스의 종료 콜백이 가드를 통과해(그 인스턴스 표에는 아직 옛 연결이 있다) `DISCONNECTED`를 알린다. 상대 화면은 다음 좌표(약 10초)에 `RUNNING`으로 돌아온다 — api-spec 5-D가 허용한다. 고칠 안은 `CloseSupersededSessionHandler`가 닫기 전에 표에서 빼고 명부에서 나가는 것이다(매칭 `CloseSupersededMatchStreamHandler`와 같은 모양). k6에서는 `false_disconnected_broadcast`로 센다.
-- **탈퇴 소켓 닫기는 모든 인스턴스에 간다** — 정함 (D-44, D-70, D-72). 사용자 변경 이벤트(삭제)를 받은 인스턴스가 세션 Redis로 알린다 ([consistency.md](consistency.md) 「계정 탈퇴 saga」 5).
+- **탈퇴 소켓 닫기는 모든 인스턴스에 간다** — 정함 (D-44, D-72, D-89). 탈퇴 정리 요청을 받은 인스턴스가 세션 Redis로 알려 모든 인스턴스가 그 사용자 소켓을 닫는다 ([consistency.md](consistency.md) 「계정 탈퇴 saga」 2).
 - **테스트** — 다른 인스턴스 경우는 로컬에서 앱 두 대로 `MultiInstanceE2eTest`를 돌린다 — CI에는 넣지 않는다(D-86). 실행법은 레이어 규칙 ([docs/architecture.md](../../architecture.md)) 「다중 인스턴스」.
 
 ## 연결 시간 제한 사슬

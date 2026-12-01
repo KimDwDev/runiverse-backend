@@ -102,7 +102,7 @@ AI 쪽이 정한다. 메인이 아는 것과 플랫폼 설계에서 권한 것�
   | 9-3 `RecordCardEditor` · 9-6 `RetryRecordCardMusicHandler` → `LoadRunningSummaryPort` | `running_summary` 여덟 값 | 사본에서 읽는다 |
 
 - **사본에 있어야 하는 것** — `running_summary` 여덟 값(api-spec 9-5 요청 이벤트)과 숨긴 방 여부(9-1 · 9-2가 본다. 분리 뒤 두 DB의 숨김을 맞추는 법은 [running-session-server/architecture.md](../running-session-server/architecture.md) 「정하지 않은 것」 7). 사본 행이 없으면 9-2는 404, 9-3 · 9-6은 `IllegalStateException`(500)으로 끝나 음악 요청이 나가지 않는다. 빠진 행은 대조로 잡는다([running-session-server/consistency.md](../running-session-server/consistency.md) 「대조」).
-- **끝낸 직후에는 카드를 만들 수 없다** — 메인 사본에 반영되기 전까지다. 기록과 카드는 반영 뒤에 보인다(D-58). 같은 창의 다른 영향은 [running-session-server/consistency.md](../running-session-server/consistency.md) 「종료 뒤 최종 일관 창」(D-31 제안).
+- **끝낸 직후에는 카드를 만들 수 없다** — 메인 사본에 반영되기 전까지다. 기록과 카드는 반영 뒤에 보인다(D-92). 같은 창의 다른 영향은 [running-session-server/consistency.md](../running-session-server/consistency.md) 「종료 뒤 최종 일관 창」(D-31 제안).
 - **날씨 값은 바뀌지 않는다** — 세션이 끝낼 때 잠금 밖에서 지금과 같은 기준(출발 좌표 · 출발 시각, 실패하면 기본값)으로 조회해 기록에 넣고, 메인은 사본으로 받는다(D-63, [running-session-server/architecture.md](../running-session-server/architecture.md) 「메인 사본과 반영」). 9-5의 `weather_code` · `temperature`와 `RecordCardMusicRequest.RunningSummary.weatherCode`는 지금처럼 채워져 온다.
 
 ## 정하지 않은 것

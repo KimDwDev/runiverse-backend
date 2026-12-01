@@ -64,7 +64,7 @@
 | 함께 뛴 사람 추천 | `FriendRecommendationPersistenceAdapter.loadRanTogether`가 JPQL 문자열 안에서 `RunningRoomSessionJpaEntity` · `RunningPlayerJpaEntity`를 조인한다 — import 검사에 걸리지 않는다 | 사본 |
 | 홈 활동 | `HomeNoticeBroadcastRunner` → `RunningActivityReader`(지금 달리는 수 · 최근 셋 · 오늘 · 어제 완주자). `AppStreamEvent`가 `RunningActivity`를 import한다 | 달리는 수는 허용 목록 5, 나머지는 사본 |
 | 사용자 상태 | `GetUserStatusHandler` · `SendInvitationHandler` · `RoomChatAccessPolicy`가 `LoadUserStatusPort`를 쓴다. `SendInvitationHandler`는 같은 트랜잭션에서 초대 알림을 쓴다 | 사본 + 허용 목록 4 |
-| 결과 조회 6-1 · 6-2 | `GetRunningResultsHandler` · `GetRunningSplitResultsHandler`가 메인 사용자 데이터로 프로필을 채운다 | 세션의 프로필 투영 (D-58) |
+| 결과 조회 6-1 · 6-2 | `GetRunningResultsHandler` · `GetRunningSplitResultsHandler`가 메인 사용자 데이터로 프로필을 채운다 | 메인에 그대로 — 사본으로 응답한다. 참가자 판정은 '넘겨진 방의 참가자', 반영 전 참가자는 '달리는 중' (D-92) |
 
 **지금 탈퇴 경로** — 목표 saga는 [consistency.md](consistency.md) 「계정 탈퇴 saga」.
 
@@ -91,7 +91,7 @@ runiverse-backend/
 |---|---|---|
 | 메인 `running-service` | 8080 | |
 | 세션 `running-session-server` | 8090 | 8081은 관리 포트(「선행 조건」) |
-| 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS · 6-1 · 6-2 · (정하면) 확정 뒤 이탈 → 세션, 나머지 → 메인 ([architecture.md](architecture.md) 「공개 경로」) |
+| 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS · (정하면) 확정 뒤 이탈 → 세션, 나머지(6-1 · 6-2 포함, D-92) → 메인 ([architecture.md](architecture.md) 「공개 경로」) |
 | Postgres 둘 | | 서비스 DB · 러닝 DB |
 | Redis 둘 | | 메인 · 세션 (D-49) |
 | Kafka + Debezium | | 방 확정 · 참가자 결과가 실제로 오간다 |
@@ -163,7 +163,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 | 역할 | 켜는 것 | 끄는 것 |
 |---|---|---|
 | `main` | 공개 REST · SSE, 메인 예약 작업(타이머 · `ScheduledJobRecoveryRunner` · `schedule:job` 리스너), Kafka 컨슈머(`KAFKA_CONSUMER_ENABLED`) | WS 엔드포인트 |
-| `session-ws` | WS 엔드포인트, 결과 조회 6-1 · 6-2 | 예약 작업, 컨슈머 |
+| `session-ws` | WS 엔드포인트 (결과 조회는 메인, D-92) | 예약 작업, 컨슈머 |
 | `session-worker` | 러닝 예약 작업(`RUNNING_START` · `RUNNING_FORCE_FINISH`), 세션 inbox 컨슈머, 내부 API | WS 엔드포인트, 공개 REST |
 
 **나머지**
@@ -211,7 +211,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 | # | 되돌리기 | 걸리는 시간 | 쓸 수 있는 때 |
 |---|---|---|---|
-| 1 | ALB 경로 규칙을 모놀리스로 + 메인 엔진 스위치를 옛 엔진으로 | 분 | M7부터 M8 전까지, 진행 중 세션 방이 0일 때 |
+| 1 | ALB 경로 규칙을 모놀리스로 + 메인 엔진 스위치를 옛 엔진으로 | 분 | M7부터 M8 전까지, 진행 중 세션 방이 0이고 결과 경로가 다 비었을 때 — 세션 아웃박스 미발행 0 · 메인 컨슈머 지연 0 · 최근 창 대조 누락 0. 되돌린 뒤에도 세션 커넥터와 러닝 DB는 다 비울 때까지 둔다(D-92) |
 
 ## 병행 유지
 
@@ -261,7 +261,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M2 계약 (아웃박스 · CDC · inbox, DLT)
 
 메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 루트 compose의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
-- [ ] 확인한다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 여는지(「옛 기록」, D-69). 넘기기(D-71) · 사본 모양(D-68)은 정했다
+- [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [ ] 이벤트 · 내부 API 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 (D-71, D-72)
 - [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」
@@ -339,9 +339,9 @@ test만. 겹치는 EKS 단계: E5.
 
 `정함 (D-69)` — 옮기지 않는다.
 
-- **메인에 남는다** — 지금 `running_records` · `running_segments` · `running_splits`는 메인에 그대로 둔다. 평균 페이스 · 7-1 · 기록 카드는 메인을 읽는다(D-68).
+- **메인에 남는다** — 지금 `running_records` · `running_segments` · `running_splits` · `running_combos`는 메인에 그대로 둔다. 평균 페이스 · 6-1 · 6-2 · 7-1 · 기록 카드는 메인을 읽는다(D-68 · D-92).
 - **러닝 DB는 비어서 시작한다** — 새 엔진 방의 기록만 차곡차곡 쌓는다.
-- **분리 전 방의 6-1 · 6-2** — 결과는 세션이 응답하고(D-58) ALB 경로 규칙은 방 번호로 나눌 수 없어, 세션은 옛 방을 모른다. 앱이 기록 목록에서 대시보드를 다시 여는 경로가 있으면 M7 전에 옛 방 결과를 러닝 DB로 한 번 복사한다. 그 경로가 있는지는 확인 전이다(「정하지 않은 것」).
+- **분리 전 방의 6-1 · 6-2** — 메인이 응답하므로(D-92) 옛 방은 그대로 보인다. 앱이 기록 목록에서 6-1 · 6-2를 방 번호로 다시 여는 것은 12-01에 확인했다(`record_page.dart:121`) — 옛 방을 러닝 DB로 복사하지 않는다.
 
 ## 지울 기준 A · B
 
@@ -352,7 +352,7 @@ test만. 겹치는 EKS 단계: E5.
 1. 새로 확정되는 방의 100%가 새 엔진인 채로 연속 4주 이상, 슬롯 저녁 20번 이상(주말 정점 포함), 그 사이 슬롯 시간 세션 배포 1번 이상.
 2. SQL로 진행 중 옛 엔진 방 0. 마지막 옛 방이 닫힌 뒤 강제 종료 지평(+6시간)과 트랙 TTL(7시간)이 지났고 오래된 혼자 달리기 `RUNNING` 행이 없다.
 3. 그 기간 옛 엔진으로 되돌린 적이 없고, 옛 엔진을 꺼 둔(코드는 남은) 채 1–2주가 지났다.
-4. 새 엔진이 M0 기준선 이상이다 — 끝내기 성공률 · CDC 지연 · `RUNNING_TRACK_UNAVAILABLE`과 예상 밖 끊김 비율(PREREG 「후보 기준」), ack 없는 기록 0(I1), 대조 누락 0(I5), 보관 · 건너뛴 inbox 0, 끝낸 뒤 6-1 자기 기록 빠짐 0.
+4. 새 엔진이 M0 기준선 이상이다 — 끝내기 성공률 · CDC 지연 · `RUNNING_TRACK_UNAVAILABLE`과 예상 밖 끊김 비율(PREREG 「후보 기준」), ack 없는 기록 0(I1), 대조 누락 0(I5), 보관 · 건너뛴 inbox 0, 끝내기 응답에 자기 결과가 빠진 경우 0, 끝 → 메인 6-1 반영 지연이 기준 안(D-92).
 5. 골든 트랙 동등성과 E2E가 SESSION만으로 통과한다(다중 인스턴스 E2E 포함 — 로컬, D-86).
 6. WS 메시지 · 6-1 · 6-2의 api-spec 차이가 없다. 앱에 보이는 것이 바뀌었으면 먼저 iOS · 안드로이드 최소 버전 상향과 옛 버전 ALB 차단(11-03처럼)을 한다.
 7. 지우는 PR이 옛 엔진 목록의 파일만 지우고 공유 클래스를 줄인다 — 목록 참조 검사 0.
@@ -386,8 +386,9 @@ test만. 겹치는 EKS 단계: E5.
 | M3 (앱 작업 전) | [api-spec.md](../../api-spec.md) 5-A · 5-B · 5-C · 5-D, 2-3 | 확정 뒤 이탈 요청(형식 정하면), `POST /match-rooms/leave`의 확정된 방 409 코드, 확정 직후 WS 연결 · 대기 멤버 변화 · `RUNNING_READY`를 WS로(매칭 SSE에서 뺌), 최소 버전 — D-73 · D-74. 앱 출시 전에 계약을 먼저 적는다 |
 | M5 | verification 「판정과 결과」, load_test/msa RESULTS, rationale 「근거 순위」 | 판정 |
 | M6 | [../README.md](../README.md) 「서비스 이름」, [README.md](README.md) 「저장소를 나눌 때」, CLAUDE.md · 루트 README | 실제 이름, runtime.md · erd 러닝 DB 장 옮기기, 문서 색인 |
-| M7 (전환 전) | api-spec 7-1 · 2-2 | 7-1은 반영된 뒤 보인다(D-58). `/users/me/status`는 반영 전 `RUNNING`일 수 있다(D-31) |
-| M7 | api-spec 6-1 · 6-2, architecture 「공개 경로」, msa README 「구성 — 지금」, platform 「지금 (11-25 기준)」 | 응답 주인 표시(세션), 세션 규칙을 운영 중으로, 새 날짜의 지금 구성 |
+| M7 (전환 전) | api-spec 7-1 · 2-2 | 7-1은 반영된 뒤 보인다(D-92). `/users/me/status`는 반영 전 `RUNNING`일 수 있다(D-31) |
+| M4 (앱 출시 전) | api-spec 5-D · 6-1 · 6-2 · 2-3 앱 스트림 · 12-4 | 끝내기 응답에 내 결과(D-92), 6-1 · 6-2 반영 전 참가자는 달리는 중(D-92), 결과 반영 알림(D-92), 탈퇴는 접수됨(D-89) — 최소 버전 상향과 함께 |
+| M7 | architecture 「공개 경로」, msa README 「구성 — 지금」, platform 「지금 (11-25 기준)」 | 세션 규칙(WS)을 운영 중으로, 새 날짜의 지금 구성 |
 | M8 | 레이어 규칙 ([docs/architecture.md](../../architecture.md)), erd 2장 | 옛 엔진 목록 규칙 · WS 직접 import 예외를 지움, 메인에 남는 러닝 테이블만 |
 | M8 | 이 문서 | 상태 줄을 기록으로 (M9는 버림, D-78) |
 
@@ -397,7 +398,7 @@ test만. 겹치는 EKS 단계: E5.
 2. ~~호스팅 동안 러닝 DB vs 메인 DB 안 스키마~~ — **정했다 → D-78**: 모놀리스 안 호스팅이 없어 처음부터 자기 러닝 DB(dev는 compose의 두 번째 Postgres)를 쓰고, 두 번째 커넥터는 M2에 만든다. test의 러닝 DB 자리는 [../platform.md](../platform.md) 「test 환경」.
 3. **Flyway를 들이는 때** — M1 vs 저장소를 나눌 때(M6) (D-56).
 4. **힙 `MaxRAMPercentage` 값** — EC2는 50이다(F8 — 서버 전체 메모리 기준이라 75 · 70 · 65는 t3.small 2GB에서 힙 밖 · OS와 합쳐 넘칠 수 있다). EKS에서 파드 메모리 제한을 둔 뒤의 값(75 / 70 / 65)은 SC11(J1–J4) 결과로 정한다.
-5. **분리 전 방의 결과 다시 보기** — 앱이 기록 목록에서 6-1 · 6-2를 다시 여는지 확인한다. 열면 M7 전에 옛 방 결과를 러닝 DB로 복사한다(「옛 기록」, D-69).
+5. ~~분리 전 방의 결과 다시 보기~~ — **정했다 → D-92**: 앱은 다시 연다(12-01 확인). 6-1 · 6-2를 메인이 응답해 옛 방 복사는 필요 없다.
 6. ~~엔진을 적는 자리~~ — **정했다 → D-78**: 방마다 엔진을 적지 않고 메인의 전체 엔진 스위치 하나다(「라우팅」).
 7. ~~운영에서 F9를 거는 방법~~ — **정했다 → D-85**: graceful 종료만 넣고, 배포 쪽 정지 대기를 `SHUTDOWN_TIMEOUT`보다 길게 둔다 — test는 `docker stop -t 30`, prod는 시작 템플릿의 `docker run --stop-timeout`(값은 [../platform.md](../platform.md) 「확인할 운영 값」).
 8. ~~M6 · M7 순서~~ — **정했다 → D-62**: 저장소를 옮긴 뒤 새 저장소 배포물로 운영 추출한다.
