@@ -1,6 +1,6 @@
 # Runiverse API 명세서
 
-> 구성: 엔드포인트 목록(색인) → 상세 명세 0~13. API 표면 규칙은 `api-convention.md`, 데이터 기준은 `erd.md`를 따른다.
+> 구성: 엔드포인트 목록(색인) → 상세 명세 0~14. API 표면 규칙은 `api-convention.md`, 데이터 기준은 `erd.md`를 따른다.
 
 ---
 
@@ -201,6 +201,18 @@
 | # | Method | Path | 설명 |
 |---|--------|------|------|
 | 75 | POST | `/api/v1/admin/push-campaigns/{pushCampaignId}/send` | 공지 푸시 발송 — SQL로 넣어 둔 캠페인을 한 번만 보낸다, 관리자 키 인증 |
+
+### 14. 서비스 사이 계약 — 메인 ↔ 러닝 세션 (Kafka, 내부 — 앱은 부르지 않는다)
+
+`제안` — 러닝 세션 분리(M2–M3)에서 만든다. 아직 구현 전이다.
+
+| 토픽 | 방향 | 이벤트 |
+|---|---|---|
+| `{env}.running-room.confirmed` | 메인 → 세션 | 방 확정 (14-1) |
+| `{env}.user.changed` | 메인 → 세션 | 사용자 변경 (14-2) |
+| `{env}.running-room.result` | 세션 → 메인 | 참가자 결과 (14-3) · 방 콤보 (14-4) |
+| `{env}.account-cleanup.requested` | 메인 → 세션 | 탈퇴 정리 요청 (14-5) |
+| `{env}.account-cleanup.completed` | 세션 → 메인 | 탈퇴 정리 완료 (14-6) |
 
 **합계: REST 77개 + SSE 스트림 2개(매칭 이벤트 9종 · 앱 이벤트 3종) + WebSocket 채널 1개(메시지 9종 + ack 2종 + 헬스 체크 2종)**
 
@@ -4499,3 +4511,262 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   "message": "이미 보낸 푸시 캠페인입니다."
 }
 ```
+
+---
+
+## 14. 서비스 사이 계약 — 메인 ↔ 러닝 세션 (Kafka, 내부)
+
+앱이 부르는 API가 아니다 — 메인(running-service)과 러닝 세션 서버(running-session-service) 사이의 계약이다. 보내는 쪽은 업무 트랜잭션에서 아웃박스에 쓰고 CDC(Debezium)가 Kafka에 발행한다. 받는 쪽은 inbox로 중복을 거른다([msa/outbox-inbox.md](msa/outbox-inbox.md)). 설계 근거는 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 「메인 사본과 반영」, 결정은 D-71 · D-72 · D-89 · D-91–D-93 · D-96–D-98.
+
+> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다.
+
+| 토픽 | 방향 | 단위 | 파티션 키 | 받는 쪽이 못 처리하면 |
+|---|---|---|---|---|
+| `{env}.running-room.confirmed` | 메인 → 세션 | 모집 마감 한 번 · 혼자 달리기 생성 한 번에 하나 | `running_room_id` | 보관 + 알람 — 빠지면 그 방은 세션에 없다 |
+| `{env}.user.changed` | 메인 → 세션 | 닉네임 · 사진 변경 한 번, 탈퇴 끝 한 번에 하나 | `user_id` | 건너뛰어도 된다 — 다음 방 확정이 새 값을 싣는다 |
+| `{env}.running-room.result` | 세션 → 메인 | 참가자 하나의 끝 한 번(14-3), 방이 닫힐 때 한 번(14-4) | `running_room_id` | 보관 + 알람 |
+| `{env}.account-cleanup.requested` | 메인 → 세션 | 탈퇴 saga 시작 · 다시 보내기 한 번에 하나 | `user_id` | 보관 + 알람 |
+| `{env}.account-cleanup.completed` | 세션 → 메인 | 정리 요청 하나에 하나 | `user_id` | 보관 + 알람 |
+
+### 공통 규칙
+
+- **직렬화는 JSON, 필드는 `snake_case`** — 앱 API(`camelCase`)와 다르다. 9-5(음악 이벤트)와 같은 규칙이다.
+- **시각은 KST 오프셋(`+09:00`)을 붙인다.** 단위는 erd를 따른다 — 거리 m, 시간 초, 페이스 초/km, 칼로리 kcal, 몸무게 kg.
+- **모든 본문에 `schema_version` · `event_type`을 둔다** — 결과 토픽은 이벤트 둘(14-3 · 14-4)이 같은 토픽 · 같은 방 키로 오므로 `event_type`으로 가른다.
+- **`schema_version`** — 필드를 더하는 것은 같은 버전이다(받는 쪽은 모르는 필드를 무시한다). 필드를 지우거나 뜻을 바꾸면 버전을 올린다. 받는 쪽은 모르는 버전을 처리하지 않고 보관한다.
+- **이벤트 ID는 Kafka 헤더 `id`** — 아웃박스 `outbox_event_id`(UUIDv7). 받는 쪽 inbox가 `(topic, id)`로 거른다. 탈퇴 정리는 `saga_id`가 본문에 따로 있다(14-5).
+- **같은 키 안에서만 순서가 지켜진다** — 토픽이 다르면 순서가 없다(예: 14-1과 14-2). 받는 쪽 규칙이 이것을 전제로 한다.
+- **계약은 더하기만 한다** — 저장소를 나눈 뒤(M6)에는 계약 픽스처를 양쪽 테스트가 함께 쓴다(D-47).
+- 이름 · 계정 · 컨슈머 그룹 · 파티션 수는 [msa/platform.md](msa/platform.md) 「새 이름」, 접속 · 토픽 설정은 [msa/kafka.md](msa/kafka.md).
+
+### 14-1. 방 확정 — `{env}.running-room.confirmed` (메인 → 세션)
+
+**언제** — 메인이 방을 `MATCHING`에서 꺼내는 모집 마감 트랜잭션(매칭 방 시작 10분 전, 초대 방 1분 전), 혼자 달리기는 방을 만드는 트랜잭션. 엔진 스위치가 세션일 때만 쓴다(D-99).
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ROOM_CONFIRMED",
+  "running_room_id": 125,
+  "room_type": "MATCH",
+  "start_at": "2026-12-05T19:00:00+09:00",
+  "matching_closed_at": "2026-12-05T18:50:00+09:00",
+  "force_finish_at": "2026-12-06T01:00:00+09:00",
+  "target_distance": 5000,
+  "max_player_count": 4,
+  "cooldowns": { "leave_seconds": 1200, "early_finish_seconds": 1200 },
+  "players": [
+    {
+      "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+      "running_player_id": 301,
+      "weight_kg": 68.5,
+      "profile": {
+        "nickname": "완두콩",
+        "profile_image_key": "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a01.jpg"
+      }
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `running_room_id` | Integer | O | 메인이 매긴 방 번호 — 세션도 같은 번호를 키로 쓴다(D-27) |
+| `room_type` | String | O | `MATCH` · `INVITE` · `SOLO` |
+| `start_at` | String | O | 시작 시각 |
+| `matching_closed_at` | String | X | 모집 마감 시각 = `start_at` − 마감 오프셋(매칭 10분 · 초대 1분). 이 뒤 이탈이 페널티 기준이다. `SOLO`는 null |
+| `force_finish_at` | String | X | 강제 종료 시각 = `start_at` + 6시간. 세션이 이 시각에 강제 종료 예약을 건다. `SOLO`는 null |
+| `target_distance` | Integer | X | 방 목표 거리(m). 목표 없는 `SOLO`는 null |
+| `max_player_count` | Integer | O | 최대 인원(`SOLO`는 1). 지금 인원은 `players` 수다 |
+| `cooldowns.leave_seconds` | Integer | O | 확정 뒤 이탈 · 노쇼 쿨다운 길이(초, 메인 `match.cooldown`) |
+| `cooldowns.early_finish_seconds` | Integer | O | 조기 종료 쿨다운 길이(초, 메인 `running-finish.cooldown`) |
+| `players[]` | Array | O | 확정 순간 방에 남은 사람만 |
+| `players[].user_id` | String | O | 사용자 ID(UUID) |
+| `players[].running_player_id` | Integer | O | 메인이 매긴 참가 신청 번호 — 세션도 같은 번호를 쓴다 |
+| `players[].weight_kg` | Number | O | 확정 때의 몸무게(소수 한 자리). 칼로리는 이 값으로 계산한다 — 확정 뒤 바꾼 몸무게는 그 러닝에 들어가지 않는다(D-97) |
+| `players[].profile.nickname` | String | O | 닉네임 |
+| `players[].profile.profile_image_key` | String | X | 프로필 사진 S3 key(주소가 아니다 — 세션이 보낼 때 서명한다). 사진이 없으면 null |
+
+- **세션은 '없을 때만 넣기'로 받는다** — 방 번호가 이미 있으면 아무것도 바꾸지 않는다. 먼저 넣은 것이 이긴다 — 덮어쓰면 그사이 세션이 판정한 이탈 · 시작이 지워진다.
+- **세션이 아직 모르는 방에 앱이 붙으면** 세션은 `RUNNING_SESSION_UNAVAILABLE`로 답하고 앱이 다시 보낸다. 세션은 메인에 묻지 않는다(D-98).
+- **싣지 않는 것** — 방 평균 페이스와 참가자 신청 페이스(확정 뒤 읽는 곳이 없다), 참가자 목표 거리(판정은 방 값), 초대 · 채팅 · `leave_count`(메인 것), 사진 주소(1시간이면 만료된다).
+
+### 14-2. 사용자 변경 — `{env}.user.changed` (메인 → 세션)
+
+**언제** — 닉네임 변경 · 프로필 사진 반영 · 사진 삭제(온보딩을 마친 사용자), 탈퇴 saga 끝(사용자 삭제와 같은 트랜잭션). 가입 · 온보딩 완료 · 몸무게 · 소개글 · 배경 등 다른 변경에는 보내지 않는다.
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "USER_CHANGED",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+  "deleted": false,
+  "profile": {
+    "nickname": "새닉네임",
+    "profile_image_key": "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a02.jpg"
+  },
+  "changed_at": "2026-12-05T18:52:03+09:00"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `user_id` | String | O | 사용자 ID(UUID) |
+| `deleted` | Boolean | O | 탈퇴 saga가 끝나 사용자가 지워졌으면 true |
+| `profile` | Object | X | 지금 상태 전체(바뀐 칸만이 아니다). `deleted`면 null |
+| `profile.nickname` | String | O | 닉네임 |
+| `profile.profile_image_key` | String | X | 사진 key. 사진을 지웠으면 null |
+| `changed_at` | String | O | 메인이 바꾼 시각 — 로그용이다. 순서 판단에 쓰지 않는다 |
+
+- **메인은 사용자 행을 잠그고 바꾼 뒤 닉네임 · 사진 key를 다시 읽어 같은 트랜잭션에 아웃박스를 쓴다** — 상태 전체를 싣는 이상 동시 변경이 서로 덮지 않게 한다.
+- **세션은 그 사용자의 진행 중 참가 행만 고친다** — 지금 확정된 방에 있지 않으면 아무것도 하지 않는다. 사본은 참가가 끝나면 비운다(D-97). `deleted`면 모든 인스턴스에서 그 사용자의 소켓을 닫는다.
+- **방이 확정되는 몇 초 사이의 변경은 그 러닝에 안 들어갈 수 있다** — 14-1과 토픽이 달라 순서가 없다. 다음 방부터 맞다(D-97).
+
+### 14-3. 참가자 결과 — `{env}.running-room.result` (세션 → 메인)
+
+**언제** — 참가자 하나의 러닝이 끝날 때: 완주 · 목표 도달 자동 종료 · 조기 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈. 끝을 확정하는 트랜잭션에서 아웃박스에 쓴다. 탈퇴 정산은 이 이벤트가 아니라 14-6에 싣는다(D-91).
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "PARTICIPANT_RESULT",
+  "running_room_id": 125,
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "running_player_id": 301,
+  "end_reason": "COMPLETED",
+  "final_status": "COMPLETED",
+  "cooldown_until": null,
+  "record": {
+    "running_record_id": 1000001,
+    "finalized_at": "2026-12-01T21:42:10+09:00",
+    "start_at": "2026-12-01T21:00:03+09:00",
+    "end_at": "2026-12-01T21:41:55+09:00",
+    "total_distance": 5000,
+    "total_duration": 2512,
+    "avg_pace": 502,
+    "avg_cadence": 168,
+    "total_elevation_gain": 22,
+    "total_calories": 310,
+    "weather_code": 61,
+    "temperature": 15.0,
+    "gps_track_key": "gps-tracks/01a0f2d4-6180-7000-8000-446655440000/125/2026-12-01.json",
+    "segments": [
+      { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
+    ],
+    "splits": { "running_segment_id": [1000003], "split_number": [1], "duration": [4], "avg_pace": [400] }
+  },
+  "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `running_room_id` · `user_id` · `running_player_id` | | O | 누구의 어느 참가인지 |
+| `end_reason` | String | O | `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(14-6 안에서만) |
+| `final_status` | String | O | `RunningPlayerStatus` 그대로 — 페널티 여부가 들어 있다 |
+| `cooldown_until` | String | X | 페널티 쿨다운이 끝나는 절대 시각. 없으면 null. 메인은 `SET EXAT`로 건다 — 다시 받아도 같다(D-72) |
+| `record` | Object | X | 기록이 있으면 전체, 없으면 null(노쇼 · 시작 전 이탈 등) |
+| `record.running_record_id` | Integer | O | 러닝 DB 번호(1,000,000 이상, D-90) — 메인 사본은 이 번호를 그대로 넣는다 |
+| `record.finalized_at` | String | O | 확정 시각 — 메인 사본의 `created_at` |
+| `record.start_at` · `end_at` | String | O | 러닝 시작 · 끝 |
+| `record.total_distance` · `total_duration` · `avg_pace` · `total_calories` | Integer | O | erd `running_records`와 같은 뜻 · 단위 |
+| `record.avg_cadence` · `total_elevation_gain` | Integer | X | 기록에 없으면 null |
+| `record.weather_code` · `temperature` | | O | 9-5와 같은 뜻 — 조회 실패 폴백(`0` · `15.0`)이 실제 값과 구분되지 않는다 |
+| `record.gps_track_key` | String | O | 원본 트랙 S3 key — 메인은 읽지 않고 그대로 둔다 |
+| `record.segments[]` | Array | O | 경로 조각 — 번호(1,000,000 이상) · 순번 · encoded polyline |
+| `record.splits` | Object | O | 10 m 구간을 **필드별 배열**로(같은 순서의 i번째가 구간 하나). 메인은 번호를 새로 매겨 넣는다(D-92) |
+| `room.status` | String | O | 이 결과 뒤 방 상태 — `IN_PROGRESS` · `FINISHED` · `CANCELLED` |
+| `room.closed_at` | String | X | 방이 닫힌 시각. 진행 중이면 null |
+
+- **방 종료는 따로 보내지 않는다** — 방은 언제나 어떤 참가자의 결과와 함께 끝난다. 메인은 같은 방에서 마지막으로 받은 결과의 방 상태를 쓰고, 끝 상태는 되돌리지 않는다.
+- **크기** — 42.195 km면 구간이 4천 개를 넘어 한 건이 1 MB에 닿을 수 있다. 압축 · 토픽 · 프로듀서 한도를 함께 정하고 세션이 쓰기 전에 크기를 검사한다(SC6 2부 `K-SC6-3`).
+- 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다.
+
+### 14-4. 방 콤보 — `{env}.running-room.result` (세션 → 메인)
+
+**언제** — 방이 닫힌 뒤 세션이 Redis의 콤보를 러닝 DB에 옮기는 트랜잭션. 14-3과 같은 토픽 · 같은 방 키라 그 방의 마지막 결과 뒤에 온다.
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ROOM_COMBOS",
+  "running_room_id": 125,
+  "combos": [
+    {
+      "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
+      "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
+      "segment_number": 1,
+      "combo_count": 12,
+      "first_route_polyline": "_p~iF~ps|U",
+      "second_route_polyline": "_p~iF~ps|V",
+      "start_at": "2026-12-01T21:05:00+09:00",
+      "end_at": "2026-12-01T21:11:00+09:00"
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `combos[]` | Array | O | 방 전체 콤보. 없으면 빈 배열 |
+| `combos[].first_user_id` · `second_user_id` | String | O | 쌍을 정렬한 앞 · 뒤 |
+| `combos[].segment_number` | Integer | O | 이 방에서 이 쌍의 몇 번째 콤보(1부터) |
+| `combos[].combo_count` | Integer | O | 이 구간의 유지 횟수 |
+| `combos[].first_route_polyline` · `second_route_polyline` | String | X | 콤보 달성 위치(encoded polyline) |
+| `combos[].start_at` · `end_at` | String | O | 붙은 시각 · 쌓인 시각 |
+
+- 메인은 자연키(방 · 앞 사용자 · 뒤 사용자 · 순번)로 없을 때만 넣고 번호는 새로 매긴다(D-92). 도메인 모델을 거치지 않고 받은 값을 그대로 쓴다.
+- 콤보가 늦어도 6-1 · 6-2는 콤보 없이 먼저 보인다.
+
+### 14-5. 탈퇴 정리 요청 — `{env}.account-cleanup.requested` (메인 → 세션)
+
+**언제** — 탈퇴 saga 시작, 그리고 다시 보내기(1 · 2 · 4 · 8 · 16분, 그 뒤 30분마다, D-89).
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ACCOUNT_CLEANUP_REQUESTED",
+  "saga_id": "01a0f2d5-0000-7000-8000-000000000d01",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "requested_at": "2026-12-01T21:30:00+09:00"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `saga_id` | String | O | `saga_instances` PK(UUIDv7). 다시 보낼 때도 같은 값이다 — 헤더 `id`는 보낼 때마다 새로 붙는다 |
+| `user_id` | String | O | 탈퇴하는 사용자 |
+| `requested_at` | String | O | 이 요청을 쓴 시각 |
+
+- **세션은 같은 `saga_id`가 다시 와도 지금 상태로 다시 정리한다** — 이미 정산한 참가자는 건너뛰어 멱등이다. 늦게 넘겨받은 참가자도 다시 온 요청이 정산한다(D-93).
+
+### 14-6. 탈퇴 정리 완료 — `{env}.account-cleanup.completed` (세션 → 메인)
+
+**언제** — 정리를 마친 뒤. 정산한 참가가 있으면 **그 참가가 끝나는 트랜잭션에** 함께 쓴다 — 따로 쓰다 죽으면 다시 온 요청이 '이미 정산함'으로 건너뛰어 결과가 메인에 가지 않는다.
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ACCOUNT_CLEANUP_COMPLETED",
+  "saga_id": "01a0f2d5-0000-7000-8000-000000000d01",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "completed_at": "2026-12-01T21:30:04+09:00",
+  "result": {
+    "running_room_id": 125,
+    "running_player_id": 301,
+    "end_reason": "ACCOUNT_DELETION",
+    "final_status": "RUNNING_LEFT_NO_PENALTY",
+    "cooldown_until": null,
+    "record": null,
+    "room": { "status": "IN_PROGRESS", "closed_at": null }
+  }
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `saga_id` · `user_id` | String | O | 14-5와 같다 |
+| `completed_at` | String | O | 정리를 마친 시각 |
+| `result` | Object | X | 이 요청에서 새로 정산한 결과 — 모양은 14-3에서 `schema_version` · `event_type` · `user_id`를 뺀 것이다. 정산할 러닝이 없었으면 null |
+
+- 메인은 14-3과 같은 반영 코드로 결과를 적은 뒤, 넘긴 자리가 남지 않았으면 `delete_users` 스냅샷 · 사용자 삭제 · `saga_instances` 끝을 한 트랜잭션에 한다. 남아 있으면 '정리 대기'로 두고 다시 보낸다(D-93).

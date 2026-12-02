@@ -146,7 +146,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | `record-card.music.generated` | AI → 메인 | AI 전용 서버가 직접 발행 | test·prod 구독 중 (11-20) — AI 서버의 헤더 `id` 반영 전 |
 
 - **쓰는 코드와 받는 쪽 중복 거르기** — [outbox-inbox.md](outbox-inbox.md) 「지금 있는 이벤트」. 파티션·보관은 [kafka.md](kafka.md) 「토픽」. 기록 카드 음악의 흐름은 [ai-server/architecture.md](ai-server/architecture.md) 「흐름 — 기록 카드 음악」.
-- **러닝 세션 이벤트는 아직 없다** — 정한 이벤트(D-72 · D-89 · D-92)와 이름 후보는 [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」, 이름은 [platform.md](platform.md) 「새 이름」. 정하면 api-spec 14장에 계약을 적고, 만들어 확인한 뒤 이 표에 더한다.
+- **러닝 세션 이벤트는 아직 없다** — 계약은 [api-spec.md](../api-spec.md) 14장(12-02 초안, 토픽 이름은 D-96)에 있고, 받는 쪽 동작은 [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」 「메인 사본과 반영」에 있다. M2–M3에서 만든다.
 
 ## 환경
 
