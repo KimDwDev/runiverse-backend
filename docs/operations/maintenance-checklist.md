@@ -38,6 +38,7 @@
   - `running:finish-lease:*`(끝내기 임대, 30초)는 늘리지 않는다 — 늘린 만큼 그 러너의 끝내기가 막힌다.
   - 백업(AOF · RDB 복사)으로 대신하지 않는다 — 만료가 시각으로 저장돼 되살려도 지난 키는 바로 지워진다.
 - [ ] **Redis 서버를 바꿔 끼우는 작업이면** 뛰는 방 0일 때만 한다 — 늘린 키도 새 서버로 가지 않는다([msa/platform.md](../msa/platform.md) 「Redis」).
+- [ ] **되돌리는 배포면 예약 거는 곳을 본다** — 마감 예약(D-99) ② 배포(방 만들 때 거는 셋을 뺌) 뒤에는 ① 이전 버전으로 되돌리지 않는다. 그 버전은 마감에서 셋을 걸지 않아 새로 만든 방이 시작 · 강제 종료 예약 없이 남는다([msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M3).
 
 ## 뒤
 

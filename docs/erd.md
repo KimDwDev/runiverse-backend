@@ -162,7 +162,7 @@
 | start_at | timestamp | NOT NULL | 예약 시작 시각 |
 | close_at | timestamp | nullable | **방이 닫힌 시각.** `FINISHED`·`CANCELLED`로 갈 때 찍고, 그 전까지는 null이다 — 종류와 무관하게 열려 있는 방은 전부 null. 모집 마감 시각이 아니다(그건 `start_at - 오프셋`으로 계산한다) |
 | target_distance | int | nullable | 방의 목표 거리(미터). **솔로 방은 null** — 목표가 없어야 조기 종료 페널티 판정을 건너뛴다. 매칭 조건이라 **정해진 뒤에는 바뀌지 않는다**. 참가자에게서 유추하지 않고 방이 직접 가져 후보 방 조회가 단일 테이블에서 끝난다 |
-| avg_pace | int | nullable | 참가자 평균 페이스(초/km). 시작 전까지 참가·이탈마다 갱신하고, 시작 후에는 뛴 방의 평균으로 고정한다. 배정 후보의 순위 재료로 쓰고(자격 조건이 아니다 — 멀어도 매칭한다), `RoomInfo.teamAveragePaceSecondsPerKm`로도 나간다. **nullable인 이유는 시작 전에 참가자가 0이면 평균 낼 대상이 없기 때문이다** — 마지막 값을 남기지 않고 지운다(그 방은 같은 순간 `CANCELLED`로 닫힌다 — 아래 `current_player_count`) |
+| avg_pace | int | nullable | 참가자 평균 페이스(초/km). 시작 전까지 참가·이탈마다 갱신하고, 시작 후에는 뛴 방의 평균으로 고정한다. 러닝 세션 분리 뒤(M7)에는 확정 때 고정한다 — 확정 뒤에는 서버 · 앱 모두 읽지 않는다(D-97). 배정 후보의 순위 재료로 쓰고(자격 조건이 아니다 — 멀어도 매칭한다), `RoomInfo.teamAveragePaceSecondsPerKm`로도 나간다. **nullable인 이유는 시작 전에 참가자가 0이면 평균 낼 대상이 없기 때문이다** — 마지막 값을 남기지 않고 지운다(그 방은 같은 순간 `CANCELLED`로 닫힌다 — 아래 `current_player_count`) |
 | max_player_count | int | NOT NULL | 자리 수 — 매칭 `4`, 솔로 `1`, 초대 `4`. 생성 시 확정·불변 |
 | current_player_count | int | NOT NULL | 현재 인원. 생성 시 `1`, 참가·이탈마다 갱신한다. `current_player_count < max_player_count`면 들어갈 수 있다. **`1`은 정상 상태다** — 마감 전이면 계속 모집하고 마감 후면 혼자 뛴다. **인원은 이탈로만 줄어든다** — 시작 전 이탈, 시작 후에는 접속 전(`JOINED`) 참가자의 매칭 취소·탈퇴. `0`이 되면 방을 `CANCELLED`로 닫는다(빈 방이 후보로 남지 않게). 완주·조기 종료·강제 종료로는 줄지 않고, 뛰던 참가자가 모두 종료됐을 때 유효 기록 유무로 `FINISHED`/`CANCELLED`가 갈린다(아래 생명주기). 확정 후 이탈·미출석·조기 종료 제재의 면제 판정에도 쓴다 |
 | created_at / updated_at | timestamp | NOT NULL | |
@@ -722,3 +722,95 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | running_players.(user_id, deleted_at) | 활성 신청 조회 — 중복 신청 검사·내 매칭 상태·러닝 시작 |
 | running_players.(status, start_at) | 홈 공지 띠의 지금 달리는 사람 수(`HOME_ACTIVITY`) — `status='RUNNING'` 등치 뒤 `start_at` 범위. **부분 인덱스로 두지 않는다** — 조회가 `status`를 파라미터로 넘겨, 범용 실행 계획에서는 부분 인덱스 조건을 증명하지 못해 인덱스를 쓰지 못한다 |
 | delete_users.(email, created_at) `WHERE email IS NOT NULL` | 보관 기간 만료 정리 — 아직 신원 정보가 남은 행 조회. **부분 인덱스다** — 엔티티 `@Index`로는 조건을 표현할 수 없어 운영 DDL에만 조건이 붙는다. `email`이 선두라 정리가 끝난 대다수를 인덱스 단계에서 배제한다. 행을 지우지 않는 테이블이라 시간이 갈수록 `created_at` 단독으로는 거의 전부를 읽게 된다 |
+
+---
+
+## 7. 러닝 DB (러닝 세션 서버)
+
+> 상태: `제안` — 러닝 세션 서버(`running-session-service/`)가 혼자 쓰는 Postgres다. 메인 서비스 DB와 따로 있고, 서로의 테이블을 읽지 않는다. M2–M3에서 만든다. 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱의 `running-db-extra.sql`(IDENTITY 시작값 · publication · `cdc_heartbeats`)을 자동으로 돌리고, test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. Flyway는 쓰지 않는다(D-100 · D-103).
+> 근거: 데이터 주인 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「데이터 주인」, 이벤트 [api-spec.md](api-spec.md) 14장, 결정 D-24 · D-26 · D-90 · D-97 · D-98 · D-100.
+
+- **메인 §2와 같은 모양이 기본이다** — 옛 엔진 코드를 옮기고 메인 사본과 견주기 쉽게 한다. 모집 단계에만 쓰는 칼럼은 빼고, 세션에 필요한 칼럼만 더한다.
+- **방 · 참가 번호는 메인 것을 그대로 쓴다** — 세션은 이 둘을 새로 매기지 않는다(D-27). 기록 · 조각 번호는 세션이 매기고 1,000,000부터다(D-90).
+- **방 · 참가 · 예약은 방 확정(14-1)으로만 들어온다** — '없을 때만 넣기'다. 이미 있으면 아무것도 바꾸지 않는다. 세션이 모르는 방이면 앱이 다시 요청한다(D-98).
+- **메인 사용자 테이블은 없다** — 사용자 정보는 진행 중 참가 행에만 둔다(D-97).
+- **CHECK는 `러닝 DB CHECK`로 적는다** — §0의 `CHECK` 표기는 메인 엔티티 `@Check`와 대조하는 목록이라(spec-check) 이름이 같은 세션 CHECK와 섞이지 않게 한다. 세션 엔티티가 생기면 세션 쪽 대조를 따로 둔다.
+
+### running_rooms (러닝 방 — 확정 뒤)
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| running_room_id | bigint | PK | **메인 번호 그대로** — 자체 번호 생성(IDENTITY)이 없다 |
+| type | enum | NOT NULL | `SOLO` / `MATCH` / `INVITE` |
+| status | enum | NOT NULL | `MATCHED` → `STARTED` → `FINISHED` · `CANCELLED`. 모집(`MATCHING`)은 메인 것이라 없다 |
+| start_at | timestamp | NOT NULL | 예약 시작 시각 |
+| matching_closed_at | timestamp | nullable | 모집 마감 시각 — 확정 뒤 이탈 페널티의 기준. 솔로는 null |
+| force_finish_at | timestamp | nullable | 강제 종료 시각(`start_at` + 6시간). 솔로는 null |
+| close_at | timestamp | nullable | 방이 닫힌 시각 — 메인 §2와 같은 뜻(모집 마감이 아니다) |
+| target_distance | int | nullable | 방 목표 거리(미터). 솔로는 null |
+| max_player_count | int | NOT NULL | |
+| current_player_count | int | NOT NULL | 방 확정 때 `players` 수, 확정 뒤 이탈마다 줄인다 |
+| leave_cooldown_seconds | int | NOT NULL | 확정 뒤 이탈 · 노쇼 쿨다운 길이(방 확정이 싣는다) |
+| early_finish_cooldown_seconds | int | NOT NULL | 조기 종료 쿨다운 길이 |
+| created_at / updated_at | timestamp | NOT NULL | |
+
+> 러닝 DB CHECK `ck_running_room_type` · `ck_running_room_player_count` · `ck_running_room_target_distance` · `ck_running_room_close_at` — 메인 §2와 같은 식.
+> 러닝 DB CHECK `ck_running_room_status`: `status in ('MATCHED', 'STARTED', 'FINISHED', 'CANCELLED')`
+> **빼는 칼럼** — `avg_pace`(확정 뒤 읽는 곳이 없다, D-97), `deleted_at`(관리자 숨김은 정하지 않음 — architecture 「정하지 않은 것」).
+
+### running_players (참가자 — 방 배정 · 프로필 사본 포함)
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| running_player_id | bigint | PK | **메인 번호 그대로** |
+| running_room_id | bigint | FK → running_rooms, NOT NULL | 이 참가의 방. 메인의 `running_room_sessions`가 하던 배정을 이 칼럼 하나로 한다 |
+| user_id | UUID | NOT NULL | 논리 참조 — 메인 사용자 ID. 세션에 사용자 테이블이 없어 FK가 없다 |
+| status | enum | NOT NULL | 메인 §2와 같은 7값 |
+| end_reason | enum | nullable | 어떻게 끝났나 — `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`. 끝날 때 세션이 적는다. 참가자 결과(14-3)를 다시 만들 때 쓴다 — 메인은 이 칼럼을 두지 않고 이벤트로만 받는다 |
+| nickname | varchar(16) | nullable | 프로필 사본 — 진행 중일 때만 있다(D-97) |
+| profile_image_key | varchar(255) | nullable | 사진 S3 key(주소가 아니다 — 보낼 때 세션이 서명한다). 진행 중일 때만 있다 |
+| weight_kg | numeric(4,1) | nullable | 확정 때 몸무게 — 칼로리용. 진행 중일 때만 있다 |
+| cooldown_until | timestamp | nullable | 페널티 쿨다운이 끝나는 절대 시각 — 끝낼 때 세션이 계산해 적고 참가자 결과(14-3)에 싣는다. 다시 보내도 같은 값이다. 메인은 이 값으로 `SET EXAT` 뒤 자리를 푼다. 끝난 뒤에도 남는다 — `ck_running_player_profile_cleared`에 넣지 않는다(D-103) |
+| created_at / updated_at | timestamp | NOT NULL | |
+| deleted_at | timestamp | nullable | **참가가 끝난 시각** — 비어 있으면 방에 남아 있다. 완주 · 이탈 · 노쇼 · 강제 종료 · 탈퇴 정산 모두 찍는다 |
+
+> 러닝 DB CHECK `ck_running_player_status` — 메인 §2와 같은 식.
+> 러닝 DB CHECK `ck_running_player_end_reason`: `end_reason is null or end_reason in ('COMPLETED', 'GOAL_REACHED', 'EARLY_FINISH', 'FORCE_FINISHED', 'NO_SHOW', 'LEFT_AFTER_CONFIRM', 'ACCOUNT_DELETION')`
+> 러닝 DB CHECK `ck_running_player_profile_cleared`: `deleted_at is null or (nickname is null and profile_image_key is null and weight_kg is null)` — 참가가 끝나면 프로필 · 몸무게가 남지 않는다
+> 러닝 DB CHECK `ck_running_player_ended`: `(deleted_at is null) = (end_reason is null)` — 끝난 참가는 끝난 이유가 있다
+> **방에 남은 사람** — `running_room_id = ? and deleted_at is null`. **메인의 `running_room_sessions` 표는 세션에 두지 않는다** — 그 표가 하는 재신청 행 되살리기 · `leave_count` · 방 이동은 모두 모집 단계 일이다. `is_connected`는 이름과 달리 WebSocket 연결이 아니라 배정 여부이고, 연결 상태는 세션 메모리와 세션 Redis가 맡는다.
+> **사용자 변경(14-2)** — `user_id = ? and deleted_at is null`인 행의 `nickname` · `profile_image_key`만 고친다. 행이 없으면 아무것도 하지 않는다.
+> **빼는 칼럼** — `avg_pace` · `target_distance`(판정은 방 값) · `start_at`(방 것과 같다) · `desired_player_count`.
+
+### running_records · running_segments · running_splits · running_combos (기록 정본)
+
+메인 §2와 칼럼 · CHECK · UNIQUE가 같다. 다른 것은 번호뿐이다.
+
+| 테이블 | 번호 | 메인 사본 |
+|---|---|---|
+| running_records | `GENERATED BY DEFAULT AS IDENTITY (START WITH 1000000)` — JPA는 시작값을 못 정해 로컬 · E2E는 `running-db-extra.sql`이 맞춘다(D-103) | 받은 번호 그대로 넣는다(D-90) |
+| running_segments | `GENERATED BY DEFAULT AS IDENTITY (START WITH 1000000)` — 위와 같다 | 받은 번호 그대로 넣는다(D-90) |
+| running_splits | 세션 시퀀스 | 메인이 새로 매긴다(D-92) |
+| running_combos | 세션 시퀀스 | 메인이 새로 매긴다(D-92) |
+
+> 기록 정본은 러닝 DB다(D-24). 끝내기 확정 트랜잭션이 기록 · 조각 · 구간과 참가자 결과 아웃박스를 함께 쓴다. 콤보는 방이 닫힌 뒤 보관 트랜잭션이 쓰고 방 콤보 아웃박스를 함께 쓴다.
+
+### scheduled_jobs (세션 예약)
+
+메인 §2와 칼럼 · UNIQUE가 같다.
+
+> 러닝 DB CHECK `ck_scheduled_job_type`: `job_type in ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH')`
+> 방 확정을 넣는 트랜잭션에서 매칭 · 초대 방에만 건다(솔로는 예약 없음). 시각이 이미 지났으면 바로 돈다.
+
+### outbox_events · inbox_events · cdc_heartbeats
+
+메인 §3과 같은 모양이다.
+
+> 러닝 DB CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RUNNING_ROOM', 'USER')`
+> 러닝 DB CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(running-room\.result|account-cleanup\.completed)$'` — 배포 DB는 그 환경 토픽만 허용한다(메인과 같은 규칙)
+> 받는 토픽은 `running-room.confirmed` · `user.changed` · `account-cleanup.requested`다. 방 확정 · 탈퇴 정리 요청은 처리하지 못해도 건너뛰지 않고 보관한다([msa/outbox-inbox.md](msa/outbox-inbox.md)).
+> publication · 하트비트 권한은 손 SQL이 만든다 — [msa/platform.md](msa/platform.md) 「러닝 DB CDC」.
+
+### 세션에 없는 것
+
+메인 사용자 · 온보딩 · 로그인 수단 · 기기, 모집 단계(`running_room_sessions` · `running_room_invitations` · 매칭 중 방), 채팅, 친구 · 알림, 기록 카드, `saga_instances`, `delete_*`, `app_versions`, 공지 푸시. 쿨다운 키는 메인 Redis에 있다.

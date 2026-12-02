@@ -86,7 +86,7 @@
 | 표시용 데이터 | `sql/seed-display.sql` | 기록 · 기록 카드 · 알림 · 친구를 가진 표시용 사용자 — REST 읽기가 운영 크기의 데이터를 읽게 한다. 러너와 겹치지 않아 끝내기 INSERT가 읽기 대상을 바꾸지 않는다 |
 | 앱 버전 | 시드 | `app_versions`에 헤더와 맞는 행을 넣는다 — 행이 없으면 핸드셰이크가 500, 최소 버전이 더 높으면 403이다 |
 | 날씨 | `stub/weather-stub.js` | 기본은 고정 2초, SC8만 분포 — 값은 PREREG 「실행 규칙」 9. C5는 `weather-mode.sh`로 응답을 멈춘다 |
-| 넘기기 이벤트 | 시드 | B2 회차는 시드한 방마다 메인 아웃박스에 방 확정을 쓴다(D-71) — 비교군 `넘기기-동기`는 쓰지 않고 시작 · 재연결 때 메인에서 당겨 온다 ([architecture.md](../../docs/msa/running-session-service/architecture.md) 「넘기기」) |
+| 넘기기 이벤트 | 시드 | B2 회차는 시드한 방마다 메인 아웃박스에 방 확정을 쓴다(D-71) — 비교군 `넘기기-동기`는 쓰지 않고 시작 · 재연결 때 메인에서 당겨 온다. 이 길은 설계에서 버렸다(D-98) — 비교군으로 남길지는 「정하지 않은 것」 ([architecture.md](../../docs/msa/running-session-service/architecture.md) 「넘기기」) |
 | S3 | — | test 버킷에 회차 접두어로 쓰고 회차 뒤 지운다 (RUNBOOK 「3. 상태 초기화」) |
 
 ## 시나리오 · 장애 스크립트
@@ -174,3 +174,17 @@
 1. **앱 재접속 값** — [runtime.md](../../docs/msa/running-session-service/runtime.md) 「앱 재접속 정책」.
 2. **원시 자료 자리** — verification 「정하지 않은 것」 2.
 3. **SC9 트랙을 Redis에 바로 넣을지** — 「시드 · 스텁」 미리 채운 트랙, 제안.
+4. **`넘기기-동기` 비교군을 남길지** — 설계에서는 버렸다(D-98). 남기면 동기 호출의 값을 재는 비교군일 뿐이고, 빼면 `K-SC5-7` · `K-SC3-2`를 고친다. PREREG 동결 전에 정한다.
+
+## PREREG 동결 전 할 일 (12-02 점검)
+
+수치는 바꾸지 않는다 — 판정 기준은 [PREREG.md](PREREG.md)에만 둔다.
+
+- [ ] **L-01 B2 방 확정 시드** — `seed-v2.sql`은 메인 표 모양이라 러닝 DB에 못 넣는다. `sql/seed-v2-confirm.sql`(B2만, `seed-v2.sql` 뒤)이 메인 아웃박스에 방마다 14-1 본문을 쓴다. 본문은 M2 계약 픽스처로 만들고, 측정 메인 DB에 M2의 넓힌 아웃박스 CHECK를 먼저 넣는다. 세션이 READY · START 예약을 바로 도는 차이는 PREREG 시드 절에 적는다. 위 「시드 · 스텁」 넘기기 이벤트 행과 migration M5도 같이 고친다 (M5 전)
+- [ ] **L-02 ack 안 내 결과 세기** — `runner.js`가 ack마다 요약 · 조각 · 구간 유무와 구간 수(= floor(거리/10))를 센다(`K-SC6-2`, D-94). 필드 이름은 M4 api-spec 5-D. 다시 보낸 ack는 B2만 도는 SC6 회차에서 일으킨다
+- [ ] **L-03 B2 초기화** — B2에서는 스냅샷 복원을 금지한다(RUNBOOK 3, CDC가 깨진다). `sql/cleanup-v2-session.sql`이 측정 범위의 러닝 DB 표 · `scheduled_jobs` · 그 방의 아웃박스 · inbox를 지운다. 순서: 메인 컨슈머 지연 0 → 무결성 → 두 DB 정리 → 두 Redis 비우기. '세션 미실행 예약 0'을 다음 회차 관문으로 둔다
+- [ ] **L-04 메인 CDC는 두 비교군 모두 켠다** — 메인 RDS 파라미터 그룹(logical)과 메인 커넥터는 운영과 같게 A′ · B2 모두 켠다. 회차마다 두 DB의 슬롯 지연 · RDS CPU를 남기고, 시작 전 슬롯 지연 0을 관문으로 둔다(`K-SC9-2`)
+- [ ] **L-05 `K-SC14-1`을 D-98 · D-99에 맞춘다** — 모르는 방 `RUNNING_SESSION_UNAVAILABLE` 수 · 대기 입장 지연(보고), D-101 알람 0, 메인 예약 0 · 세션 예약 3(겹침 0), 마감 누락 0. 초대 방 행을 따로 두고 기준을 READY보다 앞에 잡는다. '스위치 전에 만든 방을 스위치 뒤 마감' 묶음을 넣는다. `arm-jobs.sh`는 예약 종류로 DB를 고른다 (대기 입장 흐름은 M4 api-spec 뒤)
+- [ ] **L-06 측정 단계 문서를 D-95에 맞춘다** — migration M5(전용 EC2에 메인 1 · 세션 1, SC0 + 합친 회차 + B2 SC6 · SC7 · SC14, seed-v2 + 방 확정 시드), verification B2 행 'HS256(측정까지)', RUNBOOK 1 · 2를 PREREG 규칙 10 · 20에 맞춘다 — B2는 메인 · 세션 Kafka 소비를 켜고 `KAFKA_ENV`를 적는다 (M5 전)
+- [ ] **L-07 PREREG의 버린 문구** — 12-02에 :44 · `K-SC3-2`의 당겨 오기 문구만 고쳤다. `넘기기-동기` 비교군 · `K-SC5-7` · :153 · :282는 위 「정하지 않은 것」 4를 정한 뒤 고친다
+- [ ] **L-08 하네스 작은 구멍** — ① `RUNNING_SESSION_UNAVAILABLE`이면 같은 소켓으로 `RUNNING_START`를 다시 보낸다(계약대로, 닫지 않는다) ② B2 I1 · I5는 러닝 DB 출력을 `--integrity`로 받고 `reconcile-results.sql`로 I5를 따로 낸다 ③ SC7 · SC14를 세션 2대로 돌리거나 `K-SC7-3`의 '모든 인스턴스' 칸을 지운다 ④ `probeLight`가 세션 주소에 2-2를 보내지 않게 한다 ⑤ `K-SC0-1` 패널의 옛 지표 이름 ⑥ `K-SC14-3`의 '옛 평균 페이스'를 사용자 평균(D-91)으로 적는다

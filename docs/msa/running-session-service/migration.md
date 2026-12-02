@@ -272,7 +272,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [x] 이벤트 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92) — 12-02 초안(`제안`, 14-1 ~ 14-6). 내부 API는 D-98로 쓸 것이 줄었다(당겨 오기 버림)
 - [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
-- [ ] 러닝 DB 스키마(D-100) — 로컬 · E2E는 JPA 자동 생성, test · 운영은 손 SQL(IDENTITY 1,000,000 · publication · 하트비트 표 · CHECK). 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
+- [ ] 러닝 DB 스키마(D-100 · D-103) — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
 - [ ] 세션 inbox — 방 확정 · 탈퇴 정리 요청은 건너뛰지 않고 보관 + 알람, 사용자 변경은 건너뛰어도 된다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」, 제안)
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
 - [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」
@@ -282,7 +282,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
 - [ ] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다
 - [ ] 루트 `compose.yml`(로컬 개발용, M1에서 옮김) — 메인 · 세션 · 경로 프록시 · Postgres 둘 · Redis 둘 · Kafka + Debezium. 세션은 E2E처럼 이미지 변수로도 받을 수 있게 둔다(M6)
-- [ ] 기본 E2E는 루트 compose의 Kafka + Debezium으로 돈다(D-78), 운영과 같은 CDC 절차는 test에서
+- [ ] 기본 E2E는 루트 compose의 Kafka + Debezium으로 돈다(D-78) — E2E compose에 Kafka · Connect와 커넥터 둘(메인 · 러닝 DB) 등록을 넣는다. 운영과 같은 CDC 절차는 test에서
 
 **나가는 조건** — 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 6-1 · 7-1 · 9-2 카드)이 통과한다. CDC 끝-끝 지연 지표가 나온다. 보관 · 건너뜀 0, 대조 누락 0(I5). SC6 1부(모놀리스 비교군)와 2부(지연 탐침 커넥터)를 돌려 `K-SC6-1`이 성립하고 `K-SC6-3`(크기 한도 초과)이 성립하지 않는다 — 2부 지연은 보고만 한다(3부는 B2라 M5).
 
@@ -294,7 +294,10 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
 - [ ] 러닝 DB 예약 작업(행 점유 — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29 · D-99)
 - [ ] 메인 예약 옮기기(D-99) — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`를 방 만들 때(`MatchRoomAssigner` · `OpenInviteRoomHandler`)에서 마감 트랜잭션으로 옮기고 엔진 스위치를 한 번만 본다. 마감 누락 점검 · 'MATCHING인데 마감 + 30초' 알람(D-71)을 같이 넣는다
-- [ ] 시작 1분 전인데 세션에 없는 방 알람(D-98)
+  - **배포는 둘로 나눈다(D-99)** — ① 마감에서도 셋을 건다(`save`가 같은 종류 · 대상 행이 있으면 그대로 써서 겹치지 않는다). 방 만들 때 거는 것도 그대로 둔다. ② M7 전 다음 배포에서 방 만들 때 거는 셋을 뺀다. ② 뒤에는 ① 이전으로 되돌리지 않는다(maintenance-checklist). 다중 인스턴스 E2E로 '새 인스턴스가 만들고 옛 인스턴스가 마감'을 확인하고 PR 테스트 내용에 적는다
+  - **엔진 스위치는 메인 DB 설정 행(D-102)** — 마감 · 혼자 달리기 생성 · 탈퇴 분기 트랜잭션에서 읽는다
+  - **밀린 예약 다시 돌리기(같은 PR)** — 메인 주기 작업이 `is_sent = false`이고 `execute_at < 지금 − 30초`인 행을 `RunScheduledJobUsecase`로 다시 부른다(행 잠금 + `markSent`라 모든 인스턴스에서 돌아도 한 번). 같은 행이 N번 실패하면 알람을 내고 멈춘다. 'MATCHING인데 마감 + 30초 지남' 지표를 둔다 — 지금은 강제 종료가 마감이 빠진 방도 정리하는데 D-99가 이 길을 없앤다. 시작 시각이 지난 `MATCHING` 방을 어떻게 닫을지는 정하지 않음
+- [ ] 넘기기 지연 알람(D-101) — 메인 커넥터 heartbeat 나이, 세션 컨슈머의 `{env}.running-room.confirmed` 지연(시간 기준), 세션 inbox 보관 1건 이상(즉시). metrics-convention 「알람」 표에 먼저 적는다
 - [ ] 탈퇴 정리 요청을 받으면 모든 인스턴스의 소켓을 세션 Redis 채널로 닫는다 (D-89)
 - [ ] 탈퇴 saga (D-89 · D-93) — 메인: `saga_instances` · 다시 보내기 주기 작업(1 · 2 · 4 · 8 · 16분, 그 뒤 30분) · `DELETING` 1시간 알람 · 정리 완료 inbox · 넘긴 자리가 남으면 삭제 미루기. 세션: 정리 요청 inbox(같은 `saga_id`도 다시 정리, 정산한 참가자는 건너뜀) · 정리 완료 아웃박스 — consistency 「계정 탈퇴 saga」
 - [ ] 골든 트랙 동등성 테스트, E2E를 두 구성(메인 하나 · compose 두 앱)으로, 두 구성 모두 `MultiInstanceE2eTest`
@@ -302,7 +305,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] E2E가 직접 보는 컨테이너 · 로그 · DB · Redis를 서비스별로 나눈다 — 지금 `E2eTestSupport`는 메인 컨테이너 로그(인증 메일 코드)와 메인 Postgres · Redis를 직접 본다. 러닝 쪽 확인은 세션의 것을 보게 바꾼다 (12-02, 사용자)
 - [ ] 경로 프록시의 러닝 WS(20번 규칙)를 세션으로 돌린다 — 메인 엔진 스위치와 함께
 
-**나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0.
+**나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0. 다중 인스턴스 E2E에 확정 뒤 대기 두 건을 둔다 — '다른 인스턴스에서 대기 입장 → READY 한 번', '대기 중 다른 인스턴스로 다시 붙기 → 옛 소켓 닫힘 · 가짜 DISCONNECTED 0'(runtime 「다중 인스턴스」).
 
 ### M4 앱 변경 출시 + 최소 버전 (운영 카나리 없음, D-78)
 
@@ -329,7 +332,7 @@ test만. 겹치는 EKS 단계: E5.
 - [ ] 새 저장소(이름 D-61), `git filter-repo --subdirectory-filter running-session-service`로 이력을 남겨 폴더를 옮긴다
 - [ ] 계약 픽스처를 버전 붙은 산출물(GitHub Packages)로 먼저 내고 양쪽 계약 테스트를 건다
 - [ ] 서비스별 이미지 · ECR · Parameter Store 경로 · CI(테스트 도는 prod 빌드)
-- [ ] 러닝 DB Flyway (D-56)
+- [x] ~~러닝 DB Flyway (D-56)~~ — 버림, 손 SQL 그대로(D-103)
 - [ ] 메인 저장소의 루트 compose는 새 저장소 이미지를 받아 쓴다 — E2E는 이미 세션을 이미지 변수(`E2E_SESSION_IMAGE`)로만 받으니 값만 새 저장소의 레지스트리 이미지로 바꾼다. 메인 ↔ 세션이 이어지는 E2E는 메인 저장소에 남는다
 - [ ] [README.md](README.md) 「저장소를 나눌 때」 — runtime.md · erd 러닝 DB 장 옮기기, 결정 기록 `RS-D-01`
 
@@ -362,9 +365,9 @@ test만. 겹치는 EKS 단계: E5.
   - RunningErrorCode — ROOM_NOT_FOUND·INVALID_ROOM_STATE·RUNNING_SESSION_UNAVAILABLE·RUNNING_TRACK_UNAVAILABLE·PAUSE_SEGMENT_DECREASED(:11-19)를 지운다. 같은 PR에서 GlobalExceptionHandler.toStatus의 case(:324-330)와 ErrorExposurePolicy.java:58 주석도 지운다. switch가 빠짐없이 가르므로 함께 지워야 컴파일된다
   - RedisKey — RUNNING_TRACK·RUNNING_COMBO·RUNNING_FINISH_LEASE(:9-11)를 지운다
   - S3Properties — gpsTrackBucket(:15, @NotBlank), storage.s3.gps-track-bucket(application.properties:295), 환경변수 S3_GPS_TRACK_BUCKET을 같은 PR에서 지운다. 필드만 남기고 키를 먼저 지우면 기동이 실패한다
-  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖)를 정리한다. 순서는 마감 때 스위치로 메인 예약 막기(D-99) → 미발송 행 0 확인 → 실행기와 상수·CHECK를 한 PR에서. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91)
-  - RunningFinishProperties — penalty-distance-ratio·min-distance-meters·min-duration-seconds·elevation-noise-threshold-meters 필드와 키(application.properties:112-119)를 줄인다. split-distance-meters는 6-2가 써서 남긴다. cooldown(:120)은 넘기기 '쿨다운 길이'를 정할 때 결정한다
-  - UserPersistenceAdapter·LoadUserWeightPort — 넘기기가 이 포트를 쓰면 남긴다. 쓰지 않게 됐으면 implements·loadWeightKg·포트를 함께 지운다
+  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_READY·RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖)를 정리한다. 실행기 `RunningReadyExecutor`도 같은 PR에서 지운다. 순서는 마감 때 스위치로 메인 예약 막기(D-99) → 미발송 행 0 확인 → 실행기와 상수·CHECK를 한 PR에서. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91)
+  - RunningFinishProperties — penalty-distance-ratio·min-distance-meters·min-duration-seconds·elevation-noise-threshold-meters 필드와 키(application.properties:112-119)를 줄인다. split-distance-meters는 6-2가 써서 남긴다. cooldown(:120)은 남긴다 — 방 확정(14-1)이 쿨다운 길이를 싣는다
+  - UserPersistenceAdapter·LoadUserWeightPort — 남긴다. 마감이 방 확정(14-1)에 몸무게를 실을 때 쓴다(D-97)
   - RunningRoom(domain) — 러닝 메서드 start·rejoin·finishSession·finish·cancel을 줄인다(migration.md 「지금 얽힌 곳」·M8, 문서 )
   - StartRunningRoomHandler의 '모집 마감 누락' ERROR(:47-48)가 지금 마감 실패를 잡는 유일한 곳이다. 지우기 전에 메인에 D-71 「마감 실패 점검」 알람이 있어야 한다
   - resources/scripts/release_finish_lease.lua — FinishLeaseRedisAdapter와 함께 지운다. consume_verification_attempt.lua는 남긴다
@@ -421,7 +424,7 @@ test만. 겹치는 EKS 단계: E5.
 | 규칙 | 상태 |
 |---|---|
 | 메인 규칙을 그대로 따른다 — 레이어 규칙 ([docs/architecture.md](../../architecture.md))(base package만 자기 것), 호환 깨는 변경 묶기(11-03 1.2.0 + ALB 404, legacy/v1_1은 메인에 남는다), 다중 인스턴스 세 경우(E2E도 두 인스턴스) | 운영 중 (메인 규칙) |
-| 러닝 DB 스키마는 Flyway, 메인 운영 스키마는 지금처럼 손으로 쓴 SQL | 정함 (D-56) |
+| 러닝 DB도 메인처럼 손으로 쓴 SQL — 로컬 · E2E는 JPA + `running-db-extra.sql`, Flyway는 쓰지 않는다 | 정함 (D-100 · D-103, D-56을 바꿈) |
 | `WebSocketConfig` → `JwtHandshakeInterceptor` · `RunningWebSocketHandler` 직접 import 예외는 새 저장소에서 다시 정하고, 메인에서는 M8에 뺀다 | 제안 |
 | 로그 · 메트릭 · API 표면은 logging-convention · metrics-convention · api-convention을 링크하고 베끼지 않는다 | 제안 |
 | 세션 안에서만 뜻이 있는 결정은 새 저장소에 `RS-D-01`부터, 서비스 사이 · 플랫폼 결정은 [../decisions.md](../decisions.md)에 `D-` | 정함 (D-60) |
@@ -454,7 +457,7 @@ test만. 겹치는 EKS 단계: E5.
 
 1. ~~모놀리스 안 영속성~~ — **정했다 → D-78**: 별도 앱이라 자기 DataSource를 쓰고 메인 영속성 설정과 겹치지 않는다.
 2. ~~호스팅 동안 러닝 DB vs 메인 DB 안 스키마~~ — **정했다 → D-78**: 모놀리스 안 호스팅이 없어 처음부터 자기 러닝 DB(dev는 compose의 두 번째 Postgres)를 쓰고, 두 번째 커넥터는 M2에 만든다. test의 러닝 DB 자리는 [../platform.md](../platform.md) 「test 환경」.
-3. **Flyway를 들이는 때** — M1 vs 저장소를 나눌 때(M6) (D-56).
+3. ~~Flyway를 들이는 때~~ — **정했다 → D-100 · D-103**: Flyway는 쓰지 않는다. 러닝 DB도 손 SQL이다.
 4. **힙 `MaxRAMPercentage` 값** — EC2는 50이다(F8 — 서버 전체 메모리 기준이라 75 · 70 · 65는 t3.small 2GB에서 힙 밖 · OS와 합쳐 넘칠 수 있다). EKS에서 파드 메모리 제한을 둔 뒤의 값(75 / 70 / 65)은 SC11(J1–J4) 결과로 정한다.
 5. ~~분리 전 방의 결과 다시 보기~~ — **정했다 → D-92**: 앱은 다시 연다(12-01 확인). 6-1 · 6-2를 메인이 응답해 옛 방 복사는 필요 없다.
 6. ~~엔진을 적는 자리~~ — **정했다 → D-78**: 방마다 엔진을 적지 않고 메인의 전체 엔진 스위치 하나다(「라우팅」).

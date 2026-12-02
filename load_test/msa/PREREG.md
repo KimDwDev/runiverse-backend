@@ -41,7 +41,7 @@
   - SC0 스모크(`K-SC0-1`)로 하네스를 확인한다 — 모든 api_group 태그 · 대시보드 패널(Tomcat 스레드 포함) 값, T0 전 목표 도달 자동 종료 0건, `app_versions` 행.
   - SC0 램프(`K-SC0-2`)로 REST_CAP1을 얻어 L60 · 과부하 절대 rps · maxVUs 상한을 하네스 프로필에 적는다.
   - 이미지 digest(A′ · B2 메인 · B2 세션)와 하네스 git sha를 RESULTS 「회차 색인」에 적는다.
-  - B2 설계 조건을 확인해 적는다 — 회차 전에 모든 방을 세션에 넘겨 둔다(회차 중 당겨 오기 0회, 회차마다 센다), 세션 핸드셰이크 · `RUNNING_START`가 메인을 동기로 부르지 않는다, 메인 → 세션 동기 호출(2-2)을 켰는지와 시간 제한.
+  - B2 설계 조건을 확인해 적는다 — 회차 전에 모든 방을 세션에 넘겨 둔다(회차 중 모르는 방 응답 `RUNNING_SESSION_UNAVAILABLE` 0회, 회차마다 센다 — 당겨 오기는 버림, D-98), 세션 핸드셰이크 · `RUNNING_START`가 메인을 동기로 부르지 않는다, 메인 → 세션 동기 호출(2-2)을 켰는지와 시간 제한.
   - k6 원시 결과(CSV · summary JSON · 무결성 출력 · 스레드 덤프)를 둘 곳을 정한다 — 없으면 같은 창으로 다시 계산할 수 없다.
   - 앱 재접속 값이 [runtime.md](../../docs/msa/running-session-service/runtime.md)에 들어왔는지 본다 — 탐침의 재연결 간격에 쓴다. 없으면 탐침 일정(「합친 회차」)대로 둔다.
   - verification.md를 같은 날 고정하고, 그 커밋을 위 표에 적는다.
@@ -148,7 +148,7 @@
 | id | 근거 | 비교군 · 창 | 기준 | 성립하면 |
 |---|---|---|---|---|
 | K-SC3-1 | G3 | A′ · C1(서비스 DB 블랙홀 120초) | reconnect_success ≥ 99% · 진행 중이던 끝내기가 모두 회복 30초 안에 ack · runs_never_finished 0 | G3 기각 (모놀리스에서 고침) |
-| K-SC3-2 | G3 | 설계 | 고른 분리 설계(방 확정 이벤트, D-71)가 넘겨받은 방의 `RUNNING_START`나 끝내기에서 메인 동기 호출을 하나라도 요구한다. 모르는 방 당겨 오기([architecture.md](../../docs/msa/running-session-service/architecture.md) 「동기 호출 허용 목록」 1)는 세지 않는다 — 매칭 · 초대 방은 `K-SC14-1`(시작 시각에 세션에 없는 방 0)로 보고, 혼자 달리기의 당겨 오기 실패는 보고만 한다 | G3 기각 |
+| K-SC3-2 | G3 | 설계 | 고른 분리 설계(방 확정 이벤트, D-71)가 넘겨받은 방의 `RUNNING_START`나 끝내기에서 메인 동기 호출을 하나라도 요구한다. 모르는 방 당겨 오기([architecture.md](../../docs/msa/running-session-service/architecture.md) 「동기 호출 허용 목록」 1, 버림 — D-98)는 세지 않는다 — 매칭 · 초대 방은 `K-SC14-1`(시작 시각에 세션에 없는 방 0)로 보고, 혼자 달리기의 모르는 방 응답(앱 다시 보내기)은 보고만 한다 | G3 기각 |
 | K-SC3-3 | G3 · AG6 | B0 · B2 · C7(메인 JVM kill) · 장애 창 | batch_success 100% · reconnect_success ≥ 99.9% · finish_success 100% · 끝내기 응답의 자기 결과 빠짐 0 · (B2) 확정 뒤 이탈 성공 100% — 결과 조회는 메인 몫이라 세지 않는다(D-92) | 지지 (프로세스 장애 격리) |
 | K-SC3-4 | G3 | B2(넘기기-사본) · C1 | reconnect_success ≥ 99% · finish_success 100% | 지지 (서비스 DB 장애 격리). 실패하면 G3 기각 |
 | K-SC3-5 | G3 | A′ · C1 | readiness 검사를 2번 연속 실패한 인스턴스가 0 | F6 통과 |

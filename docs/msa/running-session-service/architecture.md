@@ -64,7 +64,7 @@
 
 ## 데이터 주인
 
-목표 주인의 단일 집이다. Redis 키·채널은 [platform.md](../platform.md) 「Redis」, 러닝 DB 스키마는 erd(정하면 「러닝 DB」 장), 버킷은 [platform.md](../platform.md) 「S3」.
+목표 주인의 단일 집이다. Redis 키·채널은 [platform.md](../platform.md) 「Redis」, 러닝 DB 스키마는 erd 「7. 러닝 DB」(12-02 초안), 버킷은 [platform.md](../platform.md) 「S3」.
 
 | 데이터 | 목표 주인 | 다른 쪽이 얻는 법 | 상태 |
 |---|---|---|---|
@@ -72,15 +72,16 @@
 | `running_rooms` 러닝 단계 (`STARTED` 뒤, `close_at`, 확정 뒤 인원) | 세션 — 러닝 DB, 메인의 `runningRoomId`가 키 | 메인은 참가자 결과 이벤트에 실린 방 상태로 사본을 고친다(D-72). '시작됨'은 `MATCHED` + 지금 ≥ `startAt`으로 본다 | 정함 (D-26) |
 | `running_players` 활성 신청 자리 | 메인 | 넘긴 자리는 참가자 결과 이벤트(탈퇴는 정리 완료 응답, D-89 · D-91)로만 푼다 (D-72) | 정함 (D-27) |
 | `running_players` 러닝 상태 | 세션 (참가자, 같은 `runningPlayerId`) | 메인은 최종 상태를 이벤트로 받아 사본에 적는다 | 정함 (D-26) |
-| `running_room_sessions` (자리·연결) | 확정 전 메인, 뒤 세션 | 명단은 넘기기에 실린다 | 정함 (D-26) |
+| `running_room_sessions` (자리·연결) | 확정 전 메인, 뒤 세션 | 명단은 넘기기에 실린다. 세션은 이 표를 두지 않고 참가 행(`running_players.running_room_id` · `deleted_at`)으로 배정을 본다 — erd 「7. 러닝 DB」(12-02, 제안) | 정함 (D-26) |
 | `running_room_invitations` | 메인만 — 전이가 모두 `MATCHING` 중이다. 확정 뒤 `ACCEPTED` → `LEFT`는 이탈 결과로 메인이 적는다 | 세션은 읽지 않는다. FK와 `FlushPendingChangesPort` 우회는 메인 안에 남는다 | 제안 |
 | `running_room_chats` · `running_room_chat_histories` | 메인만 | 닫힘은 시각으로 판단, 채팅 멤버는 참가자 결과 이벤트로 고친다 — 나간 사람이 몇 초 보낼 수 있는 틈은 받아들인다 | 정함 (D-73) |
 | `running_records` · `running_segments` · `running_splits` · `running_combos` | 세션 — 러닝 DB가 정본 | 메인은 사본(구간 · 콤보 포함, D-92) — 기록 · 조각은 받은 번호 그대로(D-90), 구간 · 콤보는 메인이 번호를 새로 매긴다. 「메인 사본과 반영」 | 정함 (D-24 · D-90 · D-92) |
 | 러닝 DB `outbox_events` · inbox · `cdc_heartbeats` | 세션 | 두 번째 커넥터·슬롯 — [platform.md](../platform.md) 「러닝 DB CDC」 | 정함 (D-24) |
 | `scheduled_jobs` + 예약 채널 | 종류별 — 메인 `MATCH_CLOSE` · `RUNNING_REMINDER`, 세션 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH` + 혼자 달리기 청소기 + 밀린 작업 훑기. `RUNNING_READY`는 확정 뒤 러닝 WS로 보내므로(D-73) 세션이 건다 — 12-02 D-73에 맞췄다. 서비스마다 자기 테이블·채널, `(job_type, target_id, execute_at)` 유일(다시 걸기는 새 행) | 없음 — 같이 쓰면 `RunScheduledJobHandler.executorOf`가 자기 실행기 없는 종류에 `IllegalStateException`을 던진다 | 제안 (D-29) |
 | 쿨다운 (지금 `MatchCooldownRedisAdapter`) | 지키는 쪽은 메인(신청·상태가 읽는다), 정하는 쪽은 세션(페널티 판정) | 세션이 절대 시각 `cooldownUntil`을 참가자 결과에 싣고, 메인이 `SET EXAT` 뒤 자리를 푼다(I6) | 정함 (D-72) |
-| `user_onboardings.avg_pace` | 메인 — inbox에서 사본의 최근 5개로 다시 계산한다(지금은 끝내기 확정 `RunningFinishSteps.confirm` → `UpdateUserAvgPacePort`) | 세션은 받지 않는다 — 확정 뒤 방 평균은 서버 · 앱 모두 읽지 않아 다시 내지 않는다(D-97) | 정함 (D-91 · D-97) |
-| `saga_instances` (탈퇴 saga 진행표) | 메인 — 지휘자 | 세션은 `saga_id`(멱등 키)로만 안다 | 정함 (D-89) |
+| `user_onboardings.avg_pace` (사용자 평균) | 메인 — inbox에서 사본의 최근 5개로 다시 계산한다(지금은 끝내기 확정 `RunningFinishSteps.confirm` → `UpdateUserAvgPacePort`) | 세션은 받지 않는다 | 정함 (D-91) |
+| `running_rooms.avg_pace` (방 평균) | 메인 — 모집 단계에서만 바뀌고 확정 때 고정된다 | 세션에 칼럼이 없다 — 확정 뒤 방 평균은 서버 · 앱 모두 읽지 않는다 | 정함 (D-97) |
+| `saga_instances` (탈퇴 saga 진행표) | 메인 — 지휘자 | 세션은 상관 키 `saga_id`로만 안다 — 중복 거르기는 헤더 `id`(D-93) | 정함 (D-89) |
 | 몸무게 (칼로리, 지금 `LoadUserWeightPort`) | 메인 | 방 확정 스냅샷을 세션 참가 행에 둔다 — 확정 때 값으로 고정, 참가가 끝나면 비운다. 끝내기가 사용자 테이블을 읽지 않아 사용자 행이 지워져도 정산된다 | 정함 (D-97) |
 | 프로필 (닉네임·`profile_image_key`·삭제 여부) | 메인 | 세션은 사용자 표 없이 참가 행에만 둔다 — 방 확정이 처음 값을 싣고, 사용자 변경 이벤트는 진행 중 참가 행만 고치며, 참가가 끝나면 비운다. 사진은 키만 두고 보낼 때 세션이 직접 서명한다(user-assets `profiles/*` 읽기) | 정함 (D-97) |
 | 서명 키 · 토큰 블랙리스트 | 메인 | 「인증」 | 제안 (D-30) |
@@ -100,7 +101,7 @@
 
 - 방 — `schema_version`, `running_room_id`, `room_type`(`MATCH` · `INVITE` · `SOLO`), `start_at`, `matching_closed_at`(페널티 기준을 메인과 맞춘다), `force_finish_at`, `target_distance`, `max_player_count`, `cooldowns`(`leave_seconds` · `early_finish_seconds`) — 정함 (D-97)
 - 참가자마다 — `user_id`, `running_player_id`, `weight_kg`(확정 때 값), `profile`(`nickname` · `profile_image_key`). 확정 순간 방에 남은 사람만 싣는다 — 현재 인원은 참가자 수다
-- 싣지 않는 것 — 방 평균 페이스 · 참가자 신청 페이스 · 참가자 목표(판정은 방 목표) · 초대 · 채팅 · 사진 주소 (D-97). 본문은 「이벤트 본문 (후보)」
+- 싣지 않는 것 — 방 평균 페이스 · 참가자 신청 페이스 · 참가자 목표(판정은 방 목표) · 초대 · 채팅 · 사진 주소 (D-97). 본문은 [api-spec.md](../../api-spec.md) 14장
 
 **세션이 받는 길** — 모두 같은 '없을 때만 넣기'(러닝 세션 · 참가자 · 예약 작업 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`)다. 먼저 넣은 것이 이기고, 늦게 온 것은 아무것도 바꾸지 않는다.
 
@@ -111,10 +112,10 @@
 **같이 두는 장치**
 
 - **마감 실패 점검** — 마감 트랜잭션이 실패하면 방이 `MATCHING`에 남아 시작하지 못한다. 놓친 마감을 다시 돌리는 점검과 'MATCHING인데 마감 시각 + 30초 지남' 알람을 둔다. 아웃박스 CHECK의 운영 DDL은 코드보다 먼저 배포한다.
-- **CDC 지연 대비** — 시작 1분 안인데 세션에 없는 방은 알람. 미리 당겨 오기는 버렸다(D-98).
+- **CDC 지연 대비** — 메인은 아웃박스에 쓰면 끝이고 다시 보내지 않는다. 앱은 방이 들어올 때까지 계속 다시 시도하고, 운영은 메인 커넥터 heartbeat 나이 · 세션 컨슈머의 방 확정 지연 · 세션 inbox 보관 알람으로 안다(D-101). 미리 당겨 오기는 버렸다(D-98).
 - **되돌리기 바닥** — 세션 방이 남아 있는 동안 메인을 넘기기 이전 버전으로 되돌리지 않는다. 옛 코드가 확정된 방을 스스로 판정하면 판정자가 둘이 된다.
 
-- **측정** — 넘기기 지연과 '시작 시각에 세션에 없는 방 0'은 SC14(`K-SC14-1`), `넘기기-동기` vs `넘기기-사본`은 SC5 — [verification.md](verification.md).
+- **측정** — 넘기기 지연과 '시작 시각에 세션에 없는 방 0'은 SC14(`K-SC14-1`), SC5의 `넘기기-동기` 비교는 버림(D-98) — 넘기기는 사본(방 확정)뿐 — [verification.md](verification.md).
 - 이름 후보는 「이벤트 (후보)」의 `RoomConfirmed`, 토픽은 [platform.md](../platform.md) 「새 이름」.
 
 ## 이벤트 (후보)
@@ -126,7 +127,7 @@
 | 방 확정 (`RoomConfirmed`) | 메인 → 세션 | 방 ID | 모집 마감 커밋 · 혼자 달리기 생성 (D-71) | 「넘기기」의 싣는 것 | 러닝 세션 · 참가자 · 예약 작업을 없을 때만 넣는다 |
 | 사용자 변경 (`UserChanged`) | 메인 → 세션 | 사용자 ID | 닉네임 · 프로필 사진 변경, 탈퇴 saga 끝 | 지금 상태 전체 — 닉네임 · `profile_image_key` · 삭제 여부 · 바뀐 시각(로그용) | 그 사용자의 진행 중 참가 행만 고친다 — 없으면 아무것도 하지 않는다(D-97). 삭제면 모든 인스턴스의 그 사용자 소켓을 닫는다 |
 | 참가자 결과 (`ParticipantResult`) | 세션 → 메인 | 방 ID | 완주 · 목표 도달 자동 종료 · 조기 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈 (탈퇴 정산은 정리 완료 응답에 싣는다, D-91) | 방 · 사용자 · `runningPlayerId`, 원인, 최종 상태, 페널티, `cooldownUntil`(절대 시각), 기록이 있으면 기록 요약(`running_record_id` · 확정 시각 · 거리 · 시간 · 페이스 · 케이던스 · 칼로리 · 고도 · 시작 · 끝 · 날씨 · `gps_track_key` · 경로 조각 번호 · 순번 · 폴리라인, D-91 · 10 m 구간(필드별 배열, D-92)), 그 결과 뒤 방 상태(진행 중 · `FINISHED` · `CANCELLED`)와 닫힌 시각 | 「메인 사본과 반영」 |
-| 탈퇴 정리 요청 (`AccountCleanupRequested`) | 메인 → 세션 | 사용자 ID | 탈퇴 saga 시작 · 다시 보내기 (D-89) | `saga_id` · 사용자 · 요청 시각 | 정리(정산 · 신청 · 대기 · 프로필 사본 · 소켓) 뒤 정리 완료를 쓴다. 같은 `saga_id`가 다시 오면 지금 상태로 다시 정리한다 — 이미 정산한 참가자는 건너뛴다 (D-93) |
+| 탈퇴 정리 요청 (`AccountCleanupRequested`) | 메인 → 세션 | 사용자 ID | 탈퇴 saga 시작 · 다시 보내기 (D-89) | `saga_id` · 사용자 · 요청 시각 | 정리(정산 · 신청 · 대기 · 소켓 — 세션에 사용자 사본은 없다, D-97) 뒤 정리 완료를 쓴다. 같은 `saga_id`가 다시 오면 지금 상태로 다시 정리한다 — 이미 정산한 참가자는 건너뛴다 (D-93) |
 | 탈퇴 정리 완료 (`AccountCleanupCompleted`) | 세션 → 메인 | 사용자 ID | 정리를 마친 뒤 | `saga_id` · 사용자 · 완료 시각, 정산 결과(참가자 결과와 같은 모양, 없으면 `null`) | 결과를 반영한 뒤 `delete_users` 스냅샷 · 사용자 삭제 · `saga_instances` 끝 (D-89) — 넘긴 자리가 아직 남아 있으면 '정리 대기'로 두고 다시 보낸다 (D-93) |
 | 방 콤보 (`RoomCombos`) | 세션 → 메인 | 방 ID (참가자 결과와 같은 토픽) | 방이 닫힐 때 | 방 전체 콤보(쌍 · 구간 순번 · 시작 · 끝 · 폴리라인) | 콤보 사본을 없을 때만 넣는다(메인 번호, D-92) |
 | 토큰 폐기 — 후보 | 메인 → 세션 | 사용자 ID | 로그아웃 | 「인증」에서 정한다 | 세션 폐기 캐시 |
@@ -217,7 +218,7 @@
 |---|---|
 | 매칭 신청 · 초대 열기 · 보내기 · 수락 · 거절 | 그대로. 반영 전 창에는 `MATCH_ALREADY_IN_PROGRESS`·초대 대상 '바쁨'이 날 수 있다(D-31) — 다시 신청할 수 있기까지의 시간을 잰다([verification.md](verification.md) 「지표」) |
 | 넘기기 전 나가기 | 그대로 메인 안 — `POST /match-rooms/leave`. 확정된 방이면 409 새 코드로 답해 앱이 세션 쪽으로 다시 보낸다 (D-73) |
-| 확정 뒤 대기 · 나가기 · 카운트다운 | 세션 — 앱이 확정(`MATCH_CONFIRMED`, 초대 방은 `MATCHED`가 실린 `MATCH_ROOM_UPDATED`) 뒤 러닝 WS에 붙어 받는다. 메인은 그 방의 멤버 변화 알림을 보내지 않는다 (D-73) |
+| 확정 뒤 대기 · 나가기 · 카운트다운 | 세션 — 앱이 확정(`MATCH_CONFIRMED`, 초대 방은 status `MATCHED`가 실린 `INVITE_ROOM_UPDATED`, 혼자 달리기는 생성 201) 뒤 러닝 WS에 붙어 받는다. 메인은 그 방의 멤버 변화 알림을 보내지 않는다 (D-73) |
 | 대기방 채팅 | 메인에 그대로 (D-73). `MATCHED`이고 지금 ≥ `startAt`이면 닫힌 것으로 본다(`RoomChatAccessPolicy`). 채팅 멤버는 참가자 결과로 고친다 — 나간 사람이 몇 초 보낼 수 있는 틈은 받아들이고, 앱은 나가는 즉시 채팅 화면을 닫는다 |
 | `/users/me/status` | 반영 전 `RUNNING`을 줄 수 있다. `RUNNING`을 계산할 때만 세션에 활성 확인(허용 목록 4)을 하고, 아니면 `IDLE`. 끝낸 참가자의 `RUNNING_START`는 계속 `NOT_ROOM_PLAYER`다 |
 | 홈 활동 | 지금 달리는 수는 허용 목록 5, 끝낸 러닝은 사본 |

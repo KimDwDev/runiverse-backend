@@ -61,11 +61,11 @@
 | 엔진 · 크기 | RDS PostgreSQL 18, 단일 AZ, 스토리지 100 GiB(자동 조정) — 그대로 | RDS PostgreSQL 18, `db.t4g.small`, gp3 20 GiB, 단일 AZ — 제안 |
 | 붙는 쪽 | 메인 + Debezium | 러닝 세션 서버 + Debezium. 메인은 붙지 않는다 |
 | 더하는 것 | 메인 사본 — `running_records` · `running_segments`(받은 번호, D-90) · `running_splits` · `running_combos`(메인 번호, D-92), 진행표 `saga_instances`(D-89) ([architecture](running-session-service/architecture.md) 「메인 사본과 반영」). 결과는 지금 `inbox_events`로 거른다 | 세션 테이블 전부([architecture](running-session-service/architecture.md) 「데이터 주인」), `outbox_events`, inbox, `cdc_heartbeats` |
-| 스키마 | 손으로 쓴 SQL — 지금처럼 | Flyway — 정함 (D-56). 언제 들일지는 migration 「정하지 않은 것」 |
+| 스키마 | 손으로 쓴 SQL — 지금처럼 | 손으로 쓴 SQL — 메인과 같다(D-100 · D-103). 로컬 · E2E는 JPA + 세션 앱의 `running-db-extra.sql`. Flyway는 쓰지 않는다 |
 | 파라미터 그룹 | `runiverse-backend-deploy-postgres18` (논리 복제 켬) | 새 사용자 정의 그룹 — 논리 복제, `rds.force_ssl=1` |
 | Multi-AZ | 정하지 않음 — [cdc.md](cdc.md) 「정하지 않은 것」 6 | 같음 |
 
-- **연결 예산** — 세션 인스턴스 수 × Hikari 풀 + Debezium 1 + Flyway·관리 몇 개가 `max_connections` 아래여야 한다. `micro`가 아니라 `small`을 제안하는 이유다. 실제 `max_connections`는 만든 뒤 읽어 「확인할 운영 값」에 적는다. 풀 크기는 메인처럼 환경변수로 명시한다 — 메인은 F5의 `DB_POOL_MAX_SIZE`(기본 10)다.
+- **연결 예산** — 세션 인스턴스 수 × Hikari 풀 + Debezium 1 + 관리 몇 개가 `max_connections` 아래여야 한다. `micro`가 아니라 `small`을 제안하는 이유다. 실제 `max_connections`는 만든 뒤 읽어 「확인할 운영 값」에 적는다. 풀 크기는 메인처럼 환경변수로 명시한다 — 메인은 F5의 `DB_POOL_MAX_SIZE`(기본 10)다.
 - **세션 계정을 서비스 DB에 만들지 않는다** — 세션이 메인 테이블을 읽는 길을 처음부터 막는다.
 
 ## Redis
@@ -111,7 +111,7 @@
 
 | 단계 | 다른 것 |
 |---|---|
-| 1. DB | 러닝 DB용 파라미터 그룹을 새로 만든다(`rds.logical_replication=1`, 바꿔 끼운 뒤 재부팅). `outbox_events`·`cdc_heartbeats`·publication·아웃박스 CHECK는 Flyway가 만든다 — 손 SQL 단계가 없는 대신, publication은 테이블 주인만 만들므로 Flyway를 도는 역할이 테이블 주인이어야 한다. `debezium` 계정 권한은 cdc.md와 같다. WAL 상한은 디스크에 맞춰 서비스 DB(10GB / 100 GiB)보다 낮춘다 |
+| 1. DB | 러닝 DB용 파라미터 그룹을 새로 만든다(`rds.logical_replication=1`, 바꿔 끼운 뒤 재부팅). `outbox_events`·`cdc_heartbeats`·publication·아웃박스 CHECK·IDENTITY 시작값(1,000,000)은 손 SQL이 만든다 — JPA가 못 만드는 것은 세션 앱의 `running-db-extra.sql` 한 파일이고, 로컬 · E2E는 앱이 자동으로, test · 운영은 손 SQL과 함께 사람이 돌린다(D-103). publication은 테이블 주인만 만들므로 테이블 주인 역할로 돌린다. `debezium` 계정 권한은 cdc.md와 같다. WAL 상한은 디스크에 맞춰 서비스 DB(10GB / 100 GiB)보다 낮춘다 |
 | 2. Kafka | 같은 Connect 워커라 계정 `{env}.debezium`·Connect 내부 토픽·그룹은 그대로다. 결과 토픽과 새 heartbeat 토픽의 `WRITE` `DESCRIBE`만 더한다 — 이름은 「새 이름」 |
 | 3. Connect | 새로 설치하지 않는다. 러닝 DB 비밀번호·주소를 담은 시크릿 파일 하나를 더한다. prod: 러닝 DB 보안 그룹이 Kafka EC2 보안 그룹의 5432를 허용, `sslmode=require`(인증서 확인은 cdc.md 「정하지 않은 것」 7과 같이). test: 메모리부터 본다(「test 환경」) |
 | 4. 커넥터 | `infra/kafka/connectors/{env}-outbox.json`을 복사해 이름·`database.dbname`·`slot.name`·시크릿 참조·**`topic.prefix`**를 바꾼다. heartbeat 토픽은 `{env}.debezium-heartbeat.<topic.prefix>`라 prefix가 같으면 서비스 DB 커넥터와 겹친다. prefix를 바꾸면 predicate 패턴(`<prefix>\.public\.outbox_events`)도 바꾸고, 스키마가 `public`이 아니면 `table.include.list`도 바꾼다. 컬럼 매핑(헤더 `id`·key·`topic`·문자열 value)은 그대로 — 메인 inbox 코드를 다시 쓴다 |
@@ -235,7 +235,7 @@
 3. **Multi-AZ** (두 RDS) — [cdc.md](cdc.md) 「정하지 않은 것」 6. 슬롯이 장애 조치를 넘는지 임시 RDS로 확인한 뒤 정한다.
 4. **test 러닝 DB 자리** — 같은 PostgreSQL vs test RDS(「test 환경」). 세션 Redis는 compose로 정했다(D-75, D-76).
 5. **러닝 DB WAL 상한 · 스토리지** — 20 GiB에 맞는 `max_slot_wal_keep_size` 값과 스토리지 자동 조정을 켤지.
-6. **토픽 이름 · 파티션 수** (D-72 · D-89 · D-92) — 「새 이름」의 후보에서 고른다. 파티션은 만든 뒤 바꾸지 않는다.
+6. **파티션 수** (D-72 · D-89 · D-92) — 파티션은 만든 뒤 바꾸지 않는다. 토픽 이름은 정했다 → D-96.
 7. ~~로컬에서 결과 이벤트 받기~~ — **정했다 → D-78**: 루트 compose에 Kafka + Debezium.
 8. **세션이 메인 블랙리스트를 읽을지** — [architecture](running-session-service/architecture.md) 「인증」에서 정한다. 정하면 「Redis」의 접근 행과 키 표의 블랙리스트 행을 고친다.
 9. **세션 inbox(방 확정 · 사용자 변경)도 DLT를 둘지** — D-51은 메인이 받는 결과 이벤트만 정했다. 두면 「새 이름」의 세션 ACL에 자기 DLT `WRITE`가 붙는다.

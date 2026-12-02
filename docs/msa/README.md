@@ -96,7 +96,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 러닝 DB가 러닝 기록의 정본, 메인은 사본 테이블 (커넥터 (2) → 메인 inbox) | 정함 (D-24) — 사본은 지금 테이블 그대로 — 기록 · 조각은 받은 번호(D-90), 구간 · 콤보는 메인 번호(D-92) | [running-session-service/architecture.md](running-session-service/architecture.md) 「메인 사본과 반영」 |
 | 결과 이벤트를 받기 전에 처리 못 한 메시지 모으기 · 건너뜀 알람 · 대조 | 정함 (D-51) — DLT 토픽인지 보관 테이블인지는 정하지 않음 | [running-session-service/consistency.md](running-session-service/consistency.md) 「대조」 |
 | ALB 경로 규칙 — 러닝 WebSocket은 세션, 나머지(결과 조회 6-1 · 6-2 포함)는 메인. 끝난 기록은 전부 메인 사본으로 보이고, 끝낸 본인 결과는 끝내기 응답에 | 정함 (D-26, D-92) — 새 규칙의 순위 값은 제안, 확정 뒤 이탈 경로는 정하지 않음 (D-73) | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 「결과 조회」 |
-| 동기 호출 — 허용 목록만 | 정함 (D-52) — 호출 1은 정함 (D-71) · 2 버림 (D-89, 비동기 이벤트로) · 3 버림 (D-73) · 나머지 제안 (D-53) | [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」 |
+| 동기 호출 — 허용 목록만 | 정함 (D-52) — 호출 1 버림 (D-98) · 2 버림 (D-89, 비동기 이벤트로) · 3 버림 (D-73) · 나머지 제안 (D-53) | [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」 |
 | 서비스 사이 saga — 러닝 중 계정 탈퇴 하나 | 정함 (D-43, D-44, D-89) — 메인 오케스트레이션, 진행표 `saga_instances`, 정리 완료를 받은 뒤 삭제 | [running-session-service/consistency.md](running-session-service/consistency.md) 「계정 탈퇴 saga」 |
 | 플랫폼 — RDS 둘 · Redis 서비스마다 EC2 · Kafka EC2 한 대 · 추적 OTel 에이전트 | 정함 (D-48 · D-49 · D-50 · D-55) — 브로커 셋 · Strimzi · MSK는 정하지 않음 | [platform.md](platform.md) |
 | 앱 워크로드는 EKS — prod 클러스터 하나(Auto Mode), test는 compose | 정함 (D-23, D-48, D-75, D-76, D-77) — 나머지 세부는 제안 (D-41) | [eks.md](eks.md) |
@@ -125,7 +125,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 메인 인스턴스 ↔ 인스턴스 | Redis pub/sub | 운영 중 | 레이어 규칙 ([docs/architecture.md](../architecture.md)) 「다중 인스턴스 (로드 밸런서 뒤)」 |
 | 메인 ↔ AI 전용 서버 | **Kafka만** | 운영 중 (D-03) | 이 절, [ai-server/architecture.md](ai-server/architecture.md) 「계약」 |
 | 앱 ↔ 러닝 세션 서버 | WebSocket(확정 뒤 대기 · 러닝 · 끝내기 응답) · 이탈 (ALB 경로 규칙). 결과 조회는 메인 | 정함 (D-26, D-73, D-92) — 순위 값은 제안, 이탈 형식(WS · REST)은 정하지 않음 | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 |
-| 메인 ↔ 러닝 세션 서버 | Kafka + 허용 목록의 동기 호출 | 정함 (D-24, D-52) — 이벤트 셋은 정함 (D-71, D-72), 호출 1은 정함 (D-71) · 2 버림 (D-89) · 3 버림 (D-73) · 나머지 제안 (D-53). 탈퇴 정리 요청 · 완료와 방 콤보 이벤트가 더해졌다 (D-89, D-92) | [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」 「동기 호출 허용 목록」 |
+| 메인 ↔ 러닝 세션 서버 | Kafka + 허용 목록의 동기 호출 | 정함 (D-24, D-52) — 이벤트 셋은 정함 (D-71, D-72), 호출 1 버림 (D-98) · 2 버림 (D-89) · 3 버림 (D-73) · 나머지 제안 (D-53). 탈퇴 정리 요청 · 완료와 방 콤보 이벤트가 더해졌다 (D-89, D-92) | [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」 「동기 호출 허용 목록」 |
 | 세션 인스턴스 ↔ 인스턴스 | 세션 Redis pub/sub | 정함 (D-49) | [running-session-service/runtime.md](running-session-service/runtime.md) |
 
 - **서비스 사이는 Kafka로 주고받는다** — 한쪽이 멈춰도 다른 쪽은 이벤트를 남기고 계속 돈다. 메인은 AI 서버를 HTTP로 부르지 않는다.
@@ -199,7 +199,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | I1–I7 | 불변식 | [running-session-service/consistency.md](running-session-service/consistency.md) 「불변식 I1–I7」 |
 | F1–F9 · M0–M9 · 지울 기준 A · B | 분리 전 모놀리스 안 수정 (F1 · F3 · F5–F9를 합치면 비교군 A′, F2 · F4는 버림 — D-80 · D-84) · 옮기기 단계 (M9는 버림 — D-78) · 옛 엔진을 지우는 기준 (B는 버림 — D-78) | [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」 「지울 기준 A · B」 |
 | E0–E7 | EKS 도입 단계 | [eks.md](eks.md) 「도입 단계 E0–E7」 |
-| 넘기기-동기 · 넘기기-사본 | B2의 넘기기 변형 (SC3 · SC5) | [running-session-service/verification.md](running-session-service/verification.md) 「비교군」 |
+| 넘기기-동기 · 넘기기-사본 | B2의 넘기기 변형 (SC3 · SC5). 넘기기-동기는 설계에서 버림 (D-98) | [running-session-service/verification.md](running-session-service/verification.md) 「비교군」 |
 | run n | 측정 회차 | [load_test/RESULTS.md](../../load_test/RESULTS.md) (첫 측정) · [load_test/msa/RESULTS.md](../../load_test/msa/RESULTS.md) 「회차 색인」 |
 
 ## 고치는 규칙
@@ -222,5 +222,5 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 파일 더하기 · 옮기기 | 이 문서 머리말 표 · 「문서 규칙」 번호 표, CLAUDE.md · 루트 README 문서 색인 | 같은 PR |
 
 - **절 이름은 링크 대상이다** — 링크에는 머리말 글자를 줄이지 않고 그대로 쓴다. 바꾸면 `grep -rn "「옛 이름」" docs load_test`로 링크를 함께 고친다.
-- **저장소를 나눌 때 옮기는 것** — running-session-service/runtime.md(D-60)와, 러닝 DB 스키마를 정할 때 erd에 잠시 두는 러닝 DB 장뿐이다 — 스키마는 새 저장소의 Flyway가 이어받는다(D-56). 경계·일관성·검증·옮기기 문서와 결정 기록은 메인이 지킬 경계라 이 저장소에 남는다. 순서는 [running-session-service/README.md](running-session-service/README.md) 「저장소를 나눌 때」.
+- **저장소를 나눌 때 옮기는 것** — running-session-service/runtime.md(D-60)와, 러닝 DB 스키마를 정할 때 erd에 잠시 두는 러닝 DB 장뿐이다 — 스키마는 손 SQL 그대로 새 저장소로 옮긴다(D-103). 경계·일관성·검증·옮기기 문서와 결정 기록은 메인이 지킬 경계라 이 저장소에 남는다. 순서는 [running-session-service/README.md](running-session-service/README.md) 「저장소를 나눌 때」.
 - **runtime.md는 파일로만 링크한다** — 절로 링크하지 않는다. 옮긴 뒤 그 자리에는 새 저장소를 가리키는 한 줄만 남긴다.

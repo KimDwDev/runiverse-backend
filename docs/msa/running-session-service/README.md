@@ -96,7 +96,7 @@ M6에서 한다 — 운영 추출(M7) 앞에 둔다 — 정함 (D-62). 별도 �
 
 1. **새 저장소를 만든다** — 저장소 · 이미지 · Kafka 계정 이름은 [../README.md](../README.md) 「서비스 이름」 (제안, D-61). 새 저장소가 지킬 규칙은 [migration.md](migration.md) 「새 저장소가 따르는 규칙」.
 2. **runtime.md를 옮긴다** — 이 자리에는 새 저장소를 가리키는 한 줄만 남긴다. 이 문서들은 runtime.md를 파일로만 링크하므로 링크가 그대로 산다.
-3. **erd의 러닝 DB 장을 옮긴다** — 그 뒤 러닝 DB 스키마의 정본은 새 저장소의 Flyway다 (D-56).
+3. **erd의 러닝 DB 장을 옮긴다** — 그 뒤 러닝 DB 스키마의 정본은 새 저장소의 손 SQL이다 (D-103).
 4. **나머지는 이 폴더에 남는다** — README · rationale · architecture · consistency · verification · migration은 메인이 지킬 경계와 상대 서비스의 기록이다(`ai-server/`와 같은 자리).
 5. **결정 기록을 가른다** — 세션 안에서만 뜻이 있는 결정(내부 구조 · 라이브러리)은 새 저장소에 `RS-D-01`부터 적고, 서비스 사이 · 플랫폼 결정은 계속 [../decisions.md](../decisions.md)에 `D-` 번호로 적는다.
 6. **색인을 같은 PR에서 고친다** — [../README.md](../README.md) 머리말 표 · 「서비스 이름」, CLAUDE.md · 루트 README 문서 색인.

@@ -4653,7 +4653,20 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
     "segments": [
       { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
     ],
-    "splits": { "running_segment_id": [1000003], "split_number": [1], "duration": [4], "avg_pace": [400] }
+    "splits": {
+      "running_segment_id": [1000003],
+      "split_number": [1],
+      "distance": [10],
+      "duration": [4],
+      "avg_pace": [400],
+      "avg_cadence": [168],
+      "elevation_change": [null],
+      "calories": [1],
+      "route_start_index": [0],
+      "route_end_index": [3],
+      "start_at": ["2026-12-01T21:00:03+09:00"],
+      "end_at": ["2026-12-01T21:00:07+09:00"]
+    }
   },
   "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
 }
@@ -4664,7 +4677,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `running_room_id` · `user_id` · `running_player_id` | | O | 누구의 어느 참가인지 |
 | `end_reason` | String | O | `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(14-6 안에서만) |
 | `final_status` | String | O | `RunningPlayerStatus` 그대로 — 페널티 여부가 들어 있다 |
-| `cooldown_until` | String | X | 페널티 쿨다운이 끝나는 절대 시각. 없으면 null. 메인은 `SET EXAT`로 건다 — 다시 받아도 같다(D-72) |
+| `cooldown_until` | String | X | 페널티 쿨다운이 끝나는 절대 시각. 없으면 null. 세션이 끝낼 때 계산해 참가 행에 저장한 값이라 다시 보내도 같다(D-103). 메인은 `SET EXAT`로 건 뒤 자리를 푼다(D-72) |
 | `record` | Object | X | 기록이 있으면 전체, 없으면 null(노쇼 · 시작 전 이탈 등) |
 | `record.running_record_id` | Integer | O | 러닝 DB 번호(1,000,000 이상, D-90) — 메인 사본은 이 번호를 그대로 넣는다 |
 | `record.finalized_at` | String | O | 확정 시각 — 메인 사본의 `created_at` |
@@ -4674,12 +4687,15 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `record.weather_code` · `temperature` | | O | 9-5와 같은 뜻 — 조회 실패 폴백(`0` · `15.0`)이 실제 값과 구분되지 않는다 |
 | `record.gps_track_key` | String | O | 원본 트랙 S3 key — 메인은 읽지 않고 그대로 둔다 |
 | `record.segments[]` | Array | O | 경로 조각 — 번호(1,000,000 이상) · 순번 · encoded polyline |
-| `record.splits` | Object | O | 10 m 구간을 **필드별 배열**로(같은 순서의 i번째가 구간 하나). 메인은 번호를 새로 매겨 넣는다(D-92) |
+| `record.splits` | Object | O | 10 m 구간을 **필드별 배열**로 싣는다 — 같은 순서의 i번째가 구간 하나다. 메인은 번호를 새로 매겨 넣는다(D-92) |
+| `record.splits.running_segment_id` · `split_number` · `distance` · `duration` · `avg_pace` · `calories` · `route_start_index` · `route_end_index` · `start_at` · `end_at` | Array | O | erd `running_splits`의 NOT NULL 칼럼 — 같은 뜻 · 단위 |
+| `record.splits.avg_cadence` · `elevation_change` | Array | O | 원소는 null일 수 있다(erd에서 nullable) |
 | `room.status` | String | O | 이 결과 뒤 방 상태 — `IN_PROGRESS` · `FINISHED` · `CANCELLED` |
 | `room.closed_at` | String | X | 방이 닫힌 시각. 진행 중이면 null |
 
+- **배열 길이는 모두 같다.** `running_segment_id`의 값은 이 결과의 `segments`에 있어야 한다 — 어기면 메인은 반영하지 않고 보관한다.
 - **방 종료는 따로 보내지 않는다** — 방은 언제나 어떤 참가자의 결과와 함께 끝난다. 메인은 같은 방에서 마지막으로 받은 결과의 방 상태를 쓰고, 끝 상태는 되돌리지 않는다.
-- **크기** — 42.195 km면 구간이 4천 개를 넘어 한 건이 1 MB에 닿을 수 있다. 압축 · 토픽 · 프로듀서 한도를 함께 정하고 세션이 쓰기 전에 크기를 검사한다(SC6 2부 `K-SC6-3`).
+- **크기** — 구간 하나가 칼럼 12개라 42.195 km(구간 4천 개 넘음)면 한 건이 1 MB를 넘을 수 있다. 압축 · 토픽 `max.message.bytes` · 프로듀서 한도를 함께 정하고 세션이 쓰기 전에 크기를 검사한다 — 넘칠 때 동작은 결과 리스너를 켜기 전에 정한다(D-92 「켜기 전에 갖출 것」, SC6 2부 `K-SC6-3`).
 - 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다.
 
 ### 14-4. 방 콤보 — `{env}.running-room.result` (세션 → 메인)

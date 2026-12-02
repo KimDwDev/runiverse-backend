@@ -38,7 +38,7 @@
 
 **목표** — 제안
 
-- **확정 직후 붙는다** — 앱은 `MATCH_CONFIRMED`를 받으면 러닝 WS에 붙어 대기 화면(멤버 변화 · 시작 카운트다운)을 받고, 확정 뒤 이탈도 세션에 보낸다(D-73). 시작 전 대기 연결은 `HEALTH_CHECK`로 유지한다 — 동시 연결이 시작 10분 전부터 늘고, 세션 확장 기준(WS 연결 게이지)이 이것을 센다.
+- **확정 직후 붙는다** — 앱은 확정 신호(`MATCH_CONFIRMED`, 초대 방은 status `MATCHED`가 실린 `INVITE_ROOM_UPDATED`, 혼자 달리기는 생성 201)를 받으면 러닝 WS에 붙어 대기 화면(멤버 변화 · 시작 카운트다운)을 받고, 확정 뒤 이탈도 세션에 보낸다(D-73). 시작 전 대기 연결은 `HEALTH_CHECK`로 유지한다 — 동시 연결이 시작 10분 전부터 늘고, 세션 확장 기준(WS 연결 게이지)이 이것을 센다.
 - **메인을 부르지 않는다** — 참가자 · 몸무게 · 프로필은 방 확정으로 받은 세션 참가 행에서 읽는다(D-97). 확정 직후 대기 입장이나 혼자 달리기 시작에 세션이 아직 모르는 방이면 바로 `RUNNING_SESSION_UNAVAILABLE`로 답하고 아무것도 기억하지 않는다 — 앱이 잠시 뒤 다시 보낸다(D-98). 당겨 오기는 버렸다. 확정 직후 대기 입장 다시 붙기는 앱 변경이다(M4).
 - **토큰은 로컬에서 검증한다** — ES256 공개 키 (D-30 제안). 폐기된 토큰과 최소 버전 관문은 [architecture.md](architecture.md) 「인증」 「정하지 않은 것」.
 - **순서는 그대로다** — 등록 → 화면 상태 → 콤보 → 스냅샷 → ack. 바꾸면 자기 상태 통지나 방금 붙은 콤보를 놓친다(`RunningWebSocketHandler`의 순서 주석).
@@ -100,10 +100,12 @@ RUNNING_FINISH ──┐
 
 ## 강제 종료 · 청소기
 
-`제안 (D-29)` — 예약 작업은 세션 자기 `scheduled_jobs`와 채널로 돈다. `RUNNING_START` · `RUNNING_FORCE_FINISH`를 넘기기 때 거는 것은 `정함 (D-71)`.
+`제안 (D-29)` — 예약 작업은 세션 자기 `scheduled_jobs`와 채널로 돈다. `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`는 방 확정(14-1)을 받을 때 건다 — `정함 (D-71 · D-99)`.
 
 | 작업 | 언제 | 하는 일 | 상태 |
 |---|---|---|---|
+| 준비 알림 (`RUNNING_READY`) | 시작 − `match.ready-offset` — 방 확정이 실은 예약 | 남은 참가자에게 준비 알림을 보낸다(지금 `RunningReadyExecutor`) | 제안 (D-99) |
+| 시작 (`RUNNING_START`) | 시작 시각 — 방 확정이 실은 예약 | 방을 `STARTED`로 바꾸고 시작을 알린다 | 제안 (D-99) |
 | 강제 종료 | 시작 + 6시간 (`match.force-finish-offset`)을 알람으로 | 알람이 잠금 없이 확인하고, 할 일이 있을 때만 참가자 → 방을 잠가 노쇼(`JOINED`) 이탈 · 방 닫기(페널티면 `cooldownUntil`을 싣는다). 뛰던 사람이 남으면 예약을 1분 뒤(`running-force-finish.retry-interval`)로 다시 걸고 러너마다 워커가 「끝내기」 그대로 확정한다. 마지막 러너가 방을 닫고, 모두 끝난 것을 본 알람이 완료로 적는다. 상한은 시작 + 6시간 + 7시간(`running-force-finish.retry-window`, 트랙 보관 기간) — 넘기면 다시 걸지 않고 완료로 적되 그 알람에서 한 번은 러너를 워커에 넘긴다(서버가 모두 오래 내려가 있던 경우 첫 알람이라). 마지막 시도 실패는 ERROR. 마지막 참가자 결과 이벤트에 방 상태를 싣는다(D-72) | 정함 (D-83) — 모놀리스는 F3로 넣었다(11-25) |
 | 혼자 달리기 청소기 | 주기 — 기준 시간을 넘긴 `RUNNING` 혼자 달리기 | 강제 종료와 같은 확정. 기준 시간은 「정하지 않은 것」 | 제안 |
 | 밀린 작업 훑기 | 30초마다 | 시각이 지났는데 끝나지 않은 예약을 다시 실행한다 | 제안 |
@@ -122,7 +124,8 @@ RUNNING_FINISH ──┐
 |---|---|
 | 같은 인스턴스에서 갈아타기 | `RegisterRunningSessionHandler`가 연결표에서 옛 연결을 꺼내 바로 `4001`로 닫는다. 옛 연결의 종료 처리는 '내 연결일 때만 정리' 가드에 걸려 건너뛴다 |
 | 다른 인스턴스로 다시 붙기 | 새 연결이 먼저 붙고 방 채널에 `SUPERSEDE`(이긴 연결 ID)를 발행한다. 인스턴스마다 자기 표만 보고 진 연결을 닫는다(`CloseSupersededSessionHandler`). A(1) → B(2) → C(1)로 이어 붙어도 C만 남는다 — 앱 두 대 E2E(11-11) |
-| 늦게 도는 종료 처리 | `RemoveRunningSessionHandler`는 자기 연결이 빠졌을 때만 명부에서 빼고 `DISCONNECTED`를 알린다. `FINISHED` 뒤에는 바뀌지 않는다 (I3) |
+| 늦게 도는 종료 처리 | `RemoveRunningSessionHandler`는 자기 연결이 빠졌을 때만 명부에서 빼고 `DISCONNECTED`를 알린다. `FINISHED` 뒤에는 바뀌지 않는다 (I3). 참가가 이미 끝났으면(`deleted_at` 있음) `DISCONNECTED`를 알리지 않는다 |
+| 확정 뒤 대기 입장 (`제안`) | 대기 입장도 `RUNNING_START`와 같은 등록(연결표 · 명부 · `SUPERSEDE`)을 탄다 — 다른 인스턴스로 다시 붙어도 위 두 줄과 같다. 대기 → `RUNNING_START`는 같은 소켓에서 이어 가고, 자기가 낸 `SUPERSEDE`에는 닫히지 않는다. 다중 인스턴스 E2E 두 건(migration M3 나가는 조건) |
 | 같은 러너의 끝내기가 두 인스턴스에서 겹침 | 임대가 Redis 키라 인스턴스를 넘어 보인다 — 늦은 `RUNNING_FINISH`는 `RUNNING_TRACK_UNAVAILABLE`로 거절된다 — 앱은 자동으로 다시 보내지 않고 '다시 길게 눌러주세요'로 안내해 사용자가 다시 누른다. 기록은 하나다(확정의 재확인 · `running_records` UNIQUE) (D-82) — 앱 두 대 E2E(11-25) |
 | 강제 종료 알람을 여러 인스턴스가 타이머로 든다 | 예약 행 잠금 + `is_sent` · 실행 시각 확인으로 하나만 돈다. 다시 건 예약은 커밋 뒤 모든 인스턴스에 타이머로 퍼져, 워커 도중 인스턴스가 내려가도 1분 뒤 다른 인스턴스나 재기동 복구가 이어받는다 (D-83) — 재기동 복구는 앱 두 대 E2E(11-25, 두 번째 인스턴스를 SIGTERM으로 재시작) |
 
@@ -189,7 +192,7 @@ RUNNING_FINISH ──┐
 링크만 둔다.
 
 - **테이블과 주인** — [architecture.md](architecture.md) 「데이터 주인」.
-- **러닝 DB 스키마** — erd(정하면 「러닝 DB」 장). 저장소를 나눈 뒤에는 새 저장소의 Flyway가 정본이다 (D-56).
+- **러닝 DB 스키마** — [erd](../../erd.md) 「7. 러닝 DB」. 손 SQL이고 로컬 · E2E는 JPA + `running-db-extra.sql`이다(D-100 · D-103). 저장소를 나눈 뒤에는 새 저장소의 손 SQL이 정본이다.
 - **러닝 DB 커넥터 · 슬롯** — [platform.md](../platform.md) 「러닝 DB CDC」.
 - **Redis 키 · 채널 · 인스턴스 설정** — [platform.md](../platform.md) 「Redis」.
 - **원본 트랙 버킷** — [platform.md](../platform.md) 「S3」.
