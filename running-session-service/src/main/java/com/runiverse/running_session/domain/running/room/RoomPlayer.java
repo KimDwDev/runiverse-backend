@@ -1,0 +1,99 @@
+package com.runiverse.running_session.domain.running.room;
+
+import com.runiverse.running_session.domain.common.vo.UserId;
+import com.runiverse.running_session.domain.running.player.exception.InvalidPlayerProfileException;
+import com.runiverse.running_session.domain.running.player.exception.InvalidPlayerStatusTransitionException;
+import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
+import com.runiverse.running_session.domain.running.player.vo.RunningPlayerEndReason;
+import com.runiverse.running_session.domain.running.player.vo.RunningPlayerId;
+import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatus;
+import com.runiverse.running_session.domain.running.player.vo.Weight;
+import lombok.Getter;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+// 방 안의 참가자 — 방 애그리거트의 자식이라 방을 거쳐서만 만들고 바꾼다.
+// 메인은 신청(RunningPlayer)과 방 배정(RoomSession)이 따로지만, 세션은 확정 뒤라 모집 칼럼이 없고
+// 이탈 · 끝내기가 방 인원과 함께 바뀌어 방 안에 둔다
+@Getter
+public class RoomPlayer {
+
+    private final RunningPlayerId runningPlayerId;   // 메인 번호 그대로
+    private final UserId userId;
+    private RunningPlayerStatus status;
+    private PlayerProfile profile;                   // 진행 중일 때만 있다(D-97)
+    private Weight weight;                           // 진행 중일 때만 있다
+    private RunningPlayerEndReason endReason;        // 끝났을 때만 있다
+    private LocalDateTime cooldownUntil;             // 페널티가 있을 때만 — 끝난 뒤에도 남는다
+    private LocalDateTime deletedAt;                 // 참가가 끝난 시각
+
+    private RoomPlayer(RunningPlayerId runningPlayerId, UserId userId, RunningPlayerStatus status,
+                       PlayerProfile profile, Weight weight, RunningPlayerEndReason endReason,
+                       LocalDateTime cooldownUntil, LocalDateTime deletedAt) {
+        boolean ended = deletedAt != null;
+        // 러닝 DB CHECK와 같은 짝 — 끝난 참가는 끝난 이유가 있고, 프로필 · 몸무게가 남지 않는다
+        if (ended != (endReason != null)) {
+            throw new InvalidPlayerStatusTransitionException();
+        }
+        if (ended ? (profile != null || weight != null) : (profile == null || weight == null)) {
+            throw new InvalidPlayerProfileException();
+        }
+        this.runningPlayerId = runningPlayerId;
+        this.userId = userId;
+        this.status = status;
+        this.profile = profile;
+        this.weight = weight;
+        this.endReason = endReason;
+        this.cooldownUntil = cooldownUntil;
+        this.deletedAt = deletedAt;
+    }
+
+    // 확정 순간 방에 남은 사람 — 아직 달리지 않은 JOINED로 들어온다
+    static RoomPlayer joined(RunningPlayerId runningPlayerId, UserId userId, PlayerProfile profile, Weight weight) {
+        return new RoomPlayer(runningPlayerId, userId, RunningPlayerStatus.JOINED, profile, weight,
+                null, null, null);
+    }
+
+    // 저장된 행에서 되살린다
+    static RoomPlayer restore(RunningRoom.PlayerDraft draft) {
+        PlayerProfile profile = draft.nickname() == null ? null
+                : new PlayerProfile(draft.nickname(), draft.profileImageKey());
+        Weight weight = draft.weightKg() == null ? null : new Weight(draft.weightKg());
+        return new RoomPlayer(new RunningPlayerId(draft.runningPlayerId()), new UserId(draft.userId()),
+                draft.status(), profile, weight, draft.endReason(), draft.cooldownUntil(), draft.deletedAt());
+    }
+
+    // 사용자 변경(14-2) — 몸무게는 확정 때 값 그대로다(확정 뒤 바꾼 몸무게는 이 러닝에 들어가지 않는다)
+    void changeProfile(PlayerProfile profile) {
+        this.profile = profile;
+    }
+
+    public boolean isActive() {
+        return deletedAt == null;
+    }
+
+    public boolean isSameUser(UserId userId) {
+        return this.userId.equals(userId);
+    }
+
+    public Optional<PlayerProfile> getProfile() {
+        return Optional.ofNullable(profile);
+    }
+
+    public Optional<Weight> getWeight() {
+        return Optional.ofNullable(weight);
+    }
+
+    public Optional<RunningPlayerEndReason> getEndReason() {
+        return Optional.ofNullable(endReason);
+    }
+
+    public Optional<LocalDateTime> getCooldownUntil() {
+        return Optional.ofNullable(cooldownUntil);
+    }
+
+    public Optional<LocalDateTime> getDeletedAt() {
+        return Optional.ofNullable(deletedAt);
+    }
+}
