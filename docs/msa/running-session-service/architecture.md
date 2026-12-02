@@ -77,7 +77,7 @@
 | `running_room_chats` · `running_room_chat_histories` | 메인만 | 닫힘은 시각으로 판단, 채팅 멤버는 참가자 결과 이벤트로 고친다 — 나간 사람이 몇 초 보낼 수 있는 틈은 받아들인다 | 정함 (D-73) |
 | `running_records` · `running_segments` · `running_splits` · `running_combos` | 세션 — 러닝 DB가 정본 | 메인은 사본(구간 · 콤보 포함, D-92) — 기록 · 조각은 받은 번호 그대로(D-90), 구간 · 콤보는 메인이 번호를 새로 매긴다. 「메인 사본과 반영」 | 정함 (D-24 · D-90 · D-92) |
 | 러닝 DB `outbox_events` · inbox · `cdc_heartbeats` | 세션 | 두 번째 커넥터·슬롯 — [platform.md](../platform.md) 「러닝 DB CDC」 | 정함 (D-24) |
-| `scheduled_jobs` + 예약 채널 | 종류별 — 메인 `MATCH_CLOSE` · `RUNNING_READY` · `RUNNING_REMINDER`, 세션 `RUNNING_START` · `RUNNING_FORCE_FINISH` + 혼자 달리기 청소기 + 밀린 작업 훑기. 서비스마다 자기 테이블·채널, `(job_type, target_id, execute_at)` 유일(다시 걸기는 새 행) | 없음 — 같이 쓰면 `RunScheduledJobHandler.executorOf`가 자기 실행기 없는 종류에 `IllegalStateException`을 던진다 | 제안 (D-29) |
+| `scheduled_jobs` + 예약 채널 | 종류별 — 메인 `MATCH_CLOSE` · `RUNNING_REMINDER`, 세션 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH` + 혼자 달리기 청소기 + 밀린 작업 훑기. `RUNNING_READY`는 확정 뒤 러닝 WS로 보내므로(D-73) 세션이 건다 — 12-02 D-73에 맞췄다. 서비스마다 자기 테이블·채널, `(job_type, target_id, execute_at)` 유일(다시 걸기는 새 행) | 없음 — 같이 쓰면 `RunScheduledJobHandler.executorOf`가 자기 실행기 없는 종류에 `IllegalStateException`을 던진다 | 제안 (D-29) |
 | 쿨다운 (지금 `MatchCooldownRedisAdapter`) | 지키는 쪽은 메인(신청·상태가 읽는다), 정하는 쪽은 세션(페널티 판정) | 세션이 절대 시각 `cooldownUntil`을 참가자 결과에 싣고, 메인이 `SET EXAT` 뒤 자리를 푼다(I6) | 정함 (D-72) |
 | `user_onboardings.avg_pace` | 메인 — inbox에서 사본의 최근 5개로 다시 계산한다(지금은 끝내기 확정 `RunningFinishSteps.confirm` → `UpdateUserAvgPacePort`) | 세션은 넘기기 스냅샷의 참가자 페이스로 방 평균을 낸다(I7) | 정함 (D-91) |
 | `saga_instances` (탈퇴 saga 진행표) | 메인 — 지휘자 | 세션은 `saga_id`(멱등 키)로만 안다 | 정함 (D-89) |
@@ -271,7 +271,7 @@
 
 ## 메인에 남는 흐름 · 혼자 달리기
 
-`제안` — 아래는 메인 안에서 끝나고 세션을 부르지 않는다. 예약은 `MATCH_CLOSE` · `RUNNING_READY` · `RUNNING_REMINDER`만 건다(D-29).
+`제안` — 아래는 메인 안에서 끝나고 세션을 부르지 않는다. 예약은 `MATCH_CLOSE` · `RUNNING_REMINDER`만 건다(D-29). `RUNNING_READY`는 확정 뒤 러닝 WS로 옮겨(D-73) 세션이 건다 — 12-02 D-73에 맞췄다.
 
 | 흐름 | 분리 뒤 |
 |---|---|

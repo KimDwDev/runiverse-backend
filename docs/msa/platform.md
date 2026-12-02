@@ -90,8 +90,8 @@
 | `running:finish-lease:{방}:{사용자}` (끝내기 임대, TTL 30초) | `FinishLeaseRedisAdapter` | 세션 | 정함 (D-49, D-82) |
 | 채널 `running:room:{방}` (진행률·콤보·SUPERSEDE) | `RunningProgressRedisAdapter` · `RunningComboUpdateRedisAdapter` · `RunningSupersedeRedisAdapter` → `RunningRoomSubscriber` | 세션 | 정함 (D-49) |
 | (새) 연결 닫기 채널 — 사용자 삭제 때 모든 세션 인스턴스가 그 사용자 소켓을 닫는다 | 없음 — 지금 `RunningConnectionCloseListener`는 같은 인스턴스만 닫는다 | 세션 | 제안 |
-| 채널 `schedule:job` | `ScheduledJobRedisAdapter` → `ScheduledJobListener` | 메인 — `MATCH_CLOSE`·`RUNNING_READY`·`RUNNING_REMINDER` | 제안 (D-29) |
-| (새) 세션 예약 작업 채널 | — | 세션 — `RUNNING_START`·`RUNNING_FORCE_FINISH`·혼자 달리기 청소기·밀린 작업 훑기 | 제안 (D-29) |
+| 채널 `schedule:job` | `ScheduledJobRedisAdapter` → `ScheduledJobListener` | 메인 — `MATCH_CLOSE`·`RUNNING_REMINDER` | 제안 (D-29) — `RUNNING_READY`는 러닝 WS로 옮겨 세션 채널로(D-73, 12-02) |
+| (새) 세션 예약 작업 채널 | — | 세션 — `RUNNING_READY`·`RUNNING_START`·`RUNNING_FORCE_FINISH`·혼자 달리기 청소기·밀린 작업 훑기 | 제안 (D-29) |
 | `user:{사용자}:refresh_token` · `user:access_token:blacklist:{토큰}` | `RefreshTokenRedisAdapter` · `AccessTokenRedisAdapter` | 메인 | 정함 (D-49) — 세션의 블랙리스트 읽기는 「인증」 |
 | `user:email_verification:*` | `EmailVerificationRedisAdapter` · `EmailVerificationTicketRedisAdapter` | 메인 | 정함 (D-49) |
 | `match:cooldown:{사용자}` | `MatchCooldownRedisAdapter` | 메인 | 정함 (D-49) |

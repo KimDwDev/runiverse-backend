@@ -114,7 +114,11 @@ runiverse-backend/
 
 ## 경계 검사
 
-`정함 (D-54)` — 규칙 목록은 `제안`. [check_conventions.py](../../../.claude/skills/spec-check/scripts/check_conventions.py)에 `check_legacy_isolation`과 같은 방식으로 더하고, M1부터 CI에서 PR마다 돌린다. 나가는 조건은 위반 0.
+`정함 (D-54)` — 규칙 목록은 `제안`. 나가는 조건은 위반 0. 12-02(M1) 상태:
+- **1 · 2** — 따로 검사하지 않는다. 별도 Gradle 프로젝트라 서로 import하면 컴파일되지 않는다(D-78).
+- **3** — 옛 엔진 목록은 [running-service/legacy-engine.txt](../../../running-service/legacy-engine.txt)(파일 219개, 12-02 점검 — 넣는 기준: 지금 엔진만 쓰고 분리 뒤 메인도 쓰지 않는 클래스, 얽힌 클래스는 빼고 M8에 줄인다). 검사는 [check_legacy_engine.py](../../../.claude/skills/spec-check/scripts/check_legacy_engine.py) — 목록의 `@baseline`(b4e3c37f, A′) 뒤에 새로 생긴 `src/main` 파일이 목록 클래스를 쓰면(import · static · `*` · FQCN · 같은 패키지 이름) 종료 코드 1이다. check_conventions.py와 달리 CI 관문이라 따로 둔다. `local-ci`(기능 브랜치 push)와 `backend-ci-cd`(dev push — dev로 가는 PR은 local-ci가 돌지 않는다)의 테스트 job 맨 앞에서 돈다.
+- **4** — PR 템플릿 「🔀 옛 엔진」 체크 상자(사람이 확인). PR마다 바뀐 파일을 자동으로 보지는 않는다.
+- **5 · 6** — 세션에 DB · 호출 클라이언트가 생기는 M2 · M3에서 넣는다.
 
 | # | 규칙 | 막는 것 |
 |---|---|---|
@@ -250,12 +254,13 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M1 별도 앱 뼈대 + 루트 compose (D-78)
 
 같은 저장소. 겹치는 EKS 단계: E2.
-- [ ] `running-session-service/` — Spring Boot 앱, 자기 `build.gradle` · Dockerfile, base package `com.runiverse.running_session` — 「앱 모양」
-- [ ] 루트 `compose.yml` — 메인 8080 · 세션 8090 · Postgres 둘 · Redis 둘 · Kafka + Debezium · 경로 프록시
-- [ ] 경로 프록시 설정 — architecture 「공개 경로」와 같은 규칙. 단 M1–M2는 메인 엔진 스위치가 옛 엔진이라 러닝 WS(20번 규칙)도 메인으로 보낸다 — M3에서 스위치와 함께 세션으로 돌린다
-- [ ] JWT 검증만(HS256, D-30 임시안 — 측정까지 그대로) · 자기 오류 코드와 WS 오류 변환기. 세션 핸드셰이크는 메인 Redis · DB를 읽지 않는다
-- [ ] CI에 새 앱 빌드 · 테스트를 더한다(경로 필터) — 측정 이미지 워크플로(`loadtest-image.yml`)의 세션 단계에도 test · bootJar를 넣는다
-- [ ] 경계 검사 — 옛 엔진 목록 파일과 규칙 1–6(「경계 검사」)을 check_conventions.py에 넣고 CI에서 PR마다 돌린다. PR 템플릿에 `mirrored` 체크 상자
+- [x] `running-session-service/` — Spring Boot 앱, 자기 `build.gradle` · Dockerfile, base package `com.runiverse.running_session` — 「앱 모양」 (12-02 — 의존성은 쓰는 것만, DB · Redis · Kafka는 M2 · M3에서. Dockerfile 기반 이미지는 A′와 같은 digest로 고정 — 메인은 태그 그대로라 B2 빌드 때 기반 층을 견준다)
+- [ ] 루트 `compose.yml` — 로컬 개발용. M1은 지금 쓰는 것만: 메인 8080 + 메인 Postgres · Redis · S3, 세션 8090, 경로 프록시. 러닝 DB · 세션 Redis · Kafka + Debezium은 쓰기 시작하는 M2에서 더한다(12-02)
+- [x] E2E compose(`e2e_test/compose.yml`)에 세션 · 경로 프록시(`e2e_test/proxy/nginx.conf`, 8000) — 세션은 이미지 변수(`E2E_SESSION_IMAGE`)로만 받는다. `run-e2e.sh`는 프록시 주소로 돈다 (12-02, 두 인스턴스 E2E 177개 통과)
+- [x] 경로 프록시 설정 — architecture 「공개 경로」와 같은 규칙. 길만 나누고 ALB의 막기 규칙(403 · 404)은 흉내 내지 않는다(E2E가 health · 옛 경로를 부른다). 단 M1–M2는 메인 엔진 스위치가 옛 엔진이라 러닝 WS(20번 규칙)도 메인으로 보낸다 — M3에서 스위치와 함께 세션으로 돌린다
+- [x] JWT 검증만(HS256, D-30 임시안 — 측정까지 그대로) · 자기 오류 코드(401 JSON은 메인과 같은 모양). 세션 핸드셰이크는 메인 Redis · DB를 읽지 않는다 (12-02). WS 오류 변환기는 WS 핸들러와 함께 M3로 옮겼다
+- [x] CI에 새 앱 빌드 · 테스트를 더한다 — `local-ci` · `backend-ci-cd`(E2E 전에 세션 이미지를 굽는다) · `loadtest-image.yml`(세션 test · bootJar). 경로 필터는 외부 action이 필요해 두지 않는다 — 세션 테스트가 길어지면 다시 본다 (12-02)
+- [x] 경계 검사 — 「경계 검사」의 12-02 상태(목록 · 검사 스크립트 · CI · PR 템플릿 상자)
 - [ ] 옛 엔진 동결 시작(「병행 유지」 1) · M1–M7 목표 기간을 decisions.md에 적는다(「병행 유지」 5)
 - 옮김 — 핸드셰이크 최소 버전 관문과 폐기 토큰(블랙리스트) 읽기는 아직 정하지 않았다(architecture 「정하지 않은 것」 4 · 5). M3 전에 정한다
 
@@ -271,6 +276,9 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 한 문장 INSERT
 - [ ] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다
+- [ ] 결과 반영 설계 (12-02 점검에서 나온 것 — `제안`, 정할 때 decisions.md에): 평균 페이스는 옛 엔진(`RunningFinishSteps`) 안 계산을 꺼내지 않고 메인에 새 계산기를 두어 같은 입력이면 같은 값임을 테스트로 묶는다(D-91) · 참가자 행은 매칭 포트에 (방, 사용자)로 잠그는 메서드를 더해 잠근다 · 쿨다운은 매칭 쿨다운 포트에 절대 시각(SET EXAT) 메서드를 더해 같은 결과를 두 번 받아도 늘지 않게 한다 · 콤보 사본은 도메인을 거치지 않고 받은 값을 쓴다
+- [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
+- [ ] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다
 - [ ] 기본 E2E는 루트 compose의 Kafka + Debezium으로 돈다(D-78), 운영과 같은 CDC 절차는 test에서
 
 **나가는 조건** — 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 6-1 · 7-1 · 9-2 카드)이 통과한다. CDC 끝-끝 지연 지표가 나온다. 보관 · 건너뜀 0, 대조 누락 0(I5). SC6 1부(모놀리스 비교군)와 2부(지연 탐침 커넥터)를 돌려 `K-SC6-1`이 성립하고 `K-SC6-3`(크기 한도 초과)이 성립하지 않는다 — 2부 지연은 보고만 한다(3부는 B2라 M5).
@@ -285,6 +293,9 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 탈퇴 정리 요청을 받으면 모든 인스턴스의 소켓을 세션 Redis 채널로 닫는다 (D-89)
 - [ ] 탈퇴 saga (D-89 · D-93) — 메인: `saga_instances` · 다시 보내기 주기 작업(1 · 2 · 4 · 8 · 16분, 그 뒤 30분) · `DELETING` 1시간 알람 · 정리 완료 inbox · 넘긴 자리가 남으면 삭제 미루기. 세션: 정리 요청 inbox(같은 `saga_id`도 다시 정리, 정산한 참가자는 건너뜀) · 정리 완료 아웃박스 — consistency 「계정 탈퇴 saga」
 - [ ] 골든 트랙 동등성 테스트, E2E를 두 구성(메인 하나 · compose 두 앱)으로, 두 구성 모두 `MultiInstanceE2eTest`
+- [ ] WS 오류 변환기(M1에서 옮김) · 경계 검사 규칙 6(동기 호출 허용 목록)
+- [ ] E2E가 직접 보는 컨테이너 · 로그 · DB · Redis를 서비스별로 나눈다 — 지금 `E2eTestSupport`는 메인 컨테이너 로그(인증 메일 코드)와 메인 Postgres · Redis를 직접 본다. 러닝 쪽 확인은 세션의 것을 보게 바꾼다 (12-02, 사용자)
+- [ ] 경로 프록시의 러닝 WS(20번 규칙)를 세션으로 돌린다 — 메인 엔진 스위치와 함께
 
 **나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0.
 
@@ -312,7 +323,7 @@ test만. 겹치는 EKS 단계: E5.
 - [ ] 계약 픽스처를 버전 붙은 산출물(GitHub Packages)로 먼저 내고 양쪽 계약 테스트를 건다
 - [ ] 서비스별 이미지 · ECR · Parameter Store 경로 · CI(테스트 도는 prod 빌드)
 - [ ] 러닝 DB Flyway (D-56)
-- [ ] 메인 저장소의 루트 compose는 새 저장소 이미지를 받아 쓴다
+- [ ] 메인 저장소의 루트 compose는 새 저장소 이미지를 받아 쓴다 — E2E는 이미 세션을 이미지 변수(`E2E_SESSION_IMAGE`)로만 받으니 값만 새 저장소의 레지스트리 이미지로 바꾼다. 메인 ↔ 세션이 이어지는 E2E는 메인 저장소에 남는다
 - [ ] [README.md](README.md) 「저장소를 나눌 때」 — runtime.md · erd 러닝 DB 장 옮기기, 결정 기록 `RS-D-01`
 
 **나가는 조건** — 새 저장소 CI(단위 · E2E) 통과. 메인 저장소 compose가 새 저장소 이미지로 두 앱 E2E를 통과한다. 양쪽 계약 테스트 통과.
@@ -333,6 +344,40 @@ test만. 겹치는 EKS 단계: E5.
 - [ ] 공유 클래스를 줄인다 — `RunningRoom`의 러닝 메서드, `RunningPersistenceAdapter`의 러닝 포트, 끝내기만 쓰던 사용자 포트
 - [ ] 메인 엔진 스위치를 지운다(세션만 남는다)
 - [ ] 메인 `running_records` · `running_segments`의 IDENTITY를 지우고(`DROP IDENTITY`) 사본 전용 엔티티와 합친다 (D-90)
+- [ ] 얽힌 파일 줄이기 — 12-02 점검(옛 엔진 목록을 만들며 찾은 것). 줄 번호는 그날 코드 기준
+  - DeleteAccountHandler — SettleRunningForAccountDeletionCommand·Usecase import와 호출, RunningTrackUnavailable·RunningFinishInProgress catch(:7-10, :35, :54-56)를 saga로 바꾸면서 같은 PR에서 걷어낸다. 공존 기간의 엔진 스위치 분기는 이 기존 파일 안에 둔다
+  - RunningPersistenceAdapter — implements에서 ExistsRunningPlayerPort·LoadRoomPlayerPort·LockRunningPlayerPort·LockRunningRoomPort·UpdateRunningPlayerPort·UpdateRunningRoomPort를 뺀다. lockById·update·lockActive는 매칭 포트용으로 남기고, lockInRoom·load는 매칭 쪽 새 포트로 옮겼으면 남긴다
+  - RunningRecordPersistenceAdapter — implements에서 CreateRunningRecordPort·ExistsRunningRecordPort·LoadRecordedRoutesPort를 빼고 create()·existsInRoom()·loadRoutes()를 지운다. M8의 IDENTITY 제거·사본 전용 엔티티 합치기(D-90)와 같은 PR
+  - MatchCooldownRedisAdapter — implements StartMatchCooldownPort만 지운다. start·until·match:cooldown 키는 남는다
+  - RunningChannelConfig — runningRoomChannelContainer(:34-40), runningRoomListenerExecutor·runningRoomControlExecutor(:44-58), executor 헬퍼(:60-73), QUEUE 게이지 상수(:18)를 지운다. @Primary runningChannelContainer(:22-29)는 남긴다. migration.md M8 항목에 이 클래스와 MatchCooldownRedisAdapter가 없으니 더한다
+  - ErrorCode — sealed permits에서 RunningComboErrorCode를 뺀다(ErrorCode.java:5). 콤보 도메인을 목록에 둘 때만
+  - AsyncConfig — forceFinishExecutor 빈(:108-129)과 FORCE_FINISH_* 상수(:20-22)를 지운다. pushExecutor 등은 남는다
+  - RunningErrorCode — ROOM_NOT_FOUND·INVALID_ROOM_STATE·RUNNING_SESSION_UNAVAILABLE·RUNNING_TRACK_UNAVAILABLE·PAUSE_SEGMENT_DECREASED(:11-19)를 지운다. 같은 PR에서 GlobalExceptionHandler.toStatus의 case(:324-330)와 ErrorExposurePolicy.java:58 주석도 지운다. switch가 빠짐없이 가르므로 함께 지워야 컴파일된다
+  - RedisKey — RUNNING_TRACK·RUNNING_COMBO·RUNNING_FINISH_LEASE(:9-11)를 지운다
+  - S3Properties — gpsTrackBucket(:15, @NotBlank), storage.s3.gps-track-bucket(application.properties:295), 환경변수 S3_GPS_TRACK_BUCKET을 같은 PR에서 지운다. 필드만 남기고 키를 먼저 지우면 기동이 실패한다
+  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖, )를 정리한다. 순서는 엔진 스위치로 MatchRoomAssigner:118-122·OpenInviteRoomHandler:73-75 예약 막기 → 미발송 행 0 확인 → 실행기와 상수·CHECK를 한 PR에서. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91, )
+  - RunningFinishProperties — penalty-distance-ratio·min-distance-meters·min-duration-seconds·elevation-noise-threshold-meters 필드와 키(application.properties:112-119)를 줄인다. split-distance-meters는 6-2가 써서 남긴다. cooldown(:120)은 넘기기 '쿨다운 길이'를 정할 때 결정한다
+  - UserPersistenceAdapter·LoadUserWeightPort — 넘기기가 이 포트를 쓰면 남긴다. 쓰지 않게 됐으면 implements·loadWeightKg·포트를 함께 지운다
+  - RunningRoom(domain) — 러닝 메서드 start·rejoin·finishSession·finish·cancel을 줄인다(migration.md 「지금 얽힌 곳」·M8, 문서 )
+  - StartRunningRoomHandler의 '모집 마감 누락' ERROR(:47-48)가 지금 마감 실패를 잡는 유일한 곳이다. 지우기 전에 메인에 D-71 「마감 실패 점검」 알람이 있어야 한다
+  - resources/scripts/release_finish_lease.lua — FinishLeaseRedisAdapter와 함께 지운다. consume_verification_attempt.lua는 남긴다
+  - application.properties 엔진 키 지우기 — websocket.*(72-74), running-websocket.*(76-77), running-track-filter.*(90-101), running-combo.*(104-108), running-track.ttl(124), running-room-listener.*(128-131), running-finish-lease.ttl(134), running-force-finish.*(136-137), running-state.slow-threshold(140), weather.*(149-156)
+- [ ] import로 잡히지 않는 연결 — 경계 검사 3이 못 보는 것. 지울 때 함께 정리한다
+  - 빈 이름 — @Qualifier("forceFinishExecutor") ForceFinishRunnerDispatcher.java:25(목록) ↔ 남는 AsyncConfig.java:108-110 빈
+  - 빈 이름 — @Qualifier("runningRoomChannelContainer") RunningRoomSubscriber.java:21, runningRoomListenerExecutor·runningRoomControlExecutor RunningRoomListener.java:40-41(목록) ↔ 남는 RunningChannelConfig.java:34-58 빈
+  - 같은 패키지 단순 이름 — RunningChannelConfig.java:45,47,54,56,60,67이 import 없이 RunningRoomListenerProperties·RunningRoomLane·RunningRoomMessageDropHandler를 쓴다
+  - sealed permits — ErrorCode.java:5가 RunningComboErrorCode를 같은 패키지 이름으로 가리킨다
+  - enum 상수와 예약 — ScheduledJobType.RUNNING_START·RUNNING_FORCE_FINISH를 남는 MatchRoomAssigner.java:118-122·OpenInviteRoomHandler.java:73-75가 걸고, 목록의 RunningStartExecutor·RunningForceFinishExecutor가 ScheduledJobExecutor로 받는다. 연결은 List 주입과 executorOf(RunScheduledJobHandler.java:84-91)뿐이다
+  - DB CHECK — ScheduledJobJpaEntity.java:35-37의 job_type CHECK와 운영 손 DDL (저장소 안 SQL에는 없음, 손 DDL은 )
+  - 오류 코드 — RunningErrorCode의 엔진 상수 5개(:11-19)와 GlobalExceptionHandler.toStatus case(:324-330), ErrorExposurePolicy.java:58 주석. 앱은 코드 문자열(ROOM_NOT_FOUND 등)을 WS ERROR로 받는다
+  - Redis 키·채널 문자열 — RedisKey.RUNNING_TRACK·RUNNING_COMBO·RUNNING_FINISH_LEASE(:9-11, running:track·running:combo·running:finish-lease), 방 채널 running:room:(RunningChannel.java:8). match:* 접두어와 겹치지 않는다
+  - Lua 리소스 — scripts/release_finish_lease.lua를 FinishLeaseRedisAdapter.java:60이 ClassPathResource로 읽는다
+  - 설정 키 — 목록의 @ConfigurationProperties 10개가 @ConfigurationPropertiesScan(RunningServiceApplication.java:8)으로만 묶인다. 키는 application.properties 72-77, 90-108, 124-140, 149-156
+  - 남는 설정 클래스 안의 엔진 값 — S3Properties.gpsTrackBucket(:15, @NotBlank) ↔ storage.s3.gps-track-bucket(:295)·S3_GPS_TRACK_BUCKET, RunningFinishProperties의 엔진 필드 ↔ running-finish.*(112-120)
+  - SQL 문자열 — persistence/running/state 어댑터의 JDBC SQL이 running_state_* 테이블을 쓴다. 그 테이블은 load_test/sql/state-db-schema.sql에만 있다(@Profile("state-db"))
+  - Spring 이벤트(목록 → 남음) — SettleRunningForAccountDeletionHandler.java:63이 MatchStreamCloseRequestedEvent로 매칭 SSE를 닫는다. saga 1단계가 이것을 직접 내야 한다. 엔진 이벤트 RunningConnectionCloseRequestedEvent·RunningForceFinishRequestedEvent는 발행과 수신이 모두 목록 안이다
+  - WS 경로 — websocket.running-endpoint=ws/running(application.properties:74)을 WebSocketConfig(목록)가 등록한다. 공개 경로 규칙(ALB·compose 프록시)과 AppVersionFilter의 업그레이드 처리가 이 경로에 걸린다. SecurityConfig에는 WS 경로 문자열이 없다
+  - 메트릭 이름 — runiverse.running.*(state.access·state.loaded·location.goal·finish.*·room.dropped)은 목록 클래스가 내고, room.queue는 남는 RunningChannelConfig.java:18이 낸다. 대시보드·알람과 metrics-convention.md 행을 함께 정리한다
 
 **나가는 조건** — 「지울 기준 A · B」의 A.
 

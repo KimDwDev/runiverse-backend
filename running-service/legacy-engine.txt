@@ -6,6 +6,8 @@
 #   메인이 분리 뒤 다시 쓸 것(넘기기, 결과·콤보 사본, 평균 페이스, 탈퇴 saga, 6-1·6-2·7-1·카드)은 넣지 않는다.
 #   남는 코드와 얽힌 클래스도 넣지 않는다 — M8에 엔진 몫(implements·빈·상수·키)만 줄인다.
 # 형식: 패키지는 src/main/java 기준 경로 + /**, 클래스는 FQCN. 고친 PR은 규칙 4(mirrored)를 따른다.
+# 기준 커밋 — 이 커밋 뒤에 새로 생긴 파일만 검사한다(A′ = 분리 직전 dev, D-95). 검사: .claude/skills/spec-check/scripts/check_legacy_engine.py
+@baseline b4e3c37f05f34d93d6e673fcfca4856a1a7c83a8
 
 # ── 패키지 통째 — 러닝 WS · 시작 · 위치 · 콤보 판정 · 끝내기 · 강제 종료 · 라이브 상태 · 세션 등록 · 스냅샷 · 탈퇴 정산
 com/runiverse/running_service/application/running/command/accountdeletion/**
