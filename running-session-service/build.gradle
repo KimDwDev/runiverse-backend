@@ -22,7 +22,7 @@ configurations {
 }
 
 // 메인(running-service)과 버전을 맞춘다 — 같은 코드를 복사해 오므로 라이브러리가 달라지면 동작이 갈린다.
-// DB · Redis · Kafka는 쓰기 시작하는 단계(M2 · M3)에서 더한다
+// Kafka는 세션 inbox(M2), Redis는 새 엔진(M3)에서 더한다
 dependencies {
 	// 환경변수 — .env 주입
 	developmentOnly platform("me.paulschwarz:spring-dotenv-bom:5.0.1")
@@ -44,6 +44,10 @@ dependencies {
 	annotationProcessor 'org.projectlombok:lombok'
 	annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
+	// 저장소 — 러닝 DB(D-24). 스키마는 JPA가 만들고 나머지는 running-db-extra.sql(D-100 · D-103)
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	runtimeOnly 'org.postgresql:postgresql'
+
 	// 운영 지표
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
@@ -51,6 +55,7 @@ dependencies {
 	// 테스트
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-websocket-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'

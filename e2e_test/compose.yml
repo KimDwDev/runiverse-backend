@@ -108,6 +108,15 @@ services:
     # 메인과 같은 JWT 비밀값 · 시간대 · 로그 위치를 쓴다 — 메인이 발급한 토큰이 통과해야 한다
     env_file:
       - .env.test
+    # DB 값 이름은 메인과 같다(DATABASE_*) — .env.test의 메인 DB 값을 세션만 러닝 DB로 덮어쓴다.
+    # environment가 env_file보다 먼저다
+    environment:
+      DATABASE_URL: jdbc:postgresql://running-db:5432/${RUNNING_DB_NAME}
+      DATABASE_USERNAME: ${RUNNING_DB_USERNAME}
+      DATABASE_PASSWORD: ${RUNNING_DB_PASSWORD}
+    depends_on:
+      running-db:
+        condition: service_healthy
     ports:
       - "8090:8090"
 
@@ -124,12 +133,11 @@ services:
     ports:
       - "8000:80"
 
-  # ── 러닝 세션 분리(M2) 인프라 — `--profile cdc`일 때만 뜬다.
+  # ── 러닝 세션 분리(M2) 인프라 — 러닝 DB는 세션이 쓰니 기본으로 뜬다. 나머지는 `--profile cdc`일 때만.
   #    이벤트 코드가 들어가면 기본으로 바꾼다. 값은 .env.test — compose가 --env-file로 읽는다
 
-  # 러닝 DB — 세션 앱의 DB(D-24). 아웃박스 · 하트비트 · CDC 허락 목록은 세션 앱이 뜨며 만든다(D-103)
+  # 러닝 DB — 세션 앱의 DB(D-24). 세션이 기동하며 JPA로 표를 만든다. 아웃박스 · 하트비트 · CDC 허락 목록도 세션 앱이 만든다(D-103)
   running-db:
-    profiles: ["cdc"]
     image: postgres:16
     environment:
       POSTGRES_DB: ${RUNNING_DB_NAME}
