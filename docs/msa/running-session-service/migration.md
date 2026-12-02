@@ -109,7 +109,7 @@ runiverse-backend/
 | Redis | 자기 키 접두어 · 채널 · 리스너 컨테이너와 연결 설정. 세션 Redis(D-49)가 생기면 설정만 바꾼다 — 옮기는 창은 [../platform.md](../platform.md) 「Redis」 |
 | 오류 | 자기 오류 코드 + api-spec의 코드 문자열을 그대로 내는 WS 오류 변환기 |
 | 메인과 말하기 | 아웃박스 · inbox와 허용 목록 호출([architecture.md](architecture.md) 「동기 호출 허용 목록」)뿐. 메인 빈 · 포트를 부르지 않는다 |
-| 사용자 데이터 | 넘기기 스냅샷 + 프로필 투영 — 사용자 테이블을 읽지 않는다 |
+| 사용자 데이터 | 방 확정이 실어 온 값을 참가 행에만 둔다(닉네임 · 사진 키 · 몸무게, 사용자 변경은 진행 중 행만 고친다 — D-97) — 사용자 테이블을 읽지 않는다 |
 | 예약 작업 | 자기 `scheduled_jobs` · 채널, DB 행 점유로 한 번만 실행 (D-29) |
 
 ## 경계 검사
@@ -202,14 +202,14 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 `정함 (D-78)` — 방마다 엔진을 고르는 라우터는 두지 않는다(D-36을 바꿨다).
 
 - **공개 주소는 경로 규칙으로 나눈다** — dev는 compose의 경로 프록시, 운영은 ALB([architecture.md](architecture.md) 「공개 경로」).
-- **메인에 엔진 스위치 하나** — 세션으로 정하면 메인은 확정 때 방 확정 이벤트를 쓰고 옛 엔진의 `RUNNING_START` · `RUNNING_FORCE_FINISH` 예약을 걸지 않는다. 옛 엔진으로 정하면 지금 그대로다. 방마다가 아니라 전체 스위치다.
+- **메인에 엔진 스위치 하나** — 마감하는 순간 한 번만 본다(D-99). 세션이면 메인은 방 확정 이벤트만 쓰고 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH` 예약을 걸지 않는다 — 세션이 방 확정으로 같은 셋을 건다. 옛 엔진이면 메인이 마감 때 셋을 건다. `MATCH_CLOSE` · `RUNNING_REMINDER`는 지금처럼 방을 만들 때 건다. 방마다가 아니라 전체 스위치다.
 - **ALB 가중치 대상 그룹은 쓰지 않는다** — 가중치는 연결 단위라 한 방의 참가자가 두 서비스로 갈린다.
 
 ## 진행 중 방과 되돌리기
 
 `정함 (D-78)`
 
-1. **전환은 진행 중 방이 0일 때 한다** — 조용한 시간(05:00–06:00 KST)에 진행 중 방 0을 확인하고, 메인 엔진 스위치를 세션으로 돌린 뒤 ALB 경로 규칙을 건다. 옛 엔진의 진행 중 방을 세션으로 옮기지 않는다.
+1. **전환은 진행 중 방이 0일 때 한다** — 조용한 시간(05:00–06:00 KST)에 진행 중 방 0(`STARTED`뿐 아니라 확정 뒤 시작 전 `MATCHED`도, D-99)을 확인하고, 메인 엔진 스위치를 세션으로 돌린 뒤 ALB 경로 규칙을 건다. 옛 엔진의 진행 중 방을 세션으로 옮기지 않는다.
 2. **되돌리기도 같은 순서를 거꾸로** — 세션 방이 진행 중이면 경로를 되돌릴 때 그 방이 끊긴다(ALB는 방 번호로 나누지 못한다). 그래서 되돌리기는 조용한 시간에 하고, 슬롯 시간의 결함은 고쳐서 앞으로 간다.
 3. **test에서 전환과 되돌리기를 한 번씩 연습한다** — M7 전에.
 
@@ -272,6 +272,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [ ] 이벤트 · 내부 API 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92)
 - [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
+- [ ] 러닝 DB 스키마(D-100) — 로컬 · E2E는 JPA 자동 생성, test · 운영은 손 SQL(IDENTITY 1,000,000 · publication · 하트비트 표 · CHECK). 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
+- [ ] 세션 inbox — 방 확정 · 탈퇴 정리 요청은 건너뛰지 않고 보관 + 알람, 사용자 변경은 건너뛰어도 된다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」, 제안)
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
 - [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 한 문장 INSERT
@@ -287,10 +289,12 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M3 새 엔진 + 동등성
 
 새 앱. compose에서 두 앱으로 시험한다. 겹치는 EKS 단계: E3.
-- [ ] 시작 — 넘기기 사본을 읽는다. 모르는 방이면 허용 목록 1, 안 되면 `RUNNING_SESSION_UNAVAILABLE`(앱이 다시 보낸다)
+- [ ] 시작 — 방 확정으로 받은 행을 읽는다. 모르는 방이면 바로 `RUNNING_SESSION_UNAVAILABLE`(앱이 다시 보낸다, 당겨 오지 않는다 — D-98). 대기 입장도 같다
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
-- [ ] 러닝 DB 예약 작업(행 점유) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29)
+- [ ] 러닝 DB 예약 작업(행 점유 — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29 · D-99)
+- [ ] 메인 예약 옮기기(D-99) — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`를 방 만들 때(`MatchRoomAssigner` · `OpenInviteRoomHandler`)에서 마감 트랜잭션으로 옮기고 엔진 스위치를 한 번만 본다. 마감 누락 점검 · 'MATCHING인데 마감 + 30초' 알람(D-71)을 같이 넣는다
+- [ ] 시작 1분 전인데 세션에 없는 방 알람(D-98)
 - [ ] 탈퇴 정리 요청을 받으면 모든 인스턴스의 소켓을 세션 Redis 채널로 닫는다 (D-89)
 - [ ] 탈퇴 saga (D-89 · D-93) — 메인: `saga_instances` · 다시 보내기 주기 작업(1 · 2 · 4 · 8 · 16분, 그 뒤 30분) · `DELETING` 1시간 알람 · 정리 완료 inbox · 넘긴 자리가 남으면 삭제 미루기. 세션: 정리 요청 inbox(같은 `saga_id`도 다시 정리, 정산한 참가자는 건너뜀) · 정리 완료 아웃박스 — consistency 「계정 탈퇴 saga」
 - [ ] 골든 트랙 동등성 테스트, E2E를 두 구성(메인 하나 · compose 두 앱)으로, 두 구성 모두 `MultiInstanceE2eTest`
@@ -304,6 +308,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 앱 · 운영 ALB. 서버 작업과 나란히 일찍 시작한다(스토어 심사).
 - [ ] 확정 뒤 대기 · 이탈 · 카운트다운(D-73), 끝내기 응답의 내 결과(다시 보낸 ack 포함) · 6-1 '달리는 중' · 결과 반영 알림(D-92 · D-94), 탈퇴 '접수됨'(D-89)을 담은 앱을 iOS · 안드로이드 모두 낸다 — 계약은 M3 전에 api-spec에 먼저 적는다
+- [ ] 확정 직후 대기 입장 · 시작에 `RUNNING_SESSION_UNAVAILABLE`을 받으면 잠시 뒤 다시 보낸다(D-98)
+- [ ] '참가자 프로필 바뀜' WS 메시지(더하기) — 같이 뛰는 사람의 닉네임 · 사진 변경을 화면에 바로 보인다(D-97)
 - [ ] M7 전에 최소 버전을 그 버전으로 올리고 ALB 차단을 건다(D-74)
 
 **나가는 조건** — 두 플랫폼 새 버전이 스토어에 있고, 최소 버전이 올라갔다.
@@ -334,7 +340,7 @@ test만. 겹치는 EKS 단계: E5.
 운영, 새 저장소 배포물. 겹치는 EKS 단계: E5.
 - [ ] 선행 — M4(최소 버전 상향) 끝, M5 결과가 RESULTS에, test에서 전환 · 되돌리기를 한 번씩 연습했다
 - [ ] 세션 자리 — EKS 워크로드(E5) 또는 자기 ASG · 대상 그룹
-- [ ] 전환 — 조용한 시간에 진행 중 방 0을 확인하고, 메인 엔진 스위치를 세션으로, ALB 경로 규칙(architecture 「공개 경로」)과 내부 경로 404를 건다 (「진행 중 방과 되돌리기」)
+- [ ] 전환 — 조용한 시간에 진행 중 방 0(`STARTED` · `MATCHED`, D-99)을 확인하고, 메인 엔진 스위치를 세션으로, ALB 경로 규칙(architecture 「공개 경로」)과 내부 경로 404를 건다 (「진행 중 방과 되돌리기」)
 
 **나가는 조건** — 2–4주. 슬롯 시간에 양쪽 각각 독립 배포 2번 이상, 서로 영향 0(끊김 · 끝내기 실패). 잃은 러닝 0, 대조 누락 0(I5).
 
@@ -356,7 +362,7 @@ test만. 겹치는 EKS 단계: E5.
   - RunningErrorCode — ROOM_NOT_FOUND·INVALID_ROOM_STATE·RUNNING_SESSION_UNAVAILABLE·RUNNING_TRACK_UNAVAILABLE·PAUSE_SEGMENT_DECREASED(:11-19)를 지운다. 같은 PR에서 GlobalExceptionHandler.toStatus의 case(:324-330)와 ErrorExposurePolicy.java:58 주석도 지운다. switch가 빠짐없이 가르므로 함께 지워야 컴파일된다
   - RedisKey — RUNNING_TRACK·RUNNING_COMBO·RUNNING_FINISH_LEASE(:9-11)를 지운다
   - S3Properties — gpsTrackBucket(:15, @NotBlank), storage.s3.gps-track-bucket(application.properties:295), 환경변수 S3_GPS_TRACK_BUCKET을 같은 PR에서 지운다. 필드만 남기고 키를 먼저 지우면 기동이 실패한다
-  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖, )를 정리한다. 순서는 엔진 스위치로 MatchRoomAssigner:118-122·OpenInviteRoomHandler:73-75 예약 막기 → 미발송 행 0 확인 → 실행기와 상수·CHECK를 한 PR에서. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91, )
+  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖)를 정리한다. 순서는 마감 때 스위치로 메인 예약 막기(D-99) → 미발송 행 0 확인 → 실행기와 상수·CHECK를 한 PR에서. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91)
   - RunningFinishProperties — penalty-distance-ratio·min-distance-meters·min-duration-seconds·elevation-noise-threshold-meters 필드와 키(application.properties:112-119)를 줄인다. split-distance-meters는 6-2가 써서 남긴다. cooldown(:120)은 넘기기 '쿨다운 길이'를 정할 때 결정한다
   - UserPersistenceAdapter·LoadUserWeightPort — 넘기기가 이 포트를 쓰면 남긴다. 쓰지 않게 됐으면 implements·loadWeightKg·포트를 함께 지운다
   - RunningRoom(domain) — 러닝 메서드 start·rejoin·finishSession·finish·cancel을 줄인다(migration.md 「지금 얽힌 곳」·M8, 문서 )

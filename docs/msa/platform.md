@@ -135,14 +135,14 @@
 
 | 버킷 (설정 키 `storage.s3.*`) | 지금 앱이 하는 일 | 목표 — 쓰는 쪽 | 목표 — 읽는 쪽 |
 |---|---|---|---|
-| user-assets (`user-asset-bucket`) | 프로필·배경 업로드 서명, 보기 URL | 메인 | 메인. 세션이 참가자 프로필 URL을 직접 서명할지는 정하지 않음 ([runtime.md](running-session-service/runtime.md) 「정하지 않은 것」 4) |
+| user-assets (`user-asset-bucket`) | 프로필·배경 업로드 서명, 보기 URL | 메인 | 메인, 세션(`profiles/*` 읽기 — 참가자 사진 키로 보기 URL을 직접 서명한다, D-97) |
 | gps-tracks (`gps-track-bucket`) | 끝낼 때 원본 트랙 저장만(`GpsTrackS3Adapter.save`) — 읽는 코드 없음 | 세션만 | 없음 |
 | record-cards (`record-card-bucket`) | 사진 업로드 서명·보기 URL | 앱(메인이 서명) | 메인, AI(`image_key`) |
 | 음악 (`music-bucket` = `S3_MUSIC_BUCKET`) | 보기 URL 서명만 | AI | 메인 (8-1 보기 URL) |
 
 - **음악 버킷은 이름이 아직 없다** (D-14) — 기본값이 없어 Parameter Store에 없으면 앱이 뜨지 않는다. 배포 전에 test·deploy에 넣고 앱 역할에 읽기 권한을 준다 — [ai-server/README.md](ai-server/README.md) 「정하지 않은 것」.
 - **자격 증명은 코드를 바꾸지 않는다** — `S3ClientConfig`는 정적 키(`S3_ACCESS_KEY_ID`)가 없으면 `DefaultCredentialsProvider`를 쓴다. EC2 역할이든 Pod Identity든 그대로 붙는다. 정적 키는 로컬만.
-- **IAM은 서비스 × 버킷마다 준다** — 버킷별 정책(`runiverse-{env}-{버킷 용도}-s3-…-policy`)을 지금처럼 두고, 세션 역할에는 gps-tracks 쓰기만 준다. 메인 역할의 gps-tracks 쓰기는 옛 엔진을 지울 때(M8) 뺀다. EKS에서 역할을 붙이는 법은 [eks.md](eks.md) 「IaC · 비밀값 · 신원 · 네트워크 · 관측」.
+- **IAM은 서비스 × 버킷마다 준다** — 버킷별 정책(`runiverse-{env}-{버킷 용도}-s3-…-policy`)을 지금처럼 두고, 세션 역할에는 gps-tracks 쓰기와 user-assets `profiles/*` 읽기(`s3:GetObject`, 사진 서명용, D-97)만 준다. 메인 역할의 gps-tracks 쓰기는 옛 엔진을 지울 때(M8) 뺀다. EKS에서 역할을 붙이는 법은 [eks.md](eks.md) 「IaC · 비밀값 · 신원 · 네트워크 · 관측」.
 - **원본 트랙 key는 지금처럼 고정이다** — 겹쳐 올라가면 나중 원본이 덮는다. 정함 (D-82).
 
 ## 설정 · 비밀값
@@ -192,10 +192,10 @@
 | 대상 | 후보 | 상태 |
 |---|---|---|
 | 세션 Kafka 계정 | `{env}.running-session-service` | 제안 (D-61) |
-| 결과 토픽 (세션 → 메인) | `{env}.running-session.participant-result` — 참가자 결과와 방 콤보를 방 ID key로 담아 한 방 안의 순서를 지킨다(D-91 · D-92). 구간을 실어 한 건이 1 MB에 닿을 수 있어 압축 · 토픽 · 프로듀서 한도를 함께 정한다 | 제안 (D-91) · 이벤트는 정함 (D-72 · D-92) |
-| 탈퇴 정리 토픽 | `{env}.running-session.account-cleanup.requested`(메인 → 세션) · `…completed`(세션 → 메인), 사용자 ID key | 제안 (D-91) · 이벤트는 정함 (D-89 · D-93) |
-| 사용자 변경 토픽 (메인 → 세션) | `{env}.user.changed` — 사용자 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-72) |
-| 넘기기 토픽 (메인 → 세션) | `{env}.running-room.confirmed` — 방 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-71) |
+| 결과 토픽 (세션 → 메인) | `{env}.running-room.result` — 참가자 결과와 방 콤보를 방 ID key로 담아 한 방 안의 순서를 지킨다(D-91 · D-92). 구간을 실어 한 건이 1 MB에 닿을 수 있어 압축 · 토픽 · 프로듀서 한도를 함께 정한다 | 정함 (D-96) · 이벤트는 정함 (D-72 · D-92) |
+| 탈퇴 정리 토픽 | `{env}.account-cleanup.requested`(메인 → 세션) · `{env}.account-cleanup.completed`(세션 → 메인), 사용자 ID key | 정함 (D-96) · 이벤트는 정함 (D-89 · D-93) |
+| 사용자 변경 토픽 (메인 → 세션) | `{env}.user.changed` — 사용자 ID key | 정함 (D-96) · 이벤트는 정함 (D-72 · D-97) |
+| 넘기기 토픽 (메인 → 세션) | `{env}.running-room.confirmed` — 방 ID key | 정함 (D-96) · 이벤트는 정함 (D-71 · D-97) |
 | 컨슈머 그룹 | 메인 `{env}.running-service.running-results` · 세션 `{env}.running-session-service.<용도>` | 정하지 않음 |
 | DLT | `{topic}.{group}.dlt`(D-51) — `{env}`는 토픽 쪽에 한 번만 | 정하지 않음 (DLT vs 보관 테이블) |
 | ACL | `{env}.debezium`: 결과 · 탈퇴 정리 요청 · 완료 · 방 확정 · 사용자 변경 토픽과 새 heartbeat 토픽 `WRITE` `DESCRIBE` / 메인: 결과 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 자기 DLT `WRITE` / 세션: 받는 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 세션 inbox에 DLT를 두면 자기 DLT `WRITE`(D-51) — 그 밖의 직접 발행 권한은 주지 않는다 | 제안 |
