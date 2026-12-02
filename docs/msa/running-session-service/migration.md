@@ -272,10 +272,10 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [x] 이벤트 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92) — 12-02 초안(`제안`, 14-1 ~ 14-6). 내부 API는 D-98로 쓸 것이 줄었다(당겨 오기 버림)
 - [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
-- [ ] 러닝 DB 스키마(D-100 · D-103) — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
-- [ ] 세션 inbox — 방 확정 · 탈퇴 정리 요청은 건너뛰지 않고 보관 + 알람, 사용자 변경은 건너뛰어도 된다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」, 제안)
+- [x] 러닝 DB 스키마(D-100 · D-103) — 12-02: 방 · 참가 · 예약 · 아웃박스 · inbox · 보관 표(D-105)를 엔티티 `@Check`와 함께 넣고 E2E에서 표 · CHECK · publication이 생기는 것을 봤다. 기록 · 조각 표와 IDENTITY 1,000,000은 M3(엔진과 함께). test · 운영 손 SQL은 배포 전에 쓴다 — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
+- [x] 세션 inbox — 방 확정 · 사용자 변경 받기(12-02, D-104 – D-107). 방 확정은 건너뛰지 않고 보관 표에, 사용자 변경은 건너뛴다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」). 로컬 앱 + compose Kafka · 러닝 DB로 실제 메시지를 보내 확인했다 — 넣기 · 예약 셋 · 같은 이벤트 거름 · 같은 방 그대로 · 솔로 예약 없음 · 계약 위반과 모르는 방 종류 보관 · 프로필 사본 반영 · 러닝 DB를 내린 동안 보관하지 않고 다시 받아 처리. 남은 것: 탈퇴 정리 요청(14-5) 받기, test 서버에서 SASL_SSL로 받기, 보관 알람 지표
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
-- [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」
+- [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」. 세션 받는 쪽 보관은 러닝 DB 보관 표로 정했다(D-105, 12-02) — 알람 지표 · 대조 · 메인 결과 받는 쪽은 남았다
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 한 문장 INSERT
 - [ ] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다
 - [ ] 결과 반영 설계 (12-02 점검에서 나온 것 — `제안`, 정할 때 decisions.md에): 평균 페이스는 옛 엔진(`RunningFinishSteps`) 안 계산을 꺼내지 않고 메인에 새 계산기를 두어 같은 입력이면 같은 값임을 테스트로 묶는다(D-91) · 참가자 행은 매칭 포트에 (방, 사용자)로 잠그는 메서드를 더해 잠근다 · 쿨다운은 매칭 쿨다운 포트에 절대 시각(SET EXAT) 메서드를 더해 같은 결과를 두 번 받아도 늘지 않게 한다 · 콤보 사본은 도메인을 거치지 않고 받은 값을 쓴다

@@ -106,7 +106,17 @@ AI 서버로 가는 요청 이벤트의 inbox는 **AI 서버가 맡는다.** run
 - **넘긴 메시지는 되살릴 수 있다** — 로그에 토픽·파티션·오프셋·key가 남고, 메시지는 토픽에 7일 남는다. inbox에 기록되지 않아 다시 넣으면 처리된다.
 - **약점** — 우리 코드 버그로 실패해도 넘어간다. ERROR 로그(`[공통] Kafka 메시지 처리 건너뜀`)로 드러나고, 건너뜀 알람은 러닝 결과 이벤트를 받기 전에 만든다(D-51, 아래 「정하지 않은 것」 2).
 - 계약 위반은 inbox에 넣지 않는다 — 처리하지 않은 메시지다. 원문은 로그로 찾는다(본문 전체가 아니라 토픽·파티션·오프셋·key).
-- **세션 inbox는 방 확정 · 탈퇴 정리 요청을 건너뛰지 않는다** — `제안 (12-02)`. 이 둘은 다시 오지 않는 사실이다 — 방 확정 하나가 빠지면 그 방은 세션에 없어 대기 · 예약 · 결과가 모두 없고 메인 자리도 풀리지 않는다. 그 밖의 예외는 보관(DLT 또는 보관 표)하고 알람을 건다. 사용자 변경(`{env}.user.changed`)은 지금처럼 건너뛰어도 된다 — 다음 방 확정이 새 값을 싣는다(D-97). 보관 방식은 메인 결과 DLT(D-51)와 함께 M2에서 정한다.
+- **세션 inbox는 방 확정 · 탈퇴 정리 요청을 건너뛰지 않는다** — `정함 (12-02, D-105)`. 이 둘은 다시 오지 않는 사실이다 — 방 확정 하나가 빠지면 그 방은 세션에 없어 대기 · 예약 · 결과가 모두 없고 메인 자리도 풀리지 않는다. 그래서 위 표의 두 줄(계약 위반 · 그 밖의 예외)이 세션 방 확정에서는 이렇게 바뀐다.
+
+  | 경우 | 세션 방 확정 (`{env}.running-room.confirmed`) | 세션 사용자 변경 (`{env}.user.changed`) |
+  |---|---|---|
+  | 잠깐 생긴 DB 문제 | 위와 같다 — 다시 받는다 | 위와 같다 |
+  | 계약 위반 | 리스너가 예외로 올린다(`RoomConfirmedMessageMapper`) → 보관 표에 남기고 넘긴다 | 건너뛴다(ERROR) — 다음 방 확정이 새 값을 싣는다(D-97) |
+  | 그 밖의 예외(도메인 규칙 위반 포함) | 보관 표에 남기고 넘긴다 | 건너뛴다(ERROR) |
+
+  - 보관 표는 러닝 DB `inbox_archived_events`([erd.md](../erd.md) 「7. 러닝 DB」) — 메시지 위치(토픽 · 파티션 · 오프셋)가 PK라 헤더 `id`가 없는 메시지도 남는다. Kafka 오류 처리기(`KafkaConsumerConfig`)가 넘기기 직전에 새 트랜잭션으로 쓴다. 로그는 `[공통] Kafka 메시지 보관 후 건너뜀`.
+  - **보관이 실패하면 넘기지 않는다** — 같은 메시지를 다시 받는다. DB가 끊긴 동안은 한 바퀴가 커넥션 대기(5초)만큼 걸린다.
+  - 보관 행이 하나라도 생기면 즉시 알람이다(D-101, [metrics-convention.md](../metrics-convention.md) 「알람」). 탈퇴 정리 요청은 받는 길을 만들 때 같은 표에 남긴다.
 
 ### 테이블
 
@@ -140,7 +150,7 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 
 ### 정하지 않은 것
 
-1. ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **정했다 → D-51** ([decisions.md](decisions.md) — 러닝 결과 이벤트를 받기 전에 만든다): 처리하지 못한 메시지를 따로 모은다. DLT 토픽으로 정하면 앱이 DLT에 쓰는 것이 「보내는 쪽 — 아웃박스」 '앱은 Kafka로 직접 보내지 않는다'의 하나뿐인 예외가 된다(보관 테이블이면 예외가 없다). **DLT 토픽(`{topic}.{group}.dlt`)인지 보관 테이블인지는 정하지 않음** — 이름 후보는 [platform.md](platform.md) 「새 이름」. 만들기 전까지는 위 「처리할 수 없는 메시지」대로 건너뛴다.
+1. ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **세션 받는 쪽은 정했다 → D-105** (러닝 DB 보관 표 `inbox_archived_events`, 위 「처리할 수 없는 메시지」). 메인이 받는 결과는 아래대로 남는다. **정했다 → D-51** ([decisions.md](decisions.md) — 러닝 결과 이벤트를 받기 전에 만든다): 처리하지 못한 메시지를 따로 모은다. DLT 토픽으로 정하면 앱이 DLT에 쓰는 것이 「보내는 쪽 — 아웃박스」 '앱은 Kafka로 직접 보내지 않는다'의 하나뿐인 예외가 된다(보관 테이블이면 예외가 없다). **DLT 토픽(`{topic}.{group}.dlt`)인지 보관 테이블인지는 정하지 않음** — 이름 후보는 [platform.md](platform.md) 「새 이름」. 만들기 전까지는 위 「처리할 수 없는 메시지」대로 건너뛴다.
 2. ~~계약 위반·건너뜀 알람~~ — **정했다 → D-51** (러닝 결과 이벤트를 받기 전에 만든다): 건너뛰거나 따로 모은 메시지를 메트릭으로 세어 알람을 걸고([metrics-convention.md](../metrics-convention.md) `runiverse.kafka.messages`), 러닝 DB와 메인 사본의 대조를 함께 만든다([running-session-service/consistency.md](running-session-service/consistency.md) 「대조」).
 3. **inbox 행 보관 기간·지난 행 정리** — 아웃박스와 함께 정한다.
 
@@ -150,6 +160,8 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 |---|---|---|---|---|
 | `record-card.music.requested` | running-service → AI | 9-2 작성 확정, 9-3 수정(바로 반영·9-2 수정 확정), 9-6 다시 만들기 | `RecordCardDraftSaver`·`RecordCardEditor`·`RetryRecordCardMusicHandler` → `RequestRecordCardMusicPort` → `RecordCardMusicOutboxAdapter` | AI 서버 inbox — 헤더 `id` — 제안 (D-09), AI 서버와 확인 전 |
 | `record-card.music.generated` | AI → running-service | AI 서버가 음악을 만든 뒤 | `RecordCardMusicGeneratedListener` → `RecordCardMusicGeneratedMessageMapper`(검사·Command 변환) → `CompleteRecordCardMusicUsecase` → `CompleteRecordCardMusicHandler`(`RecordInboxEventPort` → `InboxEventAdapter`) | running-service inbox — 헤더 `id`(= `inference_id`) + 상태 규칙 |
+| `running-room.confirmed` | running-service → running-session-service | (메인 쪽 쓰기는 「아웃박스 일반화」 뒤 — api-spec 14-1) | `RoomConfirmedListener` → `RoomConfirmedMessageMapper` → `ConfirmRunningRoomUsecase` → `ConfirmRunningRoomHandler`(inbox → `RunningRoom.confirm` → 없을 때만 넣기 → 예약) | 세션 inbox — 헤더 `id` + 방 번호 '없을 때만 넣기'. 처리 못 하면 보관(D-105) |
+| `user.changed` | running-service → running-session-service | (메인 쪽 쓰기는 「아웃박스 일반화」 뒤 — api-spec 14-2) | `UserChangedListener` → `UserChangedMessageMapper` → `ChangePlayerProfileUsecase` → `ChangePlayerProfileHandler`(inbox → 진행 중 참가의 프로필 사본) | 세션 inbox — 헤더 `id`. 처리 못 하면 건너뜀 |
 
 ## 로컬 가짜 AI (음악 완료)
 

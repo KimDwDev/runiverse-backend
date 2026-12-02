@@ -779,7 +779,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 > 러닝 DB CHECK `ck_running_player_profile_cleared`: `deleted_at is null or (nickname is null and profile_image_key is null and weight_kg is null)` — 참가가 끝나면 프로필 · 몸무게가 남지 않는다
 > 러닝 DB CHECK `ck_running_player_ended`: `(deleted_at is null) = (end_reason is null)` — 끝난 참가는 끝난 이유가 있다
 > **방에 남은 사람** — `running_room_id = ? and deleted_at is null`. **메인의 `running_room_sessions` 표는 세션에 두지 않는다** — 그 표가 하는 재신청 행 되살리기 · `leave_count` · 방 이동은 모두 모집 단계 일이다. `is_connected`는 이름과 달리 WebSocket 연결이 아니라 배정 여부이고, 연결 상태는 세션 메모리와 세션 Redis가 맡는다.
-> **사용자 변경(14-2)** — `user_id = ? and deleted_at is null`인 행의 `nickname` · `profile_image_key`만 고친다. 행이 없으면 아무것도 하지 않는다.
+> **사용자 변경(14-2)** — `user_id = ? and deleted_at is null`인 행의 `nickname` · `profile_image_key`만 고친다. 행이 없으면 아무것도 하지 않는다. 그 방들을 방 번호 순으로 잠그고 고친다(D-107).
 > **빼는 칼럼** — `avg_pace` · `target_distance`(판정은 방 값) · `start_at`(방 것과 같다) · `desired_player_count`.
 
 ### running_records · running_segments · running_splits · running_combos (기록 정본)
@@ -808,8 +808,25 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 
 > 러닝 DB CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RUNNING_ROOM', 'USER')`
 > 러닝 DB CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(running-room\.result|account-cleanup\.completed)$'` — 배포 DB는 그 환경 토픽만 허용한다(메인과 같은 규칙)
-> 받는 토픽은 `running-room.confirmed` · `user.changed` · `account-cleanup.requested`다. 방 확정 · 탈퇴 정리 요청은 처리하지 못해도 건너뛰지 않고 보관한다([msa/outbox-inbox.md](msa/outbox-inbox.md)).
+> 받는 토픽은 `running-room.confirmed` · `user.changed` · `account-cleanup.requested`다. 방 확정 · 탈퇴 정리 요청은 처리하지 못해도 건너뛰지 않고 아래 `inbox_archived_events`에 보관한다([msa/outbox-inbox.md](msa/outbox-inbox.md), D-105).
 > publication · 하트비트 권한은 손 SQL이 만든다 — [msa/platform.md](msa/platform.md) 「러닝 DB CDC」.
+
+### inbox_archived_events (처리하지 못하고 넘긴 메시지)
+
+세션만 있는 표다(D-105). Kafka 오류 처리기가 방 확정을 넘기기 직전에 새 트랜잭션으로 한 줄 쓴다. 쓰기는 `INSERT … ON CONFLICT DO NOTHING`이라 같은 위치를 다시 넘겨도 한 줄이다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| topic | varchar(100) | PK | 받은 토픽 |
+| kafka_partition | int | PK | 파티션 — `partition`은 SQL 예약어라 앞에 `kafka_`를 붙인다 |
+| kafka_offset | bigint | PK | 오프셋 — 같은 이유로 `kafka_` |
+| message_key | varchar(64) | nullable | Kafka key — 넘으면 64자로 자른다 |
+| payload | text | nullable | 받은 본문 그대로 — JSON이 아닐 수도 있어 `jsonb`가 아니다 |
+| error | text | NOT NULL | 넘긴 까닭 — 예외 종류와 메시지 |
+| created_at | timestamp | NOT NULL | |
+
+> PK가 이벤트 키(헤더 `id`)가 아니라 메시지 위치다 — 헤더 `id`가 없는 메시지도 남긴다.
+> 행이 하나라도 생기면 즉시 알람이다(D-101). 사람이 원인을 고쳐 다시 넣는다. 행은 지우지 않는다.
 
 ### 세션에 없는 것
 
