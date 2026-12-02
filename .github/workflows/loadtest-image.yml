@@ -52,6 +52,8 @@ jobs:
           cache-dependency-path: |
             running-service/*.gradle*
             running-service/gradle/wrapper/gradle-wrapper.properties
+            running-session-service/*.gradle*
+            running-session-service/gradle/wrapper/gradle-wrapper.properties
 
       # 깨진 코드로 재지 않게 단위 테스트부터 돈다
       - name: Test and build running-service
@@ -86,6 +88,14 @@ jobs:
 
       # 러닝 세션 서버는 분리(M1) 뒤에 생긴다 — 모듈이 없으면 건너뛴다.
       # 빌드 방식(모듈 테스트 · Dockerfile 위치)은 M1에서 이 단계를 고친다
+      # 러닝 세션 서버 — 메인처럼 테스트를 지나야 이미지를 만든다. 세션 폴더가 없는 커밋(A′)은 건너뛴다
+      - name: Test and build running-session-service
+        if: hashFiles('running-session-service/build.gradle') != ''
+        working-directory: running-session-service
+        run: |
+          chmod +x gradlew
+          ./gradlew test bootJar --no-daemon
+
       - name: Build and push running-session-service
         id: session
         if: hashFiles('running-session-service/Dockerfile') != ''
