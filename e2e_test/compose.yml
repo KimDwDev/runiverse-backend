@@ -4,6 +4,11 @@ services:
     image: postgres:16
     env_file:
       - .env.test
+    # 메인 아웃박스를 CDC로 읽는다 — logical이 아니면 Debezium이 붙지 못한다
+    command: ["postgres", "-c", "wal_level=logical"]
+    # 개발할 때 호스트에서 붙는다 — 호스트에 깔린 Postgres(5432)와 겹치지 않게
+    ports:
+      - "15432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready --username=runiverse --dbname=runiverse_e2e"]
       interval: 5s # 5초마다 검사
@@ -16,6 +21,9 @@ services:
       - .env.test
     # 서버에 비밀번호를 걸어야 앱의 AUTH가 통한다
     command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    # 개발용 — 호스트 Redis(6379)와 겹치지 않게
+    ports:
+      - "16379:6379"
     healthcheck:
       # redis-cli는 에러 응답에도 0을 반환할 수 있어 PONG을 직접 확인한다
       test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
@@ -115,3 +123,102 @@ services:
       - session
     ports:
       - "8000:80"
+
+  # ── 러닝 세션 분리(M2) 인프라 — `--profile cdc`일 때만 뜬다.
+  #    이벤트 코드가 들어가면 기본으로 바꾼다. 값은 .env.test — compose가 --env-file로 읽는다
+
+  # 러닝 DB — 세션 앱의 DB(D-24). 아웃박스 · 하트비트 · CDC 허락 목록은 세션 앱이 뜨며 만든다(D-103)
+  running-db:
+    profiles: ["cdc"]
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${RUNNING_DB_NAME}
+      POSTGRES_USER: ${RUNNING_DB_USERNAME}
+      POSTGRES_PASSWORD: ${RUNNING_DB_PASSWORD}
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "15433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=$${POSTGRES_USER} --dbname=$${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # 세션 Redis — 메인 Redis와 따로(D-49)
+  session-redis:
+    profiles: ["cdc"]
+    image: redis:7
+    env_file:
+      - .env.test
+    command: ["sh", "-c", "redis-server --requirepass \"$$SESSION_REDIS_PASSWORD\""]
+    ports:
+      - "16380:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$SESSION_REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Kafka — 브로커 1대(KRaft), 로컬 전용이라 평문 · 계정 없음. test 서버와 같은 4.1.2
+  kafka:
+    profiles: ["cdc"]
+    image: apache/kafka:4.1.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # 안(컨테이너끼리)은 kafka:9092, 밖(개발할 때 호스트 앱)은 localhost:19092
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # test · 운영은 토픽을 미리 만든다. 로컬은 처음 쓸 때 만든다
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 3
+    ports:
+      - "19092:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  # Kafka Connect + Debezium — 메인 · 러닝 아웃박스를 Kafka로. test 서버와 같은 3.7.1.Final
+  connect:
+    profiles: ["cdc"]
+    image: quay.io/debezium/connect:3.7.1.Final
+    env_file:
+      - .env.test            # 커넥터의 ${env:…}가 여기서 풀린다 — JSON에 비밀값을 적지 않는다
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: e2e-connect
+      CONFIG_STORAGE_TOPIC: e2e.connect.configs
+      OFFSET_STORAGE_TOPIC: e2e.connect.offsets
+      STATUS_STORAGE_TOPIC: e2e.connect.status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      running-db:
+        condition: service_healthy
+
+  # 커넥터 둘을 등록하고 끝난다 — e2e_test/kafka/register-connectors.sh
+  connect-init:
+    profiles: ["cdc"]
+    image: curlimages/curl:8.11.1
+    volumes:
+      - ./kafka/connectors:/connectors:ro
+      - ./kafka/register-connectors.sh:/register-connectors.sh:ro
+    entrypoint: ["sh", "/register-connectors.sh"]
+    depends_on:
+      - connect

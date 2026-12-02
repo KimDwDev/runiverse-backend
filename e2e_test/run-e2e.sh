@@ -22,8 +22,9 @@ readonly SECOND_BASE_URL="http://localhost:8081/api/v1"
 readonly SESSION_BASE_URL="http://localhost:8090/api/v1"
 readonly STARTUP_RETRIES=60
 readonly STARTUP_INTERVAL=2
+# compose 파일 안의 ${RUNNING_DB_*} 치환도 .env.test로 푼다 — 컨테이너 env_file과 같은 값이다
 compose() {
-  docker compose --file "${COMPOSE_FILE}" "$@"
+  docker compose --file "${COMPOSE_FILE}" --env-file "${E2E_DIR}/.env.test" "$@"
 }
 
 # 앱의 health가 응답할 때까지 기다린다 — 컨테이너가 이미 죽었으면 더 기다리지 않는다
@@ -57,7 +58,7 @@ cleanup() {
       compose --profile multi logs --tail 200 app2 >&2 || true
     fi
   fi
-  compose --profile multi down --volumes --remove-orphans >/dev/null 2>&1 || true
+  compose --profile multi --profile cdc down --volumes --remove-orphans >/dev/null 2>&1 || true
   # 정리 결과가 아니라 원래 실패 원인의 종료 코드를 돌려줘야 CI가 빨간불이 된다
   exit "${status}"
 }
