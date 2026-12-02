@@ -165,7 +165,7 @@
 ## 로컬 smoke
 
 - **보는 것** — 스크립트가 끝까지 돌고, 무결성 검사 · 태그 · 닫힘 분류가 맞는지뿐이다. 로컬 숫자는 쓰지 않는다.
-- **스택** — `e2e_test/compose.yml`의 두 인스턴스(`app`과 `--profile multi`의 `app2` — 8081, `JPA_DDL=none`이라 첫 인스턴스가 스키마를 만든 뒤 띄운다) 앞에 ALB 대역 프록시(nginx 또는 haproxy)와 toxiproxy, v2 날씨 스텁을 둔다. 옛 `smoke-local.sh`처럼 compose 파일을 겹쳐 쓴다. B2 smoke는 루트 compose(D-78)를 쓰고, 그 경로 프록시가 ALB 대역이다.
+- **스택** — `e2e_test/compose.yml`의 두 인스턴스(`app`과 `--profile multi`의 `app2` — 8081, `JPA_DDL=none`이라 첫 인스턴스가 스키마를 만든 뒤 띄운다) 앞에 ALB 대역 프록시(nginx 또는 haproxy)와 toxiproxy, v2 날씨 스텁을 둔다. 옛 `smoke-local.sh`처럼 compose 파일을 겹쳐 쓴다. B2 smoke는 E2E compose(D-78 — 세션 · 경로 프록시 · `cdc` 프로필)를 쓰고, 그 경로 프록시가 ALB 대역이다.
 - **같이 돌리는 것** — 같은 두 인스턴스로 `MultiInstanceE2eTest`를 돌린다 (D-86, 실행법은 [architecture.md](../../docs/architecture.md) 「다중 인스턴스」).
 - **명령** — 하네스를 만드는 PR에서 여기에 적는다.
 

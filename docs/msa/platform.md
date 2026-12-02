@@ -181,7 +181,7 @@
 - **러닝 DB 자리는 정하지 않음** — (가) 같은 test PostgreSQL에 데이터베이스 하나 더: 새 EC2가 없고 논리 복제가 이미 켜져 있다. WAL은 클러스터 하나라 슬롯이 둘이어도 상한(5GB)이 디스크를 지킨다. 대신 디스크·메모리를 Kafka와 나누고 절차가 prod(RDS)와 다르다. (나) test RDS: prod와 절차가 같고 비용이 든다.
 - **(가)면 먼저 볼 것** — 남은 메모리(Connect 힙 최대 1GB가 이미 올라가 있다), 루트 디스크 남은 양, 두 슬롯의 지연(test는 알람이 없다).
 - **세션 Redis는 compose에 따로 둔다** — 정함 (D-75, D-76): 메인 · 세션 Redis 둘.
-- **dev는 루트 compose에 Kafka + Debezium을 둔다** — 정함 (D-78). 방 확정 · 참가자 결과가 로컬에서도 실제로 오간다([running-session-service/migration.md](running-session-service/migration.md) 「앱 모양」).
+- **dev는 E2E compose에 Kafka + Debezium을 둔다** — 정함 (D-78). 루트 compose는 따로 두지 않고 `e2e_test/compose.yml`의 `cdc` 프로필을 개발에도 쓴다(12-02). 방 확정 · 참가자 결과가 로컬에서도 실제로 오간다([running-session-service/migration.md](running-session-service/migration.md) 「앱 모양」).
 - **앱도 compose로 같은 EC2에 둔다** — 정함 (D-75, D-76). test EC2를 `t3.large`(8GB)로 키우고 메인 · 세션 · Redis 둘을 compose로 더한다(AI 서버는 넣지 않는다). docker compose 플러그인을 설치하고, 키운 뒤 남는 메모리 · 디스크를 확인한다.
 - **부하 시험 구성** — [load_test/msa/RUNBOOK.md](../../load_test/msa/RUNBOOK.md) 「1. 준비」.
 
@@ -236,6 +236,6 @@
 4. **test 러닝 DB 자리** — 같은 PostgreSQL vs test RDS(「test 환경」). 세션 Redis는 compose로 정했다(D-75, D-76).
 5. **러닝 DB WAL 상한 · 스토리지** — 20 GiB에 맞는 `max_slot_wal_keep_size` 값과 스토리지 자동 조정을 켤지.
 6. **파티션 수** (D-72 · D-89 · D-92) — 파티션은 만든 뒤 바꾸지 않는다. 토픽 이름은 정했다 → D-96.
-7. ~~로컬에서 결과 이벤트 받기~~ — **정했다 → D-78**: 루트 compose에 Kafka + Debezium.
+7. ~~로컬에서 결과 이벤트 받기~~ — **정했다 → D-78**: E2E compose의 `cdc` 프로필에 Kafka + Debezium.
 8. **세션이 메인 블랙리스트를 읽을지** — [architecture](running-session-service/architecture.md) 「인증」에서 정한다. 정하면 「Redis」의 접근 행과 키 표의 블랙리스트 행을 고친다.
 9. **세션 inbox(방 확정 · 사용자 변경)도 DLT를 둘지** — D-51은 메인이 받는 결과 이벤트만 정했다. 두면 「새 이름」의 세션 ACL에 자기 DLT `WRITE`가 붙는다.

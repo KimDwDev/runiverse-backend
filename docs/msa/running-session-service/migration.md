@@ -251,11 +251,11 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 **나가는 조건** — 다중 인스턴스 E2E가 로컬에서 통과하고(D-86) prod 빌드가 테스트를 돈다. 측정 조건(`K-SC0-*` · `K-SC9-5`)은 M5 뒤 A′ · B2 측정에서 본다(D-95) — M1을 막지 않는다. 새 지표는 그 지표가 든 이미지가 나오는 단계로 옮긴다.
 
-### M1 별도 앱 뼈대 + 루트 compose (D-78)
+### M1 별도 앱 뼈대 + compose (D-78)
 
 같은 저장소. 겹치는 EKS 단계: E2.
 - [x] `running-session-service/` — Spring Boot 앱, 자기 `build.gradle` · Dockerfile, base package `com.runiverse.running_session` — 「앱 모양」 (12-02 — 의존성은 쓰는 것만, DB · Redis · Kafka는 M2 · M3에서. Dockerfile 기반 이미지는 A′와 같은 digest로 고정 — 메인은 태그 그대로라 B2 빌드 때 기반 층을 견준다)
-- 옮김 — 루트 `compose.yml`(로컬 개발용)은 M2에서 만든다(12-02). M1의 세션은 받는 길이 없어 새로 확인할 것이 없고, 두 앱 + 프록시는 E2E compose가 이미 띄운다. Kafka + Debezium · 러닝 DB · 세션 Redis가 들어오는 M2에서 한 번에 만든다
+- 바뀜 — 루트 `compose.yml`은 따로 두지 않는다(12-02). 개발도 E2E compose를 쓴다 — 두 앱 + 프록시는 기본, Kafka + Debezium · 러닝 DB · 세션 Redis는 `cdc` 프로필(M2)
 - [x] E2E compose(`e2e_test/compose.yml`)에 세션 · 경로 프록시(`e2e_test/proxy/nginx.conf`, 8000) — 세션은 이미지 변수(`E2E_SESSION_IMAGE`)로만 받는다. `run-e2e.sh`는 프록시 주소로 돈다 (12-02, 두 인스턴스 E2E 177개 통과)
 - [x] 경로 프록시 설정 — architecture 「공개 경로」와 같은 규칙. 길만 나누고 ALB의 막기 규칙(403 · 404)은 흉내 내지 않는다(E2E가 health · 옛 경로를 부른다). 단 M1–M2는 메인 엔진 스위치가 옛 엔진이라 러닝 WS(20번 규칙)도 메인으로 보낸다 — M3에서 스위치와 함께 세션으로 돌린다
 - [x] JWT 검증만(HS256, D-30 임시안 — 측정까지 그대로) · 자기 오류 코드(401 JSON은 메인과 같은 모양). 세션 핸드셰이크는 메인 Redis · DB를 읽지 않는다 (12-02). WS 오류 변환기는 WS 핸들러와 함께 M3로 옮겼다
@@ -268,7 +268,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 ### M2 계약 (아웃박스 · CDC · inbox, DLT)
 
-메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 루트 compose의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
+메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 E2E compose(`cdc` 프로필)의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [x] 이벤트 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92) — 12-02 초안(`제안`, 14-1 ~ 14-6). 내부 API는 D-98로 쓸 것이 줄었다(당겨 오기 버림)
 - [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
@@ -281,8 +281,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 결과 반영 설계 (12-02 점검에서 나온 것 — `제안`, 정할 때 decisions.md에): 평균 페이스는 옛 엔진(`RunningFinishSteps`) 안 계산을 꺼내지 않고 메인에 새 계산기를 두어 같은 입력이면 같은 값임을 테스트로 묶는다(D-91) · 참가자 행은 매칭 포트에 (방, 사용자)로 잠그는 메서드를 더해 잠근다 · 쿨다운은 매칭 쿨다운 포트에 절대 시각(SET EXAT) 메서드를 더해 같은 결과를 두 번 받아도 늘지 않게 한다 · 콤보 사본은 도메인을 거치지 않고 받은 값을 쓴다
 - [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
 - [ ] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다
-- [ ] 루트 `compose.yml`(로컬 개발용, M1에서 옮김) — 메인 · 세션 · 경로 프록시 · Postgres 둘 · Redis 둘 · Kafka + Debezium. 세션은 E2E처럼 이미지 변수로도 받을 수 있게 둔다(M6)
-- [ ] 기본 E2E는 루트 compose의 Kafka + Debezium으로 돈다(D-78) — E2E compose에 Kafka · Connect와 커넥터 둘(메인 · 러닝 DB) 등록을 넣는다. 운영과 같은 CDC 절차는 test에서
+- [x] 개발용 인프라 — 루트 compose 대신 E2E compose의 `cdc` 프로필: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)
+- [ ] 기본 E2E는 Kafka + Debezium으로 돈다(D-78) — 이벤트 코드가 들어가면 `cdc` 프로필 서비스를 기본으로 바꾸고, `run-e2e.sh`는 앱이 테이블을 만든 뒤 커넥터를 등록한다(지금 등록 스크립트는 Connect만 기다린다). 운영과 같은 CDC 절차는 test에서
 
 **나가는 조건** — 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 6-1 · 7-1 · 9-2 카드)이 통과한다. CDC 끝-끝 지연 지표가 나온다. 보관 · 건너뜀 0, 대조 누락 0(I5). SC6 1부(모놀리스 비교군)와 2부(지연 탐침 커넥터)를 돌려 `K-SC6-1`이 성립하고 `K-SC6-3`(크기 한도 초과)이 성립하지 않는다 — 2부 지연은 보고만 한다(3부는 B2라 M5).
 
@@ -333,7 +333,7 @@ test만. 겹치는 EKS 단계: E5.
 - [ ] 계약 픽스처를 버전 붙은 산출물(GitHub Packages)로 먼저 내고 양쪽 계약 테스트를 건다
 - [ ] 서비스별 이미지 · ECR · Parameter Store 경로 · CI(테스트 도는 prod 빌드)
 - [x] ~~러닝 DB Flyway (D-56)~~ — 버림, 손 SQL 그대로(D-103)
-- [ ] 메인 저장소의 루트 compose는 새 저장소 이미지를 받아 쓴다 — E2E는 이미 세션을 이미지 변수(`E2E_SESSION_IMAGE`)로만 받으니 값만 새 저장소의 레지스트리 이미지로 바꾼다. 메인 ↔ 세션이 이어지는 E2E는 메인 저장소에 남는다
+- [ ] 메인 저장소의 E2E compose는 새 저장소 이미지를 받아 쓴다 — 세션은 이미 이미지 변수(`E2E_SESSION_IMAGE`)로만 받으니 값만 새 저장소의 레지스트리 이미지로 바꾼다. 메인 ↔ 세션이 이어지는 E2E는 메인 저장소에 남는다
 - [ ] [README.md](README.md) 「저장소를 나눌 때」 — runtime.md · erd 러닝 DB 장 옮기기, 결정 기록 `RS-D-01`
 
 **나가는 조건** — 새 저장소 CI(단위 · E2E) 통과. 메인 저장소 compose가 새 저장소 이미지로 두 앱 E2E를 통과한다. 양쪽 계약 테스트 통과.
