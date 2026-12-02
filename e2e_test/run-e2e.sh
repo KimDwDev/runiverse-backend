@@ -9,12 +9,17 @@ GRADLEW="$(dirname "${E2E_DIR}")/running-service/gradlew"
 # compose의 ${E2E_IMAGE} 치환은 셸 환경변수만 읽는다 (.env.test는 컨테이너 안으로만 들어간다).
 # CI는 워크플로가 ECR 태그를 넣어주고, 로컬은 직접 빌드한 기본 태그로 떨어진다.
 export E2E_IMAGE="${E2E_IMAGE:-runiverse-backend:e2e}"
-# 테스트 코드가 읽을 값 — 여기서 한 번만 정하고 아래 헬스체크와 공유한다
-export E2E_BASE_URL="${E2E_BASE_URL:-http://localhost:8080/api/v1}"
+# 세션도 이미지로 받는다 — CI는 워크플로가 넣고, 로컬은 직접 빌드한 기본 태그로 떨어진다
+export E2E_SESSION_IMAGE="${E2E_SESSION_IMAGE:-running-session-service:e2e}"
+# 테스트 코드가 읽을 값 — 여기서 한 번만 정하고 아래 헬스체크와 공유한다.
+# 경로 프록시(8000)로 들어간다 — 운영처럼 길을 나누는 앞단을 거쳐도 기존 E2E가 그대로 통과해야 한다(M1)
+export E2E_BASE_URL="${E2E_BASE_URL:-http://localhost:8000/api/v1}"
 export E2E_APP_CONTAINER="${E2E_APP_CONTAINER:-runiverse-e2e-app}"
 # true면 두 번째 인스턴스(8081)를 띄워 MultiInstanceE2eTest까지 돌린다 — 기본은 한 대
 readonly MULTI_INSTANCE="${E2E_MULTI_INSTANCE:-false}"
 readonly SECOND_BASE_URL="http://localhost:8081/api/v1"
+# 세션은 프록시가 아직 보내지 않는다(M1) — 기동만 직접 확인한다
+readonly SESSION_BASE_URL="http://localhost:8090/api/v1"
 readonly STARTUP_RETRIES=60
 readonly STARTUP_INTERVAL=2
 compose() {
@@ -45,6 +50,8 @@ cleanup() {
   if [ "${status}" -ne 0 ]; then
     echo "===== 실패 — 앱 로그 (마지막 200줄) =====" >&2
     compose logs --tail 200 app >&2 || true
+    echo "===== 실패 — 세션 로그 (마지막 100줄) =====" >&2
+    compose logs --tail 100 session proxy >&2 || true
     if [ "${MULTI_INSTANCE}" = "true" ]; then
       echo "===== 실패 — 두 번째 인스턴스 로그 (마지막 200줄) =====" >&2
       compose --profile multi logs --tail 200 app2 >&2 || true
@@ -60,6 +67,7 @@ echo "===== E2E 스택 기동 (${E2E_IMAGE}) ====="
 compose up --detach --wait
 # 앱 이미지(temurin jre)에 curl이 있다고 보장할 수 없어 준비 확인은 호스트에서 한다
 wait_for_app "${E2E_BASE_URL}" "${E2E_APP_CONTAINER}"
+wait_for_app "${SESSION_BASE_URL}" "runiverse-e2e-session"
 # 두 번째 인스턴스는 첫 인스턴스가 스키마를 만든 뒤에 띄운다 — 기동 때 예약 복구가 테이블을 읽는다
 if [ "${MULTI_INSTANCE}" = "true" ]; then
   echo "===== 두 번째 인스턴스 기동 ====="
