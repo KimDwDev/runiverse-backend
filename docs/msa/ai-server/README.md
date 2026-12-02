@@ -28,7 +28,7 @@ AI 전용 서버(저장소·Kafka 계정 `runiverse-ai`)는 기록 카드 음악
 | 메인 완료 구독 + inbox | 됨 — [README.md](../README.md) 「지금 운영 중인 것」 |
 | AI 음악 엔드포인트 | 대기 (AI 쪽) — 11-23 왕복에서 없어 결과가 `FAILED`(`INVOKE`)였다 |
 | 완료 반영 — AI 완료 → 메인 음악 상태 | 대기 (AI 쪽) — 완료 이벤트의 헤더 이름이 `id`가 아니라 `inference_id`라 메인이 계약 위반으로 건너뛴다. 그동안 실제 음악은 `GENERATING`에 남는다 |
-| EKS 위 AI 서버 (E6) | 상태는 [running-session-server/README.md](../running-session-server/README.md) 「진행 단계」 E6 줄 |
+| EKS 위 AI 서버 (E6) | 상태는 [running-session-service/README.md](../running-session-service/README.md) 「진행 단계」 E6 줄 |
 
 - **11-23 왕복의 경로와 결과는 [outbox-inbox.md](../outbox-inbox.md) 「검증 — 테스트가 못 보는 것」에 있다** — AI 쪽이 고치면 그 표 마지막 줄을 같은 방법으로 test → prod 순서로 확인하고 이 표를 고친다.
 - 로컬은 AI 없이 가짜 완료로 돈다 — [outbox-inbox.md](../outbox-inbox.md) 「로컬 가짜 AI (음악 완료)」 ([decisions.md](../decisions.md) D-13).

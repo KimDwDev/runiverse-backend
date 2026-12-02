@@ -8,11 +8,11 @@
 |---|---|
 | 목표 구성도 | [README.md](README.md) 「구성 — 목표」 |
 | 서비스 실제 이름 (저장소·이미지·Kafka 계정) | [README.md](README.md) 「서비스 이름」 |
-| 테이블·S3 객체·예약 작업 종류의 주인 | [running-session-server/architecture.md](running-session-server/architecture.md) 「데이터 주인」 |
-| 서비스 사이 이벤트 후보 | [running-session-server/architecture.md](running-session-server/architecture.md) 「이벤트 (후보)」 |
-| 지금 얽힌 코드 | [running-session-server/migration.md](running-session-server/migration.md) 「지금 얽힌 곳 (11-24 기준)」 |
+| 테이블·S3 객체·예약 작업 종류의 주인 | [running-session-service/architecture.md](running-session-service/architecture.md) 「데이터 주인」 |
+| 서비스 사이 이벤트 후보 | [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」 |
+| 지금 얽힌 코드 | [running-session-service/migration.md](running-session-service/migration.md) 「지금 얽힌 곳 (11-24 기준)」 |
 | 앱 워크로드 · 클러스터 · 비용 | [eks.md](eks.md) |
-| 단계 진행 상태 | [running-session-server/README.md](running-session-server/README.md) 「진행 단계」 |
+| 단계 진행 상태 | [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 |
 
 > 주소·비밀번호·키·버킷 ARN은 적지 않는다 — Parameter Store 이름까지만.
 
@@ -41,10 +41,10 @@
 | 무엇 | 지금 | 설계에 준 영향 |
 |---|---|---|
 | test 배포 | `dev` push → 단위 테스트 → 이미지 → E2E(앱 한 대 — 다중 인스턴스 E2E는 로컬, D-86) → SSM으로 **EC2 한 대**에서 `docker stop -t 30`(SIGTERM, 30초 뒤 SIGKILL) · `docker rm` 뒤 `docker run --stop-timeout 30 --network host`, health 확인(`/actuator/health`, 5초 × 30회), 실패하면 앞 이미지로 (`backend-ci-cd.yml`) | dev 머지마다 컨테이너가 바뀌어 test의 WS가 끊긴다(graceful 끝에 `1001`, F9) — 부하 시험 대상으로 쓰지 않는다 |
-| prod 배포 | `main` push → `bootJar -x test`(테스트 안 돌림) → ECR → Parameter Store `DEPLOY_IMAGE_URI` → 인스턴스 새로 고침(Rolling, 최소 정상 100%, 최대 200%, 워밍업 600초), 자동 롤백 설정 없음 (`backend-cd-prod.yml`). 시작 템플릿 사용자 데이터는 저장소 밖 | 배포마다 인스턴스가 모두 바뀌어 살아 있는 WS가 한 번씩 끊긴다 — [rationale](running-session-server/rationale.md) 「G1 배포 결합」 |
-| 이미지 | Dockerfile 하나, 기반 `eclipse-temurin:21-jre`(태그), `sh -c "exec java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -jar"` — 힙 비율만 환경변수(기본 50, F8), `exec`라 java가 PID 1이다. HEALTHCHECK 없음. CI는 `linux/amd64`로만 빌드한다(두 배포 워크플로의 `platforms`) | SIGTERM이 java에 닿아 graceful 종료(F9)가 돈다. `--memory` 제한이 없어 힙 비율은 서버 전체 메모리 기준이다 — 값은 [migration](running-session-server/migration.md) 「정하지 않은 것」 4 |
+| prod 배포 | `main` push → `bootJar -x test`(테스트 안 돌림) → ECR → Parameter Store `DEPLOY_IMAGE_URI` → 인스턴스 새로 고침(Rolling, 최소 정상 100%, 최대 200%, 워밍업 600초), 자동 롤백 설정 없음 (`backend-cd-prod.yml`). 시작 템플릿 사용자 데이터는 저장소 밖 | 배포마다 인스턴스가 모두 바뀌어 살아 있는 WS가 한 번씩 끊긴다 — [rationale](running-session-service/rationale.md) 「G1 배포 결합」 |
+| 이미지 | Dockerfile 하나, 기반 `eclipse-temurin:21-jre`(태그), `sh -c "exec java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -jar"` — 힙 비율만 환경변수(기본 50, F8), `exec`라 java가 PID 1이다. HEALTHCHECK 없음. CI는 `linux/amd64`로만 빌드한다(두 배포 워크플로의 `platforms`) | SIGTERM이 java에 닿아 graceful 종료(F9)가 돈다. `--memory` 제한이 없어 힙 비율은 서버 전체 메모리 기준이다 — 값은 [migration](running-session-service/migration.md) 「정하지 않은 것」 4 |
 | 설정 · 비밀값 | 접속값 · 비밀값은 `application.properties`에 `${VAR}`로만 둔다. test 배포는 `/runiverse/test` 아래를 **재귀로 전부** 읽어 이름 끝만 키로 env 파일을 만든다(여러 줄 값 거부 — PEM은 `/runiverse/files/{test\|deploy}/`). prod는 시작 템플릿 사용자 데이터가 `/runiverse/deploy`로 같은 일을 하는 것으로 본다 — 저장소 밖이라 「확인할 운영 값」 | 컨테이너가 그 경로의 비밀값을 모두 받는다 — 「설정 · 비밀값」 |
-| 종료 | `server.shutdown=graceful`, 대기 상한 `SHUTDOWN_TIMEOUT`(기본 20초) — SIGTERM 뒤 받은 REST 요청 · 강제 종료 워커를 마치고 내려간다. WS는 기다리지 않고 끝에 `1001`로 닫고, 열린 SSE는 끝나길 기다린다. WS를 미리 나눠 닫는 드레이너는 없다(F9) | ASG는 등록 해제가 SIGTERM보다 먼저라 나눠 닫기 · SSE 먼저 완료는 EKS에서 한다 — D-85, [runtime.md](running-session-server/runtime.md) 「계획 종료」 |
+| 종료 | `server.shutdown=graceful`, 대기 상한 `SHUTDOWN_TIMEOUT`(기본 20초) — SIGTERM 뒤 받은 REST 요청 · 강제 종료 워커를 마치고 내려간다. WS는 기다리지 않고 끝에 `1001`로 닫고, 열린 SSE는 끝나길 기다린다. WS를 미리 나눠 닫는 드레이너는 없다(F9) | ASG는 등록 해제가 SIGTERM보다 먼저라 나눠 닫기 · SSE 먼저 완료는 EKS에서 한다 — D-85, [runtime.md](running-session-service/runtime.md) 「계획 종료」 |
 | health | `/actuator/health` 기본 집계 — DB·Redis 포함(진단용). `/actuator/health/liveness`(`livenessState`) · `/readiness`(`readinessState`) — 둘 다 DB·Redis를 보지 않는다(F6). 관리 포트는 없다. 세 경로 모두 공개 포트에서 인증 없이 열리고(`SecurityConfig`), ALB 리스너 규칙은 `/actuator/health`만 통과시킨다(그룹 경로는 규칙 2에 403) | 대상 그룹 검사 경로를 readiness로 바꿔야 DB·Redis 장애가 인스턴스 교체로 번지지 않는다 — 코드 배포 뒤에 바꾼다(먼저 바꾸면 없는 경로를 검사한다, 「확인할 운영 값」). ASG(ELB 방식)는 대상 그룹 판정을 따라 경로를 따로 고를 수 없어 EC2에서는 이 하나로 트래픽 · 교체를 같이 판단한다 — readiness가 DOWN인 때는 기동 중(유예 600초)과 종료 중뿐이다. 재시작 판단을 liveness로 나누는 것은 EKS에서 한다(livenessProbe). Redis가 멈추면 기존 health는 15초 넘게 답하지 않고 readiness는 바로 UP이다(11-25 확인) |
 | 메트릭 | Micrometer → `/actuator/prometheus`, 공통 태그 `application=running-service`. Gauge 0개 — WS·SSE 연결 수가 없다 | 연결 게이지는 검증·자동 확장 전에 만든다 |
 | 추적 · 로그 상관 | 추적 없음. `RequestIdFilter`가 요청마다 UUID를 새로 만든다(들어온 ID를 읽지 않음). MDC(`requestId`·`userId`)는 HTTP 필터에서만 넣어 WS 메시지·Redis 구독·Kafka 수신 로그에는 없다 | D-55, 「관측」 |
@@ -60,7 +60,7 @@
 |---|---|---|
 | 엔진 · 크기 | RDS PostgreSQL 18, 단일 AZ, 스토리지 100 GiB(자동 조정) — 그대로 | RDS PostgreSQL 18, `db.t4g.small`, gp3 20 GiB, 단일 AZ — 제안 |
 | 붙는 쪽 | 메인 + Debezium | 러닝 세션 서버 + Debezium. 메인은 붙지 않는다 |
-| 더하는 것 | 메인 사본 — `running_records` · `running_segments`(받은 번호, D-90) · `running_splits` · `running_combos`(메인 번호, D-92), 진행표 `saga_instances`(D-89) ([architecture](running-session-server/architecture.md) 「메인 사본과 반영」). 결과는 지금 `inbox_events`로 거른다 | 세션 테이블 전부([architecture](running-session-server/architecture.md) 「데이터 주인」), `outbox_events`, inbox, `cdc_heartbeats` |
+| 더하는 것 | 메인 사본 — `running_records` · `running_segments`(받은 번호, D-90) · `running_splits` · `running_combos`(메인 번호, D-92), 진행표 `saga_instances`(D-89) ([architecture](running-session-service/architecture.md) 「메인 사본과 반영」). 결과는 지금 `inbox_events`로 거른다 | 세션 테이블 전부([architecture](running-session-service/architecture.md) 「데이터 주인」), `outbox_events`, inbox, `cdc_heartbeats` |
 | 스키마 | 손으로 쓴 SQL — 지금처럼 | Flyway — 정함 (D-56). 언제 들일지는 migration 「정하지 않은 것」 |
 | 파라미터 그룹 | `runiverse-backend-deploy-postgres18` (논리 복제 켬) | 새 사용자 정의 그룹 — 논리 복제, `rds.force_ssl=1` |
 | Multi-AZ | 정하지 않음 — [cdc.md](cdc.md) 「정하지 않은 것」 6 | 같음 |
@@ -70,14 +70,14 @@
 
 ## Redis
 
-**상태** — 정함 (D-49): 서비스마다 EC2 한 대, 둘 다 같은 설정. 나누는 근거는 [rationale](running-session-server/rationale.md) 「G2 Redis 연결 · 실패 영역 공유」, 검증은 [verification](running-session-server/verification.md) 「핵심 시나리오 SC1–SC7」(SC4)·「플랫폼 검증 R1–R9」(R4).
+**상태** — 정함 (D-49): 서비스마다 EC2 한 대, 둘 다 같은 설정. 나누는 근거는 [rationale](running-session-service/rationale.md) 「G2 Redis 연결 · 실패 영역 공유」, 검증은 [verification](running-session-service/verification.md) 「핵심 시나리오 SC1–SC7」(SC4)·「플랫폼 검증 R1–R9」(R4).
 
 | 설정 | 값 | 이유 |
 |---|---|---|
 | 지속성 | `appendonly yes`, `appendfsync everysec` | 죽어도 러닝 상태가 남는다 — 지금 운영 Redis와 같다 (D-01, [load_test/RESULTS.md](../../load_test/RESULTS.md) 「AOF 적용 후 재검증 (run 18)」) |
 | 메모리가 찰 때 | `maxmemory-policy noeviction` (제안) | 트랙을 조용히 지우지 않고 쓰기 오류로 드러낸다 — 지금 운영 값은 확인한다 |
 | 대수 | 각 한 대 — 단일 장애점을 받아들인다 | 예산 (D-48). 복제본·자동 장애 조치 없음 |
-| 접근 | 보안 그룹으로 자기 서비스만 | 세션이 메인 블랙리스트를 읽을지는 [architecture](running-session-server/architecture.md) 「인증」 |
+| 접근 | 보안 그룹으로 자기 서비스만 | 세션이 메인 블랙리스트를 읽을지는 [architecture](running-session-service/architecture.md) 「인증」 |
 
 ### 키 · 채널 주인
 
@@ -99,7 +99,7 @@
 | 채널 `match:room:{방}` · `match:stream:supersede` · `notification:user` | `MatchEventRedisAdapter` · `MatchSupersedeRedisAdapter` · `UserNotificationRedisAdapter` | 메인 | 정함 (D-49) |
 
 - **pub/sub은 서비스를 넘지 않는다** — 채널은 그 서비스 Redis에만 있다. 서비스 사이는 Kafka다([README.md](README.md) 「통신 — 어디로 무엇이 지나가는가」). 새 채널도 같은 인스턴스 갈아타기·다른 인스턴스 재연결·늦은 종료를 따진다 — 레이어 규칙 ([docs/architecture.md](../architecture.md)) 「다중 인스턴스」.
-- **세션 키·채널에는 접두어를 붙인다**(이름은 「새 이름」) — 세션 Redis는 dev compose부터 따로 두지만(D-78) 옛 엔진의 `running:*`와 이름이 겹치지 않게 한다. 세션은 자기 연결 팩토리와 리스너 컨테이너를 쓴다 — [migration](running-session-server/migration.md) 「원격처럼」.
+- **세션 키·채널에는 접두어를 붙인다**(이름은 「새 이름」) — 세션 Redis는 dev compose부터 따로 두지만(D-78) 옛 엔진의 `running:*`와 이름이 겹치지 않게 한다. 세션은 자기 연결 팩토리와 리스너 컨테이너를 쓴다 — [migration](running-session-service/migration.md) 「원격처럼」.
 - **키를 옮기지 않는다** — 전환은 진행 중 방이 0인 조용한 시간에 하고(D-78) 새 엔진 방은 처음부터 세션 Redis에 쓴다. 옛 엔진 방의 `running:*`는 방과 함께 끝나고 TTL(`running-track.ttl=7h`)로 사라진다. 옛 엔진을 지우기 전(M8)에 메인 Redis에 `running:*`가 남지 않았는지 본다.
 - **Redis 서버를 바꿔 끼울 때는 SQL로 활성 방 0을 확인한 때에만 한다** — 매칭 마지막 슬롯(22:00)의 강제 종료는 04:00(`match.force-finish-offset=6h`)이지만 초대 방은 23:59까지 시작해 05:59까지 갈 수 있고(`OpenInviteRoomHandler`), 강제 종료도 남은 러너가 있으면 1분 뒤로 다시 걸린다(F3, D-83) — 시간대로 정하지 않는다. 메인 Redis는 데이터를 옮긴다(AOF·RDB 복사) — 비우면 리프레시 토큰이 사라져 다시 로그인해야 하고, 블랙리스트가 사라져 폐기한 토큰이 만료까지 통한다.
 - **앱 서버를 모두 오래 내리는 점검은 활성 방 0일 때 한다** — 뛰던 러너의 트랙(`running:track:*`)과 콤보(`running:combo:*`)는 마지막 좌표부터 7시간(`running-track.ttl`) 뒤 지워지고, 강제 종료는 시작 + 6시간 + 7시간을 넘긴 알람에서 한 번만 끝내 본다(D-83 결정 3 '상한'). 그 사이 앱 서버가 없으면 트랙이 사라져 기록 없이 상태만 확정된다. 백업(AOF · RDB 복사)으로는 살리지 못한다. 따라 할 순서(확인 SQL · 만료 늘리기 · 점검 뒤 확인)는 [operations/maintenance-checklist.md](../operations/maintenance-checklist.md)에만 둔다.
@@ -107,7 +107,7 @@
 
 ## 러닝 DB CDC
 
-**상태** — 정함 (D-24: 두 번째 커넥터·슬롯). 절차는 [cdc.md](cdc.md) 「새 환경에 CDC를 붙이는 순서」를 그대로 따르고, 아래는 **서비스 DB 커넥터와 다른 것만** 적는다. 만들고 검증하면 cdc.md 「환경」 표에 열을 더하고 이 절은 링크로 줄인다. 검증은 [verification](running-session-server/verification.md)의 SC6(결과 복제)·R5(브로커·Connect 정지).
+**상태** — 정함 (D-24: 두 번째 커넥터·슬롯). 절차는 [cdc.md](cdc.md) 「새 환경에 CDC를 붙이는 순서」를 그대로 따르고, 아래는 **서비스 DB 커넥터와 다른 것만** 적는다. 만들고 검증하면 cdc.md 「환경」 표에 열을 더하고 이 절은 링크로 줄인다. 검증은 [verification](running-session-service/verification.md)의 SC6(결과 복제)·R5(브로커·Connect 정지).
 
 | 단계 | 다른 것 |
 |---|---|
@@ -115,7 +115,7 @@
 | 2. Kafka | 같은 Connect 워커라 계정 `{env}.debezium`·Connect 내부 토픽·그룹은 그대로다. 결과 토픽과 새 heartbeat 토픽의 `WRITE` `DESCRIBE`만 더한다 — 이름은 「새 이름」 |
 | 3. Connect | 새로 설치하지 않는다. 러닝 DB 비밀번호·주소를 담은 시크릿 파일 하나를 더한다. prod: 러닝 DB 보안 그룹이 Kafka EC2 보안 그룹의 5432를 허용, `sslmode=require`(인증서 확인은 cdc.md 「정하지 않은 것」 7과 같이). test: 메모리부터 본다(「test 환경」) |
 | 4. 커넥터 | `infra/kafka/connectors/{env}-outbox.json`을 복사해 이름·`database.dbname`·`slot.name`·시크릿 참조·**`topic.prefix`**를 바꾼다. heartbeat 토픽은 `{env}.debezium-heartbeat.<topic.prefix>`라 prefix가 같으면 서비스 DB 커넥터와 겹친다. prefix를 바꾸면 predicate 패턴(`<prefix>\.public\.outbox_events`)도 바꾸고, 스키마가 `public`이 아니면 `table.include.list`도 바꾼다. 컬럼 매핑(헤더 `id`·key·`topic`·문자열 value)은 그대로 — 메인 inbox 코드를 다시 쓴다 |
-| 5. 검증 | cdc.md 「검증 — 테스트가 못 보는 것」 표 + 결과가 메인 사본에 반영되고 대조 누락이 0 ([consistency](running-session-server/consistency.md) 「대조」) |
+| 5. 검증 | cdc.md 「검증 — 테스트가 못 보는 것」 표 + 결과가 메인 사본에 반영되고 대조 누락이 0 ([consistency](running-session-service/consistency.md) 「대조」) |
 | 6. 알람 | prod: CloudWatch 슬롯 지연 경보를 러닝 DB에 하나 더(`OldestReplicationSlotLag` → SNS `runiverse-prod-alerts`). test: 없음 — cdc.md 「정하지 않은 것」 3 |
 | 7. 앱 | 커넥터를 먼저 붙이고 결과 아웃박스를 켠다(`snapshot.mode=no_data`) — 반대면 그 사이 결과가 나가지 않는다 |
 
@@ -135,7 +135,7 @@
 
 | 버킷 (설정 키 `storage.s3.*`) | 지금 앱이 하는 일 | 목표 — 쓰는 쪽 | 목표 — 읽는 쪽 |
 |---|---|---|---|
-| user-assets (`user-asset-bucket`) | 프로필·배경 업로드 서명, 보기 URL | 메인 | 메인. 세션이 참가자 프로필 URL을 직접 서명할지는 정하지 않음 ([runtime.md](running-session-server/runtime.md) 「정하지 않은 것」 4) |
+| user-assets (`user-asset-bucket`) | 프로필·배경 업로드 서명, 보기 URL | 메인 | 메인. 세션이 참가자 프로필 URL을 직접 서명할지는 정하지 않음 ([runtime.md](running-session-service/runtime.md) 「정하지 않은 것」 4) |
 | gps-tracks (`gps-track-bucket`) | 끝낼 때 원본 트랙 저장만(`GpsTrackS3Adapter.save`) — 읽는 코드 없음 | 세션만 | 없음 |
 | record-cards (`record-card-bucket`) | 사진 업로드 서명·보기 URL | 앱(메인이 서명) | 메인, AI(`image_key`) |
 | 음악 (`music-bucket` = `S3_MUSIC_BUCKET`) | 보기 URL 서명만 | AI | 메인 (8-1 보기 URL) |
@@ -152,12 +152,12 @@
 | 경로 (제안) | 받는 쪽 | 담는 것 |
 |---|---|---|
 | `/runiverse/{test\|deploy}/*` | 메인 | 지금 그대로 |
-| `/runiverse/session/{test\|deploy}/*` | 세션 | 러닝 DB·세션 Redis 접속, Kafka 계정 `{env}.running-session-server`, gps-tracks 버킷, JWT 검증 키 |
+| `/runiverse/session/{test\|deploy}/*` | 세션 | 러닝 DB·세션 Redis 접속, Kafka 계정 `{env}.running-session-service`, gps-tracks 버킷, JWT 검증 키 |
 | `/runiverse/files/{test\|deploy}/` | 둘 다 | Kafka CA(PEM) — 지금 그대로 |
 | AI | AI 쪽 | — |
 
 - **세션 경로를 지금 경로 밖에 두는 이유** — test 배포는 `/runiverse/test` 아래를 재귀로 읽고 이름 끝만 키로 쓴다. `/runiverse/test/session/REDIS_HOST`를 두면 메인 env 파일에 들어가 메인의 `REDIS_HOST`를 덮어쓴다. EKS로 옮길 때 메인도 자기 경로로 나눌지는 eks.md.
-- **세션은 메인의 비밀값을 받지 않는다** — OAuth(Kakao·Google·Apple), FCM, SES, `ADMIN_KEY`, JWT 서명 비밀값. 세션은 JWT 공개 키만 받는다(D-30, 제안). 그 전 임시안 동안은 HS256 비밀값을 검증에만 쓴다 — [architecture](running-session-server/architecture.md) 「인증」.
+- **세션은 메인의 비밀값을 받지 않는다** — OAuth(Kakao·Google·Apple), FCM, SES, `ADMIN_KEY`, JWT 서명 비밀값. 세션은 JWT 공개 키만 받는다(D-30, 제안). 그 전 임시안 동안은 HS256 비밀값을 검증에만 쓴다 — [architecture](running-session-service/architecture.md) 「인증」.
 - **새 변수는 그 변수를 읽는 버전보다 먼저 넣는다** — 기본값 없는 변수는 없으면 기동하지 않는다([kafka.md](kafka.md) 「running-service 접속 설정」).
 - **Kafka CA는 파일 경로만 바뀐다** — 지금은 `/app/config/kafka-ca.crt` 읽기 전용 마운트([kafka.md](kafka.md) 「CA 인증서 배포」). 세션에도 같은 클러스터의 CA를 넣고, EKS에서 경로가 바뀌면 `KAFKA_SSL_CA_LOCATION`만 바꾼다.
 
@@ -169,7 +169,7 @@
 |---|---|---|
 | 추적 | OTel Java 에이전트를 실행 때 붙인다(`JAVA_TOOL_OPTIONS`) — 빌드를 바꾸지 않는다. Boot 4.1·Tomcat 11 동작은 test에서 먼저 본다 | 정함 (D-55) |
 | 서비스 사이 추적 | 아웃박스 두 곳(서비스 DB·러닝 DB)에 traceparent 컬럼 → 커넥터가 헤더로 싣는다. Redis pub/sub 본문·WS 세션은 직접 넘긴다 | 제안 — 나중 |
-| 앱 메트릭 | 세션도 `/actuator/prometheus`, 공통 태그 `application`은 자기 이름. 관리 포트로 연다 — [migration](running-session-server/migration.md) 「선행 조건」. 연결 게이지·끝내기 단계 타이머·inbox 건너뜀·보관 수(D-51) | 제안 |
+| 앱 메트릭 | 세션도 `/actuator/prometheus`, 공통 태그 `application`은 자기 이름. 관리 포트로 연다 — [migration](running-session-service/migration.md) 「선행 조건」. 연결 게이지·끝내기 단계 타이머·inbox 건너뜀·보관 수(D-51) | 제안 |
 | 로그 | ECS JSON. EKS에서는 stdout(`logging.structured.format.console=ecs`)만 쓰고 파일을 쓰지 않는다. MDC에 `roomId`·`userId`·WS 세션 ID를 WS·Kafka 경로에서도 넣는다. 세션 도메인 태그는 [logging-convention.md](../logging-convention.md)를 따른다 | 제안 |
 | 인프라 | Redis EC2마다 redis_exporter + node_exporter, Kafka 컨슈머 지연, Debezium JMX(`MilliSecondsBehindSource`·`QueueRemainingCapacity`), CloudWatch(ALB·RDS·CPU 크레딧) | 제안 — Kafka 쪽은 [kafka.md](kafka.md) 「정하지 않은 것」 4 |
 | 경보 | 클러스터·Prometheus가 죽어도 울려야 하는 것은 CloudWatch → SNS `runiverse-prod-alerts`: RDS 두 곳의 슬롯 지연·CPU·연결 수, ALB 5xx·비정상 대상. inbox 건너뜀·보관 알람은 D-51 | 제안 |
@@ -181,7 +181,7 @@
 - **러닝 DB 자리는 정하지 않음** — (가) 같은 test PostgreSQL에 데이터베이스 하나 더: 새 EC2가 없고 논리 복제가 이미 켜져 있다. WAL은 클러스터 하나라 슬롯이 둘이어도 상한(5GB)이 디스크를 지킨다. 대신 디스크·메모리를 Kafka와 나누고 절차가 prod(RDS)와 다르다. (나) test RDS: prod와 절차가 같고 비용이 든다.
 - **(가)면 먼저 볼 것** — 남은 메모리(Connect 힙 최대 1GB가 이미 올라가 있다), 루트 디스크 남은 양, 두 슬롯의 지연(test는 알람이 없다).
 - **세션 Redis는 compose에 따로 둔다** — 정함 (D-75, D-76): 메인 · 세션 Redis 둘.
-- **dev는 루트 compose에 Kafka + Debezium을 둔다** — 정함 (D-78). 방 확정 · 참가자 결과가 로컬에서도 실제로 오간다([running-session-server/migration.md](running-session-server/migration.md) 「앱 모양」).
+- **dev는 루트 compose에 Kafka + Debezium을 둔다** — 정함 (D-78). 방 확정 · 참가자 결과가 로컬에서도 실제로 오간다([running-session-service/migration.md](running-session-service/migration.md) 「앱 모양」).
 - **앱도 compose로 같은 EC2에 둔다** — 정함 (D-75, D-76). test EC2를 `t3.large`(8GB)로 키우고 메인 · 세션 · Redis 둘을 compose로 더한다(AI 서버는 넣지 않는다). docker compose 플러그인을 설치하고, 키운 뒤 남는 메모리 · 디스크를 확인한다.
 - **부하 시험 구성** — [load_test/msa/RUNBOOK.md](../../load_test/msa/RUNBOOK.md) 「1. 준비」.
 
@@ -191,12 +191,12 @@
 
 | 대상 | 후보 | 상태 |
 |---|---|---|
-| 세션 Kafka 계정 | `{env}.running-session-server` | 제안 (D-61) |
+| 세션 Kafka 계정 | `{env}.running-session-service` | 제안 (D-61) |
 | 결과 토픽 (세션 → 메인) | `{env}.running-session.participant-result` — 참가자 결과와 방 콤보를 방 ID key로 담아 한 방 안의 순서를 지킨다(D-91 · D-92). 구간을 실어 한 건이 1 MB에 닿을 수 있어 압축 · 토픽 · 프로듀서 한도를 함께 정한다 | 제안 (D-91) · 이벤트는 정함 (D-72 · D-92) |
 | 탈퇴 정리 토픽 | `{env}.running-session.account-cleanup.requested`(메인 → 세션) · `…completed`(세션 → 메인), 사용자 ID key | 제안 (D-91) · 이벤트는 정함 (D-89 · D-93) |
 | 사용자 변경 토픽 (메인 → 세션) | `{env}.user.changed` — 사용자 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-72) |
 | 넘기기 토픽 (메인 → 세션) | `{env}.running-room.confirmed` — 방 ID key | 이름 정하지 않음 · 이벤트는 정함 (D-71) |
-| 컨슈머 그룹 | 메인 `{env}.running-service.running-results` · 세션 `{env}.running-session-server.<용도>` | 정하지 않음 |
+| 컨슈머 그룹 | 메인 `{env}.running-service.running-results` · 세션 `{env}.running-session-service.<용도>` | 정하지 않음 |
 | DLT | `{topic}.{group}.dlt`(D-51) — `{env}`는 토픽 쪽에 한 번만 | 정하지 않음 (DLT vs 보관 테이블) |
 | ACL | `{env}.debezium`: 결과 · 탈퇴 정리 요청 · 완료 · 방 확정 · 사용자 변경 토픽과 새 heartbeat 토픽 `WRITE` `DESCRIBE` / 메인: 결과 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 자기 DLT `WRITE` / 세션: 받는 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 세션 inbox에 DLT를 두면 자기 DLT `WRITE`(D-51) — 그 밖의 직접 발행 권한은 주지 않는다 | 제안 |
 | 파티션 수 | 만들 때 정하고 바꾸지 않는다([kafka.md](kafka.md) 「토픽」) | 정하지 않음 |
@@ -214,9 +214,9 @@
 
 | 무엇 | 읽는 법 | 쓰는 곳 | 값 (날짜) |
 |---|---|---|---|
-| ALB 유휴 시간 제한 | `aws elbv2 describe-load-balancer-attributes` | [runtime.md](running-session-server/runtime.md) 「연결 시간 제한 사슬」 | — |
+| ALB 유휴 시간 제한 | `aws elbv2 describe-load-balancer-attributes` | [runtime.md](running-session-service/runtime.md) 「연결 시간 제한 사슬」 | — |
 | 대상 그룹 등록 취소 지연 · health 검사 경로·주기·임계 · 분산 방식 | `describe-target-groups` · `describe-target-group-attributes` | 선행 수정 F6(코드 배포 뒤 test · prod 검사 경로를 `/api/v1/actuator/health/readiness`로 바꾼다) · F9, [eks.md](eks.md) 「계획 종료」 | — |
-| 리스너 규칙 (health 허용·actuator 403·옛 경로 404) | `describe-rules` | [architecture](running-session-server/architecture.md) 「공개 경로」 | — |
+| 리스너 규칙 (health 허용·actuator 403·옛 경로 404) | `describe-rules` | [architecture](running-session-service/architecture.md) 「공개 경로」 | — |
 | ASG health 종류(ELB·EC2)·유예·최소/원하는/최대·조정 정책 | `aws autoscaling describe-auto-scaling-groups` · `describe-policies` | F9, 비교군 A | EC2 + ELB, 유예 600초, 원하는 1 · 최소–최대 1–2, 조정 정책은 읽지 않음 (11-25) |
 | 배포 기록 (약 6주 보관) | `describe-scaling-activities` | RUNBOOK 「0. 운영 증거」 | [RESULTS](../../load_test/msa/RESULTS.md) 「0. 운영 증거」 (11-25) |
 | 시작 템플릿 — `docker run` 정지 시간(`--stop-timeout`, 앱 `SHUTDOWN_TIMEOUT` 20초보다 길게 — test 배포와 같은 30초)·로그 마운트, env 파일을 만드는 방식 | `describe-launch-template-versions` | F9(D-85), 「설정 · 비밀값」 | — |
@@ -237,5 +237,5 @@
 5. **러닝 DB WAL 상한 · 스토리지** — 20 GiB에 맞는 `max_slot_wal_keep_size` 값과 스토리지 자동 조정을 켤지.
 6. **토픽 이름 · 파티션 수** (D-72 · D-89 · D-92) — 「새 이름」의 후보에서 고른다. 파티션은 만든 뒤 바꾸지 않는다.
 7. ~~로컬에서 결과 이벤트 받기~~ — **정했다 → D-78**: 루트 compose에 Kafka + Debezium.
-8. **세션이 메인 블랙리스트를 읽을지** — [architecture](running-session-server/architecture.md) 「인증」에서 정한다. 정하면 「Redis」의 접근 행과 키 표의 블랙리스트 행을 고친다.
+8. **세션이 메인 블랙리스트를 읽을지** — [architecture](running-session-service/architecture.md) 「인증」에서 정한다. 정하면 「Redis」의 접근 행과 키 표의 블랙리스트 행을 고친다.
 9. **세션 inbox(방 확정 · 사용자 변경)도 DLT를 둘지** — D-51은 메인이 받는 결과 이벤트만 정했다. 두면 「새 이름」의 세션 ACL에 자기 DLT `WRITE`가 붙는다.

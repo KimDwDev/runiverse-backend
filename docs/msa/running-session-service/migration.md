@@ -28,7 +28,7 @@
 `정함 (D-22, D-47, D-62, D-78)` — 지금 코드는 지우지 않고, 같은 저장소에 별도 앱을 새로 만들어 compose와 test에서 검증한 뒤 별도 저장소로 옮기고 운영을 전환한다. 단계는 「단계 M0–M9」.
 
 - **지우지 않고 옆에 새로 만든다** — 지금 러닝 세션 코드(이하 옛 엔진)는 M7까지 운영을 맡고 M8에 지운다.
-- **처음부터 따로 띄운다** — 새 코드는 루트의 `running-session-server/`에 별도 Spring Boot 앱으로 만든다. 모놀리스 안에서 호스팅하지 않는다(D-78).
+- **처음부터 따로 띄운다** — 새 코드는 루트의 `running-session-service/`에 별도 Spring Boot 앱으로 만든다. 모놀리스 안에서 호스팅하지 않는다(D-78).
 - **애그리거트를 쪼개지 않고 새로 만든다** — 매칭과 러닝은 한 애그리거트다(「지금 얽힌 곳 (11-24 기준)」). 메인 쪽은 넘기기 이벤트를 쓰고 결과를 받는 일만 더한다.
 - **선행 수정은 모놀리스에 먼저** — 「선행 수정 F1–F9」. 새 엔진의 끝내기도 같은 구조다(D-63, D-82).
 
@@ -80,7 +80,7 @@
 ```text
 runiverse-backend/
 ├── running-service/            메인 + 옛 엔진 — 지금 그대로
-├── running-session-server/     새 러닝 세션 앱 (Spring Boot, 자기 build.gradle · Dockerfile)
+├── running-session-service/     새 러닝 세션 앱 (Spring Boot, 자기 build.gradle · Dockerfile)
 │   └── src/main/java/com/runiverse/running_session/
 │       └── presentation · application · domain · infrastructure
 ├── compose.yml                 dev — 두 앱 + Postgres 둘 + Redis 둘 + Kafka · Debezium + 경로 프록시
@@ -90,7 +90,7 @@ runiverse-backend/
 | compose 서비스 | 포트 (예) | 비고 |
 |---|---|---|
 | 메인 `running-service` | 8080 | |
-| 세션 `running-session-server` | 8090 | 8081은 관리 포트(「선행 조건」) |
+| 세션 `running-session-service` | 8090 | 8081은 관리 포트(「선행 조건」) |
 | 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS · (정하면) 확정 뒤 이탈 → 세션, 나머지(6-1 · 6-2 포함, D-92) → 메인 ([architecture.md](architecture.md) 「공개 경로」). 메인 엔진 스위치가 옛 엔진이면 러닝 WS도 메인으로 보낸다 — 세션에 엔진이 생기는 M3에서 스위치와 함께 바꾼다 |
 | Postgres 둘 | | 서비스 DB · 러닝 DB |
 | Redis 둘 | | 메인 · 세션 (D-49) |
@@ -121,7 +121,7 @@ runiverse-backend/
 | 1 | 세션 앱 → 메인 import 금지 — 별도 Gradle 프로젝트라 의존할 수 없다(D-78) | 추출이 다시 쓰기가 되는 것 |
 | 2 | 메인 → 세션 앱 import 금지 — 별도 프로젝트라 의존할 수 없다(D-78). 메인은 이벤트 계약과 허용 목록 클라이언트로만 닿는다 | 메인이 세션 안쪽에 기대는 것 |
 | 3 | 옛 엔진 목록(검사가 읽는 파일)의 클래스를 새 파일이 import하면 위반 | 옛 엔진을 지울 수 없게 되는 것 |
-| 4 | 옛 엔진 목록의 파일을 고친 PR은 `mirrored` 라벨이나 `running-session-server/` 쪽 변경이 있어야 한다. PR 템플릿에 체크 상자를 더한다 | 한 엔진만 고치는 것(「병행 유지」) |
+| 4 | 옛 엔진 목록의 파일을 고친 PR은 `mirrored` 라벨이나 `running-session-service/` 쪽 변경이 있어야 한다. PR 템플릿에 체크 상자를 더한다 | 한 엔진만 고치는 것(「병행 유지」) |
 | 5 | JPQL · SQL 문자열 안의 엔티티 · 테이블 이름도 본다 — 다른 쪽 엔티티를 조인하면 위반 | `loadRanTogether`처럼 import를 피한 결합 |
 | 6 | 서비스 사이 동기 호출 클라이언트는 허용 목록에 있는 것만 | 목록 밖 호출 (D-52) |
 
@@ -250,7 +250,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M1 별도 앱 뼈대 + 루트 compose (D-78)
 
 같은 저장소. 겹치는 EKS 단계: E2.
-- [ ] `running-session-server/` — Spring Boot 앱, 자기 `build.gradle` · Dockerfile, base package `com.runiverse.running_session` — 「앱 모양」
+- [ ] `running-session-service/` — Spring Boot 앱, 자기 `build.gradle` · Dockerfile, base package `com.runiverse.running_session` — 「앱 모양」
 - [ ] 루트 `compose.yml` — 메인 8080 · 세션 8090 · Postgres 둘 · Redis 둘 · Kafka + Debezium · 경로 프록시
 - [ ] 경로 프록시 설정 — architecture 「공개 경로」와 같은 규칙. 단 M1–M2는 메인 엔진 스위치가 옛 엔진이라 러닝 WS(20번 규칙)도 메인으로 보낸다 — M3에서 스위치와 함께 세션으로 돌린다
 - [ ] JWT 검증만(HS256, D-30 임시안 — 측정까지 그대로) · 자기 오류 코드와 WS 오류 변환기. 세션 핸드셰이크는 메인 Redis · DB를 읽지 않는다
@@ -308,7 +308,7 @@ test만. 겹치는 EKS 단계: E5.
 ### M6 별도 저장소로 옮기기
 
 `정함 (D-62, D-78)` — 별도 저장소는 `정함 (D-47)`.
-- [ ] 새 저장소(이름 D-61), `git filter-repo --subdirectory-filter running-session-server`로 이력을 남겨 폴더를 옮긴다
+- [ ] 새 저장소(이름 D-61), `git filter-repo --subdirectory-filter running-session-service`로 이력을 남겨 폴더를 옮긴다
 - [ ] 계약 픽스처를 버전 붙은 산출물(GitHub Packages)로 먼저 내고 양쪽 계약 테스트를 건다
 - [ ] 서비스별 이미지 · ECR · Parameter Store 경로 · CI(테스트 도는 prod 빌드)
 - [ ] 러닝 DB Flyway (D-56)
@@ -383,7 +383,7 @@ test만. 겹치는 EKS 단계: E5.
 |---|---|---|
 | M0 | [metrics-convention.md](../../metrics-convention.md) 「기본 제공과 직접 만드는 것」, load_test/msa PREREG · RESULTS, platform 「확인할 운영 값」 | 새 서버 지표 예정 행(코드가 들어가면 사용 중), 운영 Grafana에 HikariCP(활성 · 대기) 패널 추가 — 0단계에서 풀 기준선을 못 뽑았다, PREREG 동결 · 결과, 관리 포트와 종료 값 |
 | 드레이너를 넣을 때 (EKS, D-85) | [api-spec.md](../../api-spec.md) 5 | `4500`이 계획 종료에도 온다는 메모(계약 그대로, D-42) |
-| M1 | 레이어 규칙 ([docs/architecture.md](../../architecture.md)) 「패키지 구조」 「의존 방향」, spec-check 스킬 | 별도 앱 폴더 `running-session-server/` · base package · 옛 엔진 목록 규칙, 검사 규칙 |
+| M1 | 레이어 규칙 ([docs/architecture.md](../../architecture.md)) 「패키지 구조」 「의존 방향」, spec-check 스킬 | 별도 앱 폴더 `running-session-service/` · base package · 옛 엔진 목록 규칙, 검사 규칙 |
 | M1 | CLAUDE.md | 빌드 · 테스트 명령, 문서 색인 |
 | M2 | api-spec 14장 `서비스 사이 계약 — 메인 ↔ 러닝 세션` (새로) | 이벤트 · 내부 API 본문. architecture 「이벤트 (후보)」 「동기 호출 허용 목록」에는 행과 링크만 남긴다 |
 | M2–M3 | [erd.md](../../erd.md) | `outbox_events` CHECK 값, 임시 「러닝 DB」 장, 메인 쪽 사본 표시(D-68 · D-92 — 구간 · 콤보 포함, FK 대상은 그대로), 번호 규칙(러닝 DB 1,000,000부터, 사본은 받은 번호, D-90), `saga_instances`(D-89) |

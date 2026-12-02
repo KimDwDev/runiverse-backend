@@ -6,8 +6,8 @@
 
 | 무엇 | 어디 |
 |---|---|
-| 근거 G · AG · X와 판정 낱말 | [rationale.md](../../docs/msa/running-session-server/rationale.md) 「근거 순위」 |
-| 비교군 · 시나리오 · 장애 C1–C7 · 부하 L30/L60/L100 · 플랫폼 검증 R1–R9 정의 | [verification.md](../../docs/msa/running-session-server/verification.md) 「비교군」 「핵심 시나리오 SC1–SC7」 「보조 시나리오 SC0 · SC8–SC14」 「플랫폼 검증 R1–R9」 |
+| 근거 G · AG · X와 판정 낱말 | [rationale.md](../../docs/msa/running-session-service/rationale.md) 「근거 순위」 |
+| 비교군 · 시나리오 · 장애 C1–C7 · 부하 L30/L60/L100 · 플랫폼 검증 R1–R9 정의 | [verification.md](../../docs/msa/running-session-service/verification.md) 「비교군」 「핵심 시나리오 SC1–SC7」 「보조 시나리오 SC0 · SC8–SC14」 「플랫폼 검증 R1–R9」 |
 | 지표 정의 / 계산하는 스크립트 | verification 「지표」 / [README.md](README.md) 「지표가 계산되는 곳」 |
 | 실행 순서 · 상태 초기화 · 장애 주입 | [RUNBOOK.md](RUNBOOK.md) |
 | 잰 값 · 무효 회차 · 편차 | [RESULTS.md](RESULTS.md) 「회차 색인」 「편차」 |
@@ -42,7 +42,7 @@
   - 이미지 digest(A′ · B2 메인 · B2 세션)와 하네스 git sha를 RESULTS 「회차 색인」에 적는다.
   - B2 설계 조건을 확인해 적는다 — 회차 전에 모든 방을 세션에 넘겨 둔다(회차 중 당겨 오기 0회, 회차마다 센다), 세션 핸드셰이크 · `RUNNING_START`가 메인을 동기로 부르지 않는다, 메인 → 세션 동기 호출(2-2)을 켰는지와 시간 제한.
   - k6 원시 결과(CSV · summary JSON · 무결성 출력 · 스레드 덤프)를 둘 곳을 정한다 — 없으면 같은 창으로 다시 계산할 수 없다.
-  - 앱 재접속 값이 [runtime.md](../../docs/msa/running-session-server/runtime.md)에 들어왔는지 본다 — 탐침의 재연결 간격에 쓴다. 없으면 탐침 일정(「합친 회차」)대로 둔다.
+  - 앱 재접속 값이 [runtime.md](../../docs/msa/running-session-service/runtime.md)에 들어왔는지 본다 — 탐침의 재연결 간격에 쓴다. 없으면 탐침 일정(「합친 회차」)대로 둔다.
   - verification.md를 같은 날 고정하고, 그 커밋을 위 표에 적는다.
 - **얼리는 때** — 첫 측정 회차 전에 커밋한다. SC0 보정 회차도 측정 회차로 센다. 다음 커밋에서 위 표에 그 커밋 sha와 날짜를 적는다 — 이 표 밖은 고치지 않는다.
 - **얼린 뒤** — 회차마다 이 문서의 sha를 RESULTS 「회차 색인」에 적는다. 규칙을 어기거나 바꾼 회차는 이유와 함께 RESULTS 「편차」에 적는다. 설계를 다시 하면 판 2를 새로 만들어 얼린다. 판 1로 잰 회차는 판 1의 기준으로만 판정한다.
@@ -64,7 +64,7 @@
 7. **WS는 닫힌 모델이고 VU 하나가 러너 하나다** — VU 번호로 두 앱 IP에 나눠 같은 방 러너가 두 인스턴스에 갈라진다(B2는 모두 세션). 소켓 핸들러 안의 REST는 `http.asyncRequest`로 보낸다.
 8. **시간 제한이 결과를 자르지 않게 한다** — REST는 10초다. 끝내기는 ack를 15초 기다린 뒤 2 · 4 · 8 · 16초 간격으로 재시도하고, 성공은 60초까지 센다. `ERROR`(`INTERNAL_SERVER_ERROR` · `RUNNING_TRACK_UNAVAILABLE`)를 받으면 다시 보내고 재시도로 센다. 서버 쪽 ack 지연은 따로 적는다. A′는 F5 기본값(풀 `DB_POOL_MAX_SIZE` 10, 대기 `DB_POOL_CONNECTION_TIMEOUT_MS` 5,000 ms)을 그대로 쓴다. 클라이언트 시간 제한을 서버 시간 제한과 같은 값으로 두지 않는다.
 9. **날씨 스텁** — 운영 `weather.timeout`(2초)과 같은 `WEATHER_STUB_DELAY_MS=2000` 고정이다.
-10. **실제 의존성** — 같은 리전의 실제 S3 버킷을 쓴다. ALB · TLS · ASG는 두지 않고 k6가 인스턴스 IP에 바로 붙는다(D-95) — 'ALB health 실패 → 교체'로 번지는 것은 readiness 프로브 실패로 대신 본다. 컨테이너는 `docker run --stop-timeout 30`으로 띄운다. 앱 재접속 정책은 [runtime.md](../../docs/msa/running-session-server/runtime.md)의 값을 쓴다.
+10. **실제 의존성** — 같은 리전의 실제 S3 버킷을 쓴다. ALB · TLS · ASG는 두지 않고 k6가 인스턴스 IP에 바로 붙는다(D-95) — 'ALB health 실패 → 교체'로 번지는 것은 readiness 프로브 실패로 대신 본다. 컨테이너는 `docker run --stop-timeout 30`으로 띄운다. 앱 재접속 정책은 [runtime.md](../../docs/msa/running-session-service/runtime.md)의 값을 쓴다.
 
 **반복 · 순서**
 11. **남는 회차 n ≥ 3** — 비교군 × 시나리오마다 남기는 회차가 3개 이상이어야 한다.
@@ -125,7 +125,7 @@
 
 | id | 근거 | 비교군 · 창 | 기준 | 성립하면 |
 |---|---|---|---|---|
-| K-SC1-1 | G1 | 0단계 운영 증거 · 종료 창 | 운영 배포 7번([rationale.md](../../docs/msa/running-session-server/rationale.md) 「G1 배포 결합」 11-24 행의 병합 목록 — 10-06은 종료 시각 `추정` · `로그 없음`)의 종료 창에 겹친 진행 중 러닝이 합해서 ≤ 1, 또는 그중 병합이 18–23시인 슬롯 시간 배포 5번의 비정상 러닝 WS 닫힘(1000 · 4001이 아닌 것)이 합해서 0. 목록 밖 재시작(11-19 시작 템플릿 교체)은 보고만 한다 | G1 기각 조건 (가) |
+| K-SC1-1 | G1 | 0단계 운영 증거 · 종료 창 | 운영 배포 7번([rationale.md](../../docs/msa/running-session-service/rationale.md) 「G1 배포 결합」 11-24 행의 병합 목록 — 10-06은 종료 시각 `추정` · `로그 없음`)의 종료 창에 겹친 진행 중 러닝이 합해서 ≤ 1, 또는 그중 병합이 18–23시인 슬롯 시간 배포 5번의 비정상 러닝 WS 닫힘(1000 · 4001이 아닌 것)이 합해서 0. 목록 밖 재시작(11-19 시작 템플릿 교체)은 보고만 한다 | G1 기각 조건 (가) |
 | K-SC1-2 | G1 | A′ · 배포 창 | reconnect_to_started_ms p95 ≤ 2,000 ms · partner_progress_gap_s p95 < 19초(`running-combo.freshness`) · 재전송 뒤 track_gap_s 0 · 배포마다 finish_success ≥ 99.9% · 배치 RTT p95 ≤ 배포 전 창의 2배 | G1 기각 조건 (나) |
 | K-SC1-3 | G1 | 운영 · 얼린 날부터 4주 | 적어 둔 동결 규칙대로 17:30–24:00 운영 배포가 0 | G1 기각 조건 (다) |
 | K-SC1-4 | G1 · AG6 | B0-main · B2(메인만 배포) · 배포 창 | 러너 소켓의 예상 밖 닫힘 0 · 재전송 0점 · 배치 RTT p95가 배포 전 창의 ±10% 안 | B0-main이면 AG6(G1 몫) 지지, B2이면 분리의 배포 격리 확인. 하나라도 어기면 배선 결함이다 — 고치기 전에는 G1 · AG6를 판정하지 않는다 |
@@ -147,7 +147,7 @@
 | id | 근거 | 비교군 · 창 | 기준 | 성립하면 |
 |---|---|---|---|---|
 | K-SC3-1 | G3 | A′ · C1(서비스 DB 블랙홀 120초) | reconnect_success ≥ 99% · 진행 중이던 끝내기가 모두 회복 30초 안에 ack · runs_never_finished 0 | G3 기각 (모놀리스에서 고침) |
-| K-SC3-2 | G3 | 설계 | 고른 분리 설계(방 확정 이벤트, D-71)가 넘겨받은 방의 `RUNNING_START`나 끝내기에서 메인 동기 호출을 하나라도 요구한다. 모르는 방 당겨 오기([architecture.md](../../docs/msa/running-session-server/architecture.md) 「동기 호출 허용 목록」 1)는 세지 않는다 — 매칭 · 초대 방은 `K-SC14-1`(시작 시각에 세션에 없는 방 0)로 보고, 혼자 달리기의 당겨 오기 실패는 보고만 한다 | G3 기각 |
+| K-SC3-2 | G3 | 설계 | 고른 분리 설계(방 확정 이벤트, D-71)가 넘겨받은 방의 `RUNNING_START`나 끝내기에서 메인 동기 호출을 하나라도 요구한다. 모르는 방 당겨 오기([architecture.md](../../docs/msa/running-session-service/architecture.md) 「동기 호출 허용 목록」 1)는 세지 않는다 — 매칭 · 초대 방은 `K-SC14-1`(시작 시각에 세션에 없는 방 0)로 보고, 혼자 달리기의 당겨 오기 실패는 보고만 한다 | G3 기각 |
 | K-SC3-3 | G3 · AG6 | B0 · B2 · C7(메인 JVM kill) · 장애 창 | batch_success 100% · reconnect_success ≥ 99.9% · finish_success 100% · 끝내기 응답의 자기 결과 빠짐 0 · (B2) 확정 뒤 이탈 성공 100% — 결과 조회는 메인 몫이라 세지 않는다(D-92) | 지지 (프로세스 장애 격리) |
 | K-SC3-4 | G3 | B2(넘기기-사본) · C1 | reconnect_success ≥ 99% · finish_success 100% | 지지 (서비스 DB 장애 격리). 실패하면 G3 기각 |
 | K-SC3-5 | G3 | A′ · C1 | readiness 검사를 2번 연속 실패한 인스턴스가 0 | F6 통과 |
@@ -362,5 +362,5 @@ A′ SC9 원시 자료로 run 14 정의(30초 안 ack, 재시도 없음)를 따�
 | K-SC8-2 | 운영 2주 | 운영 슬롯 2주 동안 finish_success ≥ A′의 `K-SC8-1` 회차 값 · 대조에서 I1–I4 어긋남 0 · 배포 때 닫힘 코드는 4500뿐 | E4 | 제안 |
 
 - **얼릴 때** — 행마다 상태 칸의 `제안`을 `채택` 또는 `버림`으로 바꾼다. 버린 행도 지우지 않는다.
-- **인용** — [migration.md](../../docs/msa/running-session-server/migration.md) 「단계 M0–M9」와 [eks.md](../../docs/msa/eks.md) 「도입 단계 E0–E7」의 나가는 조건은 채택한 행만 인용한다.
+- **인용** — [migration.md](../../docs/msa/running-session-service/migration.md) 「단계 M0–M9」와 [eks.md](../../docs/msa/eks.md) 「도입 단계 E0–E7」의 나가는 조건은 채택한 행만 인용한다.
 - **역할이 다르다** — 근거의 판정은 「시나리오별 기준」이 정하고, 단계를 나갈지는 채택한 후보 기준이 정한다.

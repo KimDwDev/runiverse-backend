@@ -6,13 +6,13 @@
 
 | 무엇 | 어디 |
 |---|---|
-| 왜 재는가 · 비교군 · 시나리오 · 지표의 뜻 | [verification.md](../../docs/msa/running-session-server/verification.md) 「원칙」 「비교군」 「지표」 |
+| 왜 재는가 · 비교군 · 시나리오 · 지표의 뜻 | [verification.md](../../docs/msa/running-session-service/verification.md) 「원칙」 「비교군」 「지표」 |
 | 기준 숫자 · 실행 규칙 · 판정 방식 | [PREREG.md](PREREG.md) |
 | 실행 순서 (0단계 운영 증거부터) | [RUNBOOK.md](RUNBOOK.md) |
 | 잰 숫자 | [RESULTS.md](RESULTS.md) |
 | 1차 캠페인 · 그 숫자 | [../README.md](../README.md) · [../RESULTS.md](../RESULTS.md) |
 | 러닝 WebSocket 계약 | [api-spec.md](../../docs/api-spec.md) 5-C · 5-D |
-| 앱 재접속 값 (Flutter) | [runtime.md](../../docs/msa/running-session-server/runtime.md) 「앱 재접속 정책」 |
+| 앱 재접속 값 (Flutter) | [runtime.md](../../docs/msa/running-session-service/runtime.md) 「앱 재접속 정책」 |
 
 > 주소·키·비밀값은 적지 않는다. JWT 비밀값은 파일에서 읽고 출력하지 않는다.
 
@@ -61,7 +61,7 @@
 | 끝낼 때 | 남은 점을 먼저 보내고 `RUNNING_FINISH`. `FINISH_ACK_TIMEOUT_MS` 안에 ack가 없으면 `FINISH_RETRY_BACKOFF_MS`대로 다시 보내고, `FINISH_GIVE_UP_MS`까지 성공으로 센다. 목표 도달로 먼저 온 `RUNNING_FINISHED`도 ack로 받는다 |
 | 예상 못 한 끊김 | `RECONNECT_BACKOFF_MS` 목록대로 다시 붙고 첫 줄로 간다 |
 
-- **앱 값은 환경 변수로만 받는다** — `HEALTH_CHECK_SECONDS` · `RECONNECT_BACKOFF_MS` · `FINISH_ACK_TIMEOUT_MS` · `FINISH_RETRY_BACKOFF_MS` · `FINISH_GIVE_UP_MS` · `RESEND_CHUNK_POINTS`. 앱 값은 정하지 않음 — 노션 프론트 가이드에 있고, [runtime.md](../../docs/msa/running-session-server/runtime.md)의 앱 재접속 표로 옮겨 적는다. 그 전에는 같은 표의 하네스 임시값을 쓰고 회차 색인에 `임시값`이라 적는다. SC1 · SC2 · SC3 측정 회차는 앱 값이 올 때까지 돌리지 않는다(verification 「정하지 않은 것」 3). 어떤 클라이언트 제한도 서버 제한과 같게 두지 않는다 — PREREG 「실행 규칙」.
+- **앱 값은 환경 변수로만 받는다** — `HEALTH_CHECK_SECONDS` · `RECONNECT_BACKOFF_MS` · `FINISH_ACK_TIMEOUT_MS` · `FINISH_RETRY_BACKOFF_MS` · `FINISH_GIVE_UP_MS` · `RESEND_CHUNK_POINTS`. 앱 값은 정하지 않음 — 노션 프론트 가이드에 있고, [runtime.md](../../docs/msa/running-session-service/runtime.md)의 앱 재접속 표로 옮겨 적는다. 그 전에는 같은 표의 하네스 임시값을 쓰고 회차 색인에 `임시값`이라 적는다. SC1 · SC2 · SC3 측정 회차는 앱 값이 올 때까지 돌리지 않는다(verification 「정하지 않은 것」 3). 어떤 클라이언트 제한도 서버 제한과 같게 두지 않는다 — PREREG 「실행 규칙」.
 - **앱 버전 헤더** — `APP_PLATFORM` · `APP_VERSION`을 환경 변수로 받는다. 대상 DB `app_versions`의 최소 버전 이상이어야 한다.
 - **닫힘 분류** — 모든 닫힘을 셋 중 하나로 센다. 서버 코드는 태그로 그대로 남긴다(api-spec 5-C).
 
@@ -86,7 +86,7 @@
 | 표시용 데이터 | `sql/seed-display.sql` | 기록 · 기록 카드 · 알림 · 친구를 가진 표시용 사용자 — REST 읽기가 운영 크기의 데이터를 읽게 한다. 러너와 겹치지 않아 끝내기 INSERT가 읽기 대상을 바꾸지 않는다 |
 | 앱 버전 | 시드 | `app_versions`에 헤더와 맞는 행을 넣는다 — 행이 없으면 핸드셰이크가 500, 최소 버전이 더 높으면 403이다 |
 | 날씨 | `stub/weather-stub.js` | 기본은 고정 2초, SC8만 분포 — 값은 PREREG 「실행 규칙」 9. C5는 `weather-mode.sh`로 응답을 멈춘다 |
-| 넘기기 이벤트 | 시드 | B2 회차는 시드한 방마다 메인 아웃박스에 방 확정을 쓴다(D-71) — 비교군 `넘기기-동기`는 쓰지 않고 시작 · 재연결 때 메인에서 당겨 온다 ([architecture.md](../../docs/msa/running-session-server/architecture.md) 「넘기기」) |
+| 넘기기 이벤트 | 시드 | B2 회차는 시드한 방마다 메인 아웃박스에 방 확정을 쓴다(D-71) — 비교군 `넘기기-동기`는 쓰지 않고 시작 · 재연결 때 메인에서 당겨 온다 ([architecture.md](../../docs/msa/running-session-service/architecture.md) 「넘기기」) |
 | S3 | — | test 버킷에 회차 접두어로 쓰고 회차 뒤 지운다 (RUNBOOK 「3. 상태 초기화」) |
 
 ## 시나리오 · 장애 스크립트
@@ -119,7 +119,7 @@
 |---|---|
 | `sql/verify-integrity.sql` | 유효 러너마다 기록 한 건, 구간 수 = 거리 ÷ 10m, 방이 닫혔다, `RUNNING`으로 남은 참가자 없음, ack를 받은 러너(RUNNER_DONE)마다 기록이 있다(`ack_without_record` = 0, I1) |
 | `analyze/verify-tracks.py` | S3 원본 트랙이 RUNNER_DONE이 보낸 sequence를 모두 담았다 |
-| `sql/reconcile-results.sql` | B2만 — 러닝 DB = 메인 사본의 기록 · 구간 수 · 콤보 수(누락 0, I5), 중복 반영 · 건너뜀 · DLT 수, SC14는 세션 참가자 상태 = 메인 사본(K-SC14-2) ([consistency.md](../../docs/msa/running-session-server/consistency.md) 「대조」) |
+| `sql/reconcile-results.sql` | B2만 — 러닝 DB = 메인 사본의 기록 · 구간 수 · 콤보 수(누락 0, I5), 중복 반영 · 건너뜀 · DLT 수, SC14는 세션 참가자 상태 = 메인 사본(K-SC14-2) ([consistency.md](../../docs/msa/running-session-service/consistency.md) 「대조」) |
 
 검사를 통과하지 못한 회차는 성능 숫자로 쓰지 않고 RESULTS 「무결성」에 기능 결함으로 적는다.
 
@@ -171,6 +171,6 @@
 
 ## 정하지 않은 것
 
-1. **앱 재접속 값** — [runtime.md](../../docs/msa/running-session-server/runtime.md) 「앱 재접속 정책」.
+1. **앱 재접속 값** — [runtime.md](../../docs/msa/running-session-service/runtime.md) 「앱 재접속 정책」.
 2. **원시 자료 자리** — verification 「정하지 않은 것」 2.
 3. **SC9 트랙을 Redis에 바로 넣을지** — 「시드 · 스텁」 미리 채운 트랙, 제안.

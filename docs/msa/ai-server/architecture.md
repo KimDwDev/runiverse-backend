@@ -17,7 +17,7 @@
 
 **상태** — 운영 중 ([decisions.md](../decisions.md) D-03)
 
-- **두 방향 모두 Kafka다** — 메인은 AI 서버도 SageMaker도 부르지 않는다. 서비스 사이 동기 호출 허용 목록([running-session-server/architecture.md](../running-session-server/architecture.md) 「동기 호출 허용 목록」, D-52)에 AI 쪽 호출은 없다.
+- **두 방향 모두 Kafka다** — 메인은 AI 서버도 SageMaker도 부르지 않는다. 서비스 사이 동기 호출 허용 목록([running-session-service/architecture.md](../running-session-service/architecture.md) 「동기 호출 허용 목록」, D-52)에 AI 쪽 호출은 없다.
 - **데이터는 따로 갖는다** — AI는 메인 DB를 읽지 않는다. 필요한 값은 요청 이벤트에 실린다(`running_summary`는 메인이 발행할 때 러닝 기록에서 읽어 싣는다). 메인도 AI 저장소를 모른다.
 - **메인이 정본인 것** — 사용자·인증·알림·기록 카드, 음악마다의 상태(`GENERATING`·`COMPLETED`·`FAILED`)와 받은 key.
 - **AI가 맡는 것** — 음악 생성(모델·추론), 요청 중복 거르기(자기 inbox), 음악 S3 key 정하기(D-07), 완료 발행. 저장소는 AI 쪽 것이다(지금 inbox 포함. 도표의 AI DB는 「실행 환경」).
@@ -101,13 +101,13 @@ AI 쪽이 정한다. 메인이 아는 것과 플랫폼 설계에서 권한 것�
   | 9-2 `RecordCardDraftSaver` → `LockOwnRunningRecordPort` · `LoadRunningSummaryPort` | 기록 행을 `PESSIMISTIC_WRITE`로 잠그고 `running_summary` 여덟 값을 읽는다 | 사본 행(지금 `running_records` 그대로, D-68)을 지금처럼 잠그고 읽는다 |
   | 9-3 `RecordCardEditor` · 9-6 `RetryRecordCardMusicHandler` → `LoadRunningSummaryPort` | `running_summary` 여덟 값 | 사본에서 읽는다 |
 
-- **사본에 있어야 하는 것** — `running_summary` 여덟 값(api-spec 9-5 요청 이벤트)과 숨긴 방 여부(9-1 · 9-2가 본다. 분리 뒤 두 DB의 숨김을 맞추는 법은 [running-session-server/architecture.md](../running-session-server/architecture.md) 「정하지 않은 것」 7). 사본 행이 없으면 9-2는 404, 9-3 · 9-6은 `IllegalStateException`(500)으로 끝나 음악 요청이 나가지 않는다. 빠진 행은 대조로 잡는다([running-session-server/consistency.md](../running-session-server/consistency.md) 「대조」).
-- **끝낸 직후에는 카드를 만들 수 없다** — 메인 사본에 반영되기 전까지다. 기록과 카드는 반영 뒤에 보인다(D-92). 같은 창의 다른 영향은 [running-session-server/consistency.md](../running-session-server/consistency.md) 「종료 뒤 최종 일관 창」(D-31 제안).
-- **날씨 값은 바뀌지 않는다** — 세션이 끝낼 때 잠금 밖에서 지금과 같은 기준(출발 좌표 · 출발 시각, 실패하면 기본값)으로 조회해 기록에 넣고, 메인은 사본으로 받는다(D-63, [running-session-server/architecture.md](../running-session-server/architecture.md) 「메인 사본과 반영」). 9-5의 `weather_code` · `temperature`와 `RecordCardMusicRequest.RunningSummary.weatherCode`는 지금처럼 채워져 온다.
+- **사본에 있어야 하는 것** — `running_summary` 여덟 값(api-spec 9-5 요청 이벤트)과 숨긴 방 여부(9-1 · 9-2가 본다. 분리 뒤 두 DB의 숨김을 맞추는 법은 [running-session-service/architecture.md](../running-session-service/architecture.md) 「정하지 않은 것」 7). 사본 행이 없으면 9-2는 404, 9-3 · 9-6은 `IllegalStateException`(500)으로 끝나 음악 요청이 나가지 않는다. 빠진 행은 대조로 잡는다([running-session-service/consistency.md](../running-session-service/consistency.md) 「대조」).
+- **끝낸 직후에는 카드를 만들 수 없다** — 메인 사본에 반영되기 전까지다. 기록과 카드는 반영 뒤에 보인다(D-92). 같은 창의 다른 영향은 [running-session-service/consistency.md](../running-session-service/consistency.md) 「종료 뒤 최종 일관 창」(D-31 제안).
+- **날씨 값은 바뀌지 않는다** — 세션이 끝낼 때 잠금 밖에서 지금과 같은 기준(출발 좌표 · 출발 시각, 실패하면 기본값)으로 조회해 기록에 넣고, 메인은 사본으로 받는다(D-63, [running-session-service/architecture.md](../running-session-service/architecture.md) 「메인 사본과 반영」). 9-5의 `weather_code` · `temperature`와 `RecordCardMusicRequest.RunningSummary.weatherCode`는 지금처럼 채워져 온다.
 
 ## 정하지 않은 것
 
 1. **AI 완료 발행을 AI 아웃박스로 바꿀지와 그 주인** — 도표대로 가면 MySQL 커넥터를 누가 운영하는지(AI 쪽 vs cdc.md를 넓혀 우리 Connect), `generated` 쓰기 권한을 어느 계정으로 옮길지 함께 정한다(「완료 발행 — 지금과 그림」).
 2. **AI DB 자리** — D-48의 RDS 둘에 들지 않는다. AI 쪽이 따로 운영할지, 우리 플랫폼 어디에 둘지 → [platform.md](../platform.md) 「정하지 않은 것」.
 3. **Python 워커를 우리 EKS에서 돌릴지 (워크로드 주인)** → [eks.md](../eks.md) 「정하지 않은 것」.
-4. ~~분리 뒤 `running_summary`의 재료~~ — **정했다 → D-68 · D-63**: 지금 테이블 그대로 읽고, 날씨 값도 지금과 같다 — [running-session-server/architecture.md](../running-session-server/architecture.md) 「정하지 않은 것」.
+4. ~~분리 뒤 `running_summary`의 재료~~ — **정했다 → D-68 · D-63**: 지금 테이블 그대로 읽고, 날씨 값도 지금과 같다 — [running-session-service/architecture.md](../running-session-service/architecture.md) 「정하지 않은 것」.

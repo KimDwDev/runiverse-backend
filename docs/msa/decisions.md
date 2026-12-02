@@ -5,8 +5,8 @@
 | 무엇 | 어디 |
 |---|---|
 | 전체 지도 · 서비스 이름 · ID 규칙 | [README.md](README.md) 「서비스 이름」 「문서 규칙」 |
-| 러닝 세션 분리 — 이유 · 구조 · 검증 · 옮기기 | [running-session-server/README.md](running-session-server/README.md) |
-| 단계 진행 상태 | [running-session-server/README.md](running-session-server/README.md) 「진행 단계」 |
+| 러닝 세션 분리 — 이유 · 구조 · 검증 · 옮기기 | [running-session-service/README.md](running-session-service/README.md) |
+| 단계 진행 상태 | [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 |
 | AI 전용 서버 | [ai-server/README.md](ai-server/README.md) |
 | 데이터 · 인프라 / EKS | [platform.md](platform.md) · [eks.md](eks.md) |
 
@@ -97,8 +97,8 @@
 | D-57 | 11-24 | 세션 | k6 2차 설계(v2) — 러닝 연속성 | 정함 (11-25) — 기준 숫자는 PREREG 동결 전까지 초안, 비교군 · 시나리오 · 순서는 D-95가 줄였다 |
 | D-58 | 11-24 | 세션 | 결과 조회는 세션이 응답 | 바뀜 → D-92 (메인이 응답) |
 | D-59 | 11-24 | 문서 | 문서 계획 v1 · v2 · v3 | 바뀜 → D-60 |
-| D-60 | 11-24 | 문서 | docs/msa 구조와 이름 | 정함 |
-| D-61 | 11-24 | 공통 | 러닝 세션 서버의 실제 이름 | 제안 — 앱 폴더 이름 · 호스트 → D-78 |
+| D-60 | 11-24 | 문서 | docs/msa 구조와 이름 | 정함 — 서비스 폴더 `running-session-service/` (D-61, 12-02) |
+| D-61 | 11-24 | 공통 | 러닝 세션 서버의 실제 이름 | 정함 (12-02) — `running-session-service`로 통일, 호스트는 D-78 |
 | D-62 | 11-24 | 세션 | 저장소 옮기기(M6)를 운영 추출(M7) 앞에 | 정함 (11-25) — 되돌리기 → D-78 |
 | D-63 | 11-25 | 세션 | 끝내기는 새 엔진에서 — 잠금 밖 S3 · 날씨, 짧은 트랜잭션 | 정함 — 옛 엔진에도 먼저 → D-79 · 잠금 밖 범위 → D-81 → D-82 |
 | D-64 | 11-25 | 세션 | 끝내기 폭주는 속도가 아니라 격리로 잰다 + 매칭↔러닝 정합성 | 정함 — SC9 · SC10 단계 · 비교군은 D-95 |
@@ -115,7 +115,7 @@
 | D-75 | 11-25 | 플랫폼 | EKS 클러스터는 prod 하나, test는 docker compose | 정함 |
 | D-76 | 11-25 | 플랫폼 | Kubernetes 검증은 필요한 날만 임시 EKS, test EC2는 키워서 compose | 정함 |
 | D-77 | 11-25 | 플랫폼 | EKS Auto Mode로 시작하고 운영 배포 · 긴급 수정까지 모두 EKS로 | 정함 |
-| D-78 | 11-25 | 세션 | 새 코드는 같은 저장소의 별도 앱 폴더, dev는 루트 compose + 경로 프록시, 운영은 test 검증 뒤 ALB 전환 | 정함 |
+| D-78 | 11-25 | 세션 | 새 코드는 같은 저장소의 별도 앱 폴더, dev는 루트 compose + 경로 프록시, 운영은 test 검증 뒤 ALB 전환 | 정함 — 폴더 이름은 `running-session-service/` (D-61, 12-02) |
 | D-79 | 11-25 | 세션 | 끝내기 구조(F1)를 이번 PR에서 모놀리스에 먼저 넣는다 | 정함 — 잠금 밖 범위 → D-81 → D-82 |
 | D-80 | 11-25 | 세션 | 목표 도달 판정은 계산마다 잠근 채 한다 — F2 버림 | 정함 |
 | D-81 | 11-25 | 세션 | 끝내기에서 잠금 밖은 S3 · 날씨뿐, 계산은 잠금 안 | 바뀜 → D-82 (분석은 봉인으로, Redis 트랙 읽기는 판정 안으로) |
@@ -272,7 +272,7 @@
 `공통` · **정함** — 단계마다 좁혀졌다: 2단계 D-22 → D-78(모놀리스 안 모듈이 아니라 같은 저장소의 별도 앱), 3단계 D-43 · D-70, 4단계 D-23 · D-48 · D-75 · D-77
 - **결정** — (1) k6로 러닝 세션을 나눌 이유를 찾는다 → (2) 모놀리스 구조로 바꾼다 → (3) 나누고 saga 등을 적용한다 → (4) EKS에 올린다. (2)는 D-20이 모듈러 모놀리스로 읽었고 D-22가 '모놀리스 안에 MSA 모양 새 모듈'로 바꿨다. 측정 → 경계 → 분리 → 플랫폼 순서를 지킨다.
 - **이유** — 처음 세운 계획
-- **영향** — [running-session-server/README.md](running-session-server/README.md) 「진행 단계」
+- **영향** — [running-session-service/README.md](running-session-service/README.md) 「진행 단계」
 
 ### D-18 DB 없는 실시간 가장자리만 떼기 (2026-11-24)
 
@@ -304,7 +304,7 @@
 - **결정** — 기존 코드는 지우지 않고 기능을 모두 유지한다. 러닝 세션을 MSA 모양으로 모놀리스 안에 새로 만들고 → 검증하고 → 별도 저장소로 옮기고 → 새것이 옛 코드 없이 돌면 옛 코드를 지운다(legacy/v1_1 보존과 같은 결).
 - **버린 대안** — 지우고 새로 쓰기 — 되돌릴 곳이 없다 / 모듈러 모놀리스를 끝 상태로(D-20) — 계획은 별도 서버까지 간다
 - **이유** — 지우기를 맨 뒤에 두고 되돌릴 창을 드러낸다. 새 엔진이 증명될 때까지 검증된 ALB·ASG·E2E·대시보드를 그대로 쓴다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「방식」 「단계 M0–M9」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「방식」 「단계 M0–M9」
 
 ### D-23 EKS는 목표다 (2026-11-24)
 
@@ -319,23 +319,23 @@
 `공통` · **정함** — D-18을 바꾼다
 - **결정** — 러닝 세션 서버가 자기 Postgres 러닝 DB(두 번째 RDS)를 갖고 러닝 기록의 단일 정본으로 둔다. 메인은 사본을 갖고, 러닝 DB 아웃박스 → Debezium(두 번째 커넥터·슬롯) → 결과 토픽 → 메인 inbox로 받는다.
 - **버린 대안** — DB 없는 가장자리(D-18) — 기록 + 아웃박스를 한 트랜잭션으로 커밋한 뒤 ack하면 메인 없이도 기록이 남고, 시작·끝내기의 메인 동기 호출은 장애 격리를 깬다 / 기록은 메인에 두고 RDS 하나 — 끝내기가 메인에 동기로 기댄다
-- **이유** — `RUNNING_FINISHED` 불변식이 로컬 트랜잭션 하나로 지켜지고, 시작·끝내기 폭주가 세션 자기 풀에 걸린다 ([running-session-server/consistency.md](running-session-server/consistency.md) 「불변식 I1–I7」, [running-session-server/rationale.md](running-session-server/rationale.md) 「G3 장애 격리」)
-- **영향** — [running-session-server/architecture.md](running-session-server/architecture.md) 「데이터 주인」 「메인 사본과 반영」, [platform.md](platform.md) 「RDS」 「러닝 DB CDC」, erd(스키마를 정할 때)
+- **이유** — `RUNNING_FINISHED` 불변식이 로컬 트랜잭션 하나로 지켜지고, 시작·끝내기 폭주가 세션 자기 풀에 걸린다 ([running-session-service/consistency.md](running-session-service/consistency.md) 「불변식 I1–I7」, [running-session-service/rationale.md](running-session-service/rationale.md) 「G3 장애 격리」)
+- **영향** — [running-session-service/architecture.md](running-session-service/architecture.md) 「데이터 주인」 「메인 사본과 반영」, [platform.md](platform.md) 「RDS」 「러닝 DB CDC」, erd(스키마를 정할 때)
 
 ### D-25 새 k6 시험으로 반증하고, 옛 결과는 기준선으로만 (2026-11-24)
 
 `세션` · **정함** — 비교군은 D-57이 정했다(A · A′ · B0 · B2, 11-25)
 - **결정** — 분리 근거는 새 k6 시험으로 찾고 확인한다. 시험은 근거를 깰 수 있게 짠다. load_test/RESULTS.md의 옛 숫자는 run id를 달아 기준선으로만 쓴다. 비교군(A′ · B0 등)은 D-57(제안)에 둔다.
 - **버린 대안** — 옛 결과를 분리 근거로 쓰기 — 10-23 뒤 커밋을 재지 않았고, '러닝은 수집, 메인은 표시'를 넘는 근거를 보여 주지 못한다
-- **이유** — 새 시험으로 찾기로 했다 ([running-session-server/verification.md](running-session-server/verification.md) 「원칙」)
+- **이유** — 새 시험으로 찾기로 했다 ([running-session-service/verification.md](running-session-service/verification.md) 「원칙」)
 - **영향** — verification.md, [load_test/msa/PREREG.md](../../load_test/msa/PREREG.md)
 
 ### D-26 경계는 생애 단계로 나눈다 (2026-11-24)
 
 `공통` · **정함** — 넘기는 방식은 D-71이 정했다(모집 마감 커밋에 방 확정 이벤트, 11-25). 확정 뒤 대기 · 이탈 · 카운트다운도 세션이고 방 채팅만 메인에 남는다(D-73)
 - **결정** — 명단이 정해질 때까지(매칭 모집 마감·초대 방 시작 직전·혼자 달리기 생성) 모집은 메인이, 그 뒤 러닝은 세션이 맡는다. 메인은 읽기 모델을 갖는다.
-- **버린 대안** — 동사로 나누기('러닝은 수집, 메인은 표시') — 매칭과 러닝이 한 애그리거트라 그 선은 saga로도 이을 수 없다 ([running-session-server/migration.md](running-session-server/migration.md) 「지금 얽힌 곳 (11-24 기준)」)
-- **이유** — 명단이 정해진 뒤에는 줄어들기만 해 단계마다 주인이 하나다. 수집·표시 구분은 데이터 주인으로만 남는다 ([running-session-server/rationale.md](running-session-server/rationale.md) 「받쳐 주는 근거 G5–G8」)
+- **버린 대안** — 동사로 나누기('러닝은 수집, 메인은 표시') — 매칭과 러닝이 한 애그리거트라 그 선은 saga로도 이을 수 없다 ([running-session-service/migration.md](running-session-service/migration.md) 「지금 얽힌 곳 (11-24 기준)」)
+- **이유** — 명단이 정해진 뒤에는 줄어들기만 해 단계마다 주인이 하나다. 수집·표시 구분은 데이터 주인으로만 남는다 ([running-session-service/rationale.md](running-session-service/rationale.md) 「받쳐 주는 근거 G5–G8」)
 - **영향** — architecture 「경계 — 생애 단계」
 
 ### D-27 방 번호와 '한 사람 활성 신청 하나'는 메인이 단독으로 (2026-11-24)
@@ -351,13 +351,13 @@
 `공통` · **바뀜 → D-72** (11-25) — 결과 이벤트를 하나로 묶고, 사용자 생애 이벤트도 하나로 묶었다
 - **결정** — 세션 → 메인은 참가자 완주·참가자 이탈·세션 닫힘 셋으로 나눈다. 메인 → 세션은 방 확정(넘기기 후보)·사용자 삭제·프로필 변경을 보낸다. key는 방 ID, 구간 기록은 싣지 않으며, 계약은 더하기만 하고 버전을 붙인다.
 - **버린 대안** — 결과 이벤트 하나 — 노쇼·확정 뒤 이탈과 세션 닫힘을 담지 못한다
-- **이유** — [running-session-server/architecture.md](running-session-server/architecture.md) 「이벤트 (후보)」 — 모양이 정해지면 api-spec 14장으로 옮긴다
+- **이유** — [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」 — 모양이 정해지면 api-spec 14장으로 옮긴다
 - **영향** — architecture 「이벤트 (후보)」, platform 「새 이름」
 
 ### D-29 예약 작업은 종류별로 주인을 나눈다 (2026-11-24)
 
 `공통` · **제안** — 러닝 시작 · 강제 종료 예약을 세션이 방 확정 때 만드는 것은 D-71이 정했다. 서비스마다 테이블 · 채널을 따로 두는 것은 제안
-- **결정** — 러닝 시작 · 강제 종료는 세션, 모집 쪽은 메인 — 서비스마다 자기 `scheduled_jobs`와 채널을 둔다. 종류마다의 주인은 [running-session-server/architecture.md](running-session-server/architecture.md) 「데이터 주인」.
+- **결정** — 러닝 시작 · 강제 종료는 세션, 모집 쪽은 메인 — 서비스마다 자기 `scheduled_jobs`와 채널을 둔다. 종류마다의 주인은 [running-session-service/architecture.md](running-session-service/architecture.md) 「데이터 주인」.
 - **버린 대안** — 테이블 하나·채널(`schedule:job`) 하나를 같이 쓰기 — 자기 실행기가 없는 종류를 받으면 `RunScheduledJobHandler`가 `IllegalStateException`을 던진다
 - **이유** — 러닝 시작·강제 종료는 러닝을 가진 쪽이 맡는다
 - **영향** — architecture 「데이터 주인」, platform 「Redis」
@@ -367,8 +367,8 @@
 `공통` · **제안** — 폐기된 토큰을 세션이 아는 방법은 정하지 않음 (architecture 「인증」). M1–M5와 측정은 HS256 임시안으로 두고 ES256은 M7 전에 정한다 (D-95, 12-01)
 - **결정** — 메인이 ES256으로 서명하고 세션은 공개 키로 로컬에서 검증한다. 이미 나간 토큰을 위해 두 키를 함께 받는 기간을 둔다. 그 전까지는 끝날 날짜를 정한 임시안(HS256 비밀값으로 검증만 + 블랙리스트 읽기 전용)을 쓴다.
 - **버린 대안** — HS256 비밀값 공유(지금 `JwtTokenAdapter`·`JwtDecoderConfig`) — 세션이 토큰을 만들 수 있다 / 실행 중 메인 JWKS 호출 — 핸드셰이크가 메인에 동기로 기댄다
-- **이유** — 위치·비밀값 가두기(G7)는 이것 뒤에만 근거가 된다 ([running-session-server/rationale.md](running-session-server/rationale.md) 「받쳐 주는 근거 G5–G8」)
-- **영향** — [running-session-server/architecture.md](running-session-server/architecture.md) 「인증」
+- **이유** — 위치·비밀값 가두기(G7)는 이것 뒤에만 근거가 된다 ([running-session-service/rationale.md](running-session-service/rationale.md) 「받쳐 주는 근거 G5–G8」)
+- **영향** — [running-session-service/architecture.md](running-session-service/architecture.md) 「인증」
 
 ### D-31 끝낸 뒤 메인이 반영하기 전까지의 창을 받아들인다 (2026-11-24)
 
@@ -376,7 +376,7 @@
 - **결정** — 메인이 결과를 반영하기 전까지 그 사용자를 활성으로 본다 — 신청·혼자 달리기·초대 수락을 거절하고 `/users/me/status`는 RUNNING이다. 막는 장치는 DLT·건너뜀 알람·대조 당겨 오기, 재는 것은 다시 신청할 수 있기까지의 시간과 CDC 지연이다.
 - **버린 대안** — 다시 시도하라는 새 오류 코드 — API 변경이라 승인과 최소 버전 상향이 필요하다
 - **이유** — 메인이 자리를 혼자 풀지 않는 대가다 (D-27)
-- **영향** — [running-session-server/consistency.md](running-session-server/consistency.md) 「종료 뒤 최종 일관 창」, verification SC6
+- **영향** — [running-session-service/consistency.md](running-session-service/consistency.md) 「종료 뒤 최종 일관 창」, verification SC6
 
 ### D-32 날씨 조회를 끝내기 경로에서 뺀다 (2026-11-24)
 
@@ -384,7 +384,7 @@
 - **결정** — 지금 끝내기 안에서 잠금을 쥔 채 하는 날씨 조회(`RunningFinisher` → `LoadWeatherPort`, Open-Meteo)를 끝내기 경로 밖으로 뺀다. 후보는 둘이다 — (가) 세션이 시작 때 미리 받는다: 위치가 세션 안에 머문다. (나) 메인이 결과를 반영한 뒤 채운다: 메인이 시작 좌표를 받아야 하고, 날씨가 비어 있는 동안 9-2 카드가 만들어질 수 있다.
 - **버린 대안** — 끝내기 트랜잭션 안에 두기 — 잠금을 쥔 채 외부 호출을 기다린다 (`RunningFinisher`의 TODO)
 - **이유** — 기록의 날씨는 9-5 음악 요청 재료로만 쓰인다
-- **영향** — architecture 「메인 사본과 반영」, api-spec 5-D 부수효과(시작 좌표를 누가 보내는가)·9-5 `running_summary.weather_code`, feature-spec 날씨, rationale G7 — [running-session-server/migration.md](running-session-server/migration.md) 「단계마다 고칠 문서」
+- **영향** — architecture 「메인 사본과 반영」, api-spec 5-D 부수효과(시작 좌표를 누가 보내는가)·9-5 `running_summary.weather_code`, feature-spec 날씨, rationale G7 — [running-session-service/migration.md](running-session-service/migration.md) 「단계마다 고칠 문서」
 
 ### D-33 k6 첫 설계(v1) — 성능 중심 (2026-11-24)
 
@@ -397,8 +397,8 @@
 `세션` · **F1 정함 → D-79 · D-82** · **F2 버림 → D-80** · **F3 정함 → D-66 · D-83** · **F4 버림 → D-84** · **F5–F8 정함 → D-66** · **F7 줄 나눔 → D-87 (11-30)** · **F9 정함 → D-85** (11-25) — F1은 D-63이 새 엔진에서만 고치기로 바꿨다가 D-79가 이번 PR(M0)에서 모놀리스에 먼저 넣기로 되돌렸고, 모양은 D-82(판정 → 봉인 → 확정 + Redis 임대)다. F4는 D-67이 승인했다가 D-84가 버렸다. F9는 D-65가 나눠 닫기로 정했다가 D-85가 EC2에서는 graceful 종료만으로 바꿨다(나눠 닫기는 EKS). 비교군 A′는 F1 · F3 · F5–F9다
 - **결정** — run 14의 원인(잠금과 커넥션을 쥔 채 S3 업로드·트랙 분석, 같은 방 행 잠금 대기 — [load_test/RESULTS.md](../../load_test/RESULTS.md) 「정정 (11-24)」)과, 운영에서만 드러나는 같은 트랜잭션 안 날씨 조회(최대 2초)를 옛 엔진에서 먼저 고치고 다시 잰다. 고친 묶음 F1–F9가 비교군 A′다.
 - **버린 대안** — 나눠서 해결하기 — 나눠도 같은 `RunningFinisher`가 같은 폭주에서 실패한다
-- **이유** — [running-session-server/rationale.md](running-session-server/rationale.md) 「G4 끝내기 폭주는 고칠 결함」
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」, verification 「비교군」
+- **이유** — [running-session-service/rationale.md](running-session-service/rationale.md) 「G4 끝내기 폭주는 고칠 결함」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」, verification 「비교군」
 
 ### D-35 새 엔진은 Gradle 서브프로젝트 (2026-11-24)
 
@@ -421,7 +421,7 @@
 `세션` · **제안** — D-21의 '100% 2주 뒤 삭제'를 바꾼다. 기준 B(모놀리스 안 호스트)와 M9는 D-78이 호스트를 두지 않기로 해 버렸다 (11-25) — 남는 것은 기준 A(M8)다
 - **결정** — 옛 엔진(A)과 모놀리스 안 호스트(B)를 따로 지운다. 기간만이 아니라 진행 중인 옛 방 0·대조 누락 0·두 엔진 E2E 통과·api-spec 차이 없음·되돌리기 연습 같은 증거로 정한다.
 - **버린 대안** — 100%에서 2주 뒤(D-21) — 기간만 보고 진행 중 방·대조·되돌리기를 보지 않는다
-- **이유** — [running-session-server/migration.md](running-session-server/migration.md) 「지울 기준 A · B」
+- **이유** — [running-session-service/migration.md](running-session-service/migration.md) 「지울 기준 A · B」
 - **영향** — migration M8·M9
 
 ### D-38 러닝 중 탈퇴는 503으로 거절 (2026-11-24)
@@ -457,14 +457,14 @@
 - **결정** — 인스턴스·파드를 내릴 때 소켓을 `4500`으로 닫는다. 앱은 이미 이 코드를 재연결로 처리한다(api-spec 5).
 - **버린 대안** — 전용 닫기 코드 — iOS·안드로이드 출시와 최소 버전 상향이 필요하다
 - **이유** — 앱 출시 없이 지금 계약으로 된다
-- **영향** — [running-session-server/runtime.md](running-session-server/runtime.md), eks 「계획 종료」, migration 「선행 수정 F1–F9」
+- **영향** — [running-session-service/runtime.md](running-session-service/runtime.md), eks 「계획 종료」, migration 「선행 수정 F1–F9」
 
 ### D-43 러닝 중 계정 탈퇴는 saga로 (2026-11-24)
 
 `공통` · **정함** — D-38을 바꾼다. 단계 모양은 D-44 → D-70(11-25) → D-89 · D-93(12-01)
 - **결정** — 이 설계에서 saga는 러닝 중 계정 탈퇴 하나다. 끝내기·넘기기·혼자 달리기·결과 조회는 saga가 아니다.
 - **버린 대안** — 러닝 중 탈퇴를 503으로 거절하기(D-38) — saga로 정했다. 503은 보상 응답으로 남는다
-- **이유** — 팀 결정 ([running-session-server/consistency.md](running-session-server/consistency.md) 「saga가 아닌 것」)
+- **이유** — 팀 결정 ([running-session-service/consistency.md](running-session-service/consistency.md) 「saga가 아닌 것」)
 - **영향** — consistency 「계정 탈퇴 saga」, api-spec 12-4(계약 그대로)
 
 ### D-44 탈퇴 saga의 단계 (2026-11-24)
@@ -480,7 +480,7 @@
 `공통` · **바뀜 → D-88** (12-01, 목표는 데이터 분리와 학습, 안정성은 기대 효과로 잰다) — D-20의 분리 조건 규칙을 바꾼다(가부 관문은 검증 관문이 된다)
 - **결정** — 러닝 세션은 더 안정적인 서비스를 위해 따로 개발하고, 메인은 콘텐츠와 러닝 밖 기능을 개발한다. 메인 배포·장애가 진행 중 러닝을 끊지 않게 하는 것이 목표다 — 앱이라 밤까지 배포를 미룰 수 없고, 매칭은 끊겨도 견디지만 러닝은 콤보 때문에 중간에 끊기면 크게 꼬인다. k6는 러닝 연속성을 잰다.
 - **버린 대안** — 성능 때문에 나누기 — 1,000명까지 여유가 있었다 (load_test/RESULTS run 13·53) / 조건부 분리(D-20) — 나누기로 정했다
-- **이유** — [running-session-server/rationale.md](running-session-server/rationale.md) 「분리 이유 — 운영에서 확인한 것」 「G1 배포 결합」
+- **이유** — [running-session-service/rationale.md](running-session-service/rationale.md) 「분리 이유 — 운영에서 확인한 것」 「G1 배포 결합」
 - **영향** — rationale.md, verification.md
 
 ### D-46 결과 조회(6-1·6-2)는 메인이 응답 (2026-11-24)
@@ -496,7 +496,7 @@
 - **결정** — 러닝 세션 서버를 다른 저장소로 낸다. 받아들인 비용: 버전 붙은 이벤트 계약과 공개 픽스처·계약 테스트, 공유 코드(트랙 분석·폴리라인·JWT 검증)를 공개하거나 동등성 테스트 아래 복제, 계약 하나에 PR 둘, 문서·spec-check 나누기, 서비스마다 이미지·ECR·파라미터·CI, 테스트를 도는 prod 빌드.
 - **버린 대안** — 모노레포에 배포물 둘(D-39) — MSA 분리가 너무 어려워진다
 - **이유** — 팀 결정
-- **영향** — migration 「새 저장소가 따르는 규칙」 「단계 M0–M9」, [running-session-server/README.md](running-session-server/README.md) 「저장소를 나눌 때」
+- **영향** — migration 「새 저장소가 따르는 규칙」 「단계 M0–M9」, [running-session-service/README.md](running-session-service/README.md) 「저장소를 나눌 때」
 
 ### D-48 예산 절약 배치 — Kafka·Redis는 EC2, RDS 둘, EKS는 앱만 (2026-11-24)
 
@@ -511,7 +511,7 @@
 `플랫폼` · **정함** — D-01을 이어받고, D-40의 ElastiCache를 바꾼다
 - **결정** — 세션 Redis와 메인 Redis를 따로 두고 둘 다 AOF `everysec`이다. `maxmemory-policy noeviction`은 제안이다(platform 「Redis」). 각 한 대라 단일 장애점인 것은 받아들인다. 어느 키·채널이 어디에 있는지는 [platform.md](platform.md) 「Redis」.
 - **버린 대안** — ElastiCache — AOF가 없고, 내구성 모드는 클러스터 모드 + 해시 태그가 필요한데 트랙 Lua(`RunningTrackRedisAdapter`)가 해시 태그 없는 키 두 개를 써 CROSSSLOT이 난다 / 한 Redis를 키 주인 약속으로 같이 쓰기 — 실패 영역이 그대로 같다
-- **이유** — D-01, [running-session-server/rationale.md](running-session-server/rationale.md) 「G2 Redis 연결 · 실패 영역 공유」
+- **이유** — D-01, [running-session-service/rationale.md](running-session-service/rationale.md) 「G2 Redis 연결 · 실패 영역 공유」
 - **영향** — platform 「Redis」, verification SC4
 
 ### D-50 Kafka는 당분간 EC2 한 대 (2026-11-24)
@@ -527,13 +527,13 @@
 `공통` · **정함** — D-12의 건너뛰기를 좁힌다. DLT 토픽(`{topic}.{group}.dlt`)인지 보관 테이블인지는 정하지 않음
 - **결정** — 러닝 결과 이벤트를 받기 전(M2)에 처리하지 못한 메시지를 모으는 곳, 건너뜀·보관 메트릭과 알람, 러닝 DB와 메인 사본의 대조를 만든다. DLT를 토픽으로 정하면 앱이 DLT에 쓰는 것이 '앱은 Kafka로 직접 보내지 않는다'([outbox-inbox.md](outbox-inbox.md) 「보내는 쪽 — 아웃박스」)의 하나뿐인 예외가 된다.
 - **버린 대안** — 지금처럼 ERROR를 남기고 건너뛰기 — 건너뛴 결과는 메인 사본에서 영영 빠진 기록이 된다
-- **이유** — [running-session-server/rationale.md](running-session-server/rationale.md) 「반대 근거 AG1–AG6」(AG5)
+- **이유** — [running-session-service/rationale.md](running-session-service/rationale.md) 「반대 근거 AG1–AG6」(AG5)
 - **영향** — [outbox-inbox.md](outbox-inbox.md) 「받는 쪽 — Inbox」 「정하지 않은 것」 1–2, api-spec 9-5 「아직 정하지 않은 것」, [README.md](README.md) 「통신 — 어디로 무엇이 지나가는가」, consistency 「대조」
 
 ### D-52 서비스 사이 동기 호출은 허용 목록에 있는 것만 (2026-11-24)
 
 `공통` · **정함** — 목록 후보와 공통 규칙은 D-53(제안)
-- **결정** — '서비스 사이는 Kafka로만'에 예외 하나를 둔다. [running-session-server/architecture.md](running-session-server/architecture.md) 「동기 호출 허용 목록」에 적힌 호출만 허용하고, 호출마다 이유·시간 제한·멱등 키·실패 때 동작을 적는다. 목록 밖 호출은 금지이고 `check_conventions.py`로 막는다.
+- **결정** — '서비스 사이는 Kafka로만'에 예외 하나를 둔다. [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」에 적힌 호출만 허용하고, 호출마다 이유·시간 제한·멱등 키·실패 때 동작을 적는다. 목록 밖 호출은 금지이고 `check_conventions.py`로 막는다.
 - **버린 대안** — 동기 호출을 아예 막기 — 모르는 방 당겨 오기와 탈퇴 기점을 처리할 수 없다 / 자유로운 동기 호출 — 장애 격리(G3)를 깬다
 - **이유** — 권고안을 받아들였다
 - **영향** — [README.md](README.md) 「통신 — 어디로 무엇이 지나가는가」, architecture 「동기 호출 허용 목록」
@@ -541,9 +541,9 @@
 ### D-53 허용 목록 후보와 공통 규칙 (2026-11-24)
 
 `공통` · **제안** — 후보 1(넘기기 당겨 오기)은 D-71이 정했다. 후보 2(탈퇴 정산)는 D-70이 정했다가 D-89가 비동기 정리 요청 · 완료로 바꿔 버렸다(12-01). 후보 3(확정 뒤 이탈 전달)은 버림 (D-73, 11-25) — 앱이 세션에 직접 보낸다. 4–6과 공통 규칙은 제안
-- **결정** — 후보 호출 여섯과 공통 규칙(내부 포트 · ALB 404 · 서비스 인증 · 시간 제한 · 잠금 쥐지 않기 · 18:00 경로 금지)은 [running-session-server/architecture.md](running-session-server/architecture.md) 「동기 호출 허용 목록」에 둔다.
+- **결정** — 후보 호출 여섯과 공통 규칙(내부 포트 · ALB 404 · 서비스 인증 · 시간 제한 · 잠금 쥐지 않기 · 18:00 경로 금지)은 [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」에 둔다.
 - **버린 대안** — 결과 조회의 동기 대체 — D-58로 필요 없어졌다
-- **이유** — [running-session-server/architecture.md](running-session-server/architecture.md) 「동기 호출 허용 목록」
+- **이유** — [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」
 - **영향** — architecture, migration 「선행 조건」(내부 포트)
 
 ### D-54 모듈 경계는 check_conventions.py를 넓혀 지킨다 (2026-11-24)
@@ -575,7 +575,7 @@
 `세션` · **정함** (11-25) — D-33을 바꾼다. 방향은 D-45 → D-88 (12-01). 비교군 A · A′ · B0 · B2와 핵심 시나리오 SC1–SC7(+ D-64의 SC9 · SC10 · SC14)을 확정했다. 기준 숫자는 PREREG를 얼리기 전까지 초안. 비교군은 A′ · B2, 시나리오는 SC0 · SC10+SC9(B2는 SC6 · SC7 · SC14 더함), 측정은 분리 뒤 한 번으로 D-95가 줄였다 (12-01)
 - **결정** — 0단계 운영 증거부터 모은다. 비교군 A(지금)·A′(고친 모놀리스)·B0(같은 jar 두 함대)·B2(실제 분리), 핵심 비교는 A′ vs B2. 핵심 시나리오 SC1–SC7. 새 서버 지표는 metrics-convention 예정 행으로 코드보다 먼저 적는다(이름이 겹치는 것은 정하지 않음).
 - **버린 대안** — v1(D-33) — 성능 중심이라 분리 이유(안정성, D-45)를 재지 않는다 / 비교군 B1(실시간 상태만 다른 Redis) — D-49로 목표에 이미 들어 있고 SC4는 A′R2로 본다
-- **이유** — [running-session-server/verification.md](running-session-server/verification.md) 「비교군」 「핵심 시나리오 SC1–SC7」
+- **이유** — [running-session-service/verification.md](running-session-service/verification.md) 「비교군」 「핵심 시나리오 SC1–SC7」
 - **영향** — verification.md, load_test/msa/, docs/metrics-convention.md
 
 ### D-58 결과 조회(6-1·6-2)는 세션이 응답 (2026-11-24)
@@ -602,7 +602,7 @@
 
 ### D-61 러닝 세션 서버의 실제 이름 (2026-11-24)
 
-`공통` · **제안** — 앱 폴더 이름 `running-session-server/`는 D-78이 정했다. 별도 호스트 `running-session-app`과 D-35의 서브프로젝트 이름은 D-78이 호스트를 두지 않아 필요 없어졌다 (11-25). 남는 제안은 나눈 뒤 저장소 · 이미지 · Kafka 계정 이름이다
+`공통` · **정함** (12-02) — 이름을 `running-session-service`로 통일한다: 앱 폴더 · Gradle 프로젝트 · 문서 폴더(`docs/msa/running-session-service/`) · 저장소 · 이미지 · Kafka 계정(`{env}.running-session-service`). 메인(`running-service`)과 같은 모양이고, 코드 · 배포가 생기기 전이라 지금 바꿨다. 아래 본문의 `running-session-server`는 그때의 제안이다. 앱 폴더 이름 `running-session-server/`는 D-78이 정했다. 별도 호스트 `running-session-app`과 D-35의 서브프로젝트 이름은 D-78이 호스트를 두지 않아 필요 없어졌다 (11-25). 남는 제안은 나눈 뒤 저장소 · 이미지 · Kafka 계정 이름이다
 - **결정** — 저장소·이미지·Kafka 계정은 `running-session-server`(계정 `{env}.running-session-server`), 별도 프로세스 호스트는 `running-session-app`. 모듈·패키지 이름은 D-35.
 - **버린 대안** — 폴더 이름을 저장소 이름으로(v3) — 폴더는 메인 저장소에 남고, AI도 실제 이름(`runiverse-ai`)이 폴더와 다르다
 - **이유** — 도표 이름('러닝 세션 서버')과 맞고 `running-service`와 헷갈리지 않는다
@@ -614,7 +614,7 @@
 - **결정** — test 검증(M5) 뒤 바로 별도 저장소로 옮기고, 운영 추출은 새 저장소의 배포물로 한다. 되돌리기를 위해 모놀리스는 그 배포물을 계속 담는다.
 - **버린 대안** — 운영 추출이 안정된 뒤, 옛 엔진을 지우기 직전에 옮기기 — 운영에서 검증한 것이 실제로 떼어 낸 코드가 아니게 된다
 - **이유** — 정한 순서(검증 → 저장소 분리 → 옛 코드 삭제)를 그대로 따른다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「단계 M0–M9」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「단계 M0–M9」
 
 ### D-63 끝내기는 새 엔진에서 — 잠금 밖 S3 · 날씨, 짧은 트랜잭션 (2026-11-25)
 
@@ -623,7 +623,7 @@
 - **버린 대안** — 옛 엔진에서 먼저 고치기(D-34의 F1) — 세션 서버에서 아웃박스 발행 등과 함께 다시 짤 코드라 두 번 일한다 / 날씨를 러닝 시작 때 미리 받기 — 시작 때는 아직 출발 좌표가 없고, 슬롯이 같은 초에 시작해 호출이 몰린다 / 넘기기 때 받기 — 원격 러닝이라 사람마다 위치가 다르다 / 메인이 반영 뒤 채우기 — 날씨 열 NOT NULL을 바꾸는 손 DDL과 9-2 카드와의 시점 문제 / 스케줄러가 1시간마다 받아 DB에 두기 — 테이블 · 스케줄러를 새로 만드는 큰 작업이다
 - **이유** — 날씨 값이 지금과 같아 api-spec 5-D · 9-5와 erd가 바뀌지 않는다. 외부 호출이 커넥션 · 잠금 밖으로 나가 run 14의 원인이 사라진다
 - **대가** — 새 엔진이 나올 때까지 운영과 되돌릴 곳(옛 엔진)에 run 14 구조가 남는다. 지금 규모로는 400명이 한 순간에 끝나는 일이 드물다(1분에 퍼지면 모두 성공 — load_test/RESULTS.md run 15)
-- **영향** — [running-session-server/runtime.md](running-session-server/runtime.md), migration 「선행 수정 F1–F9」 「단계 M0–M9」, architecture 「메인 사본과 반영」 「정하지 않은 것」
+- **영향** — [running-session-service/runtime.md](running-session-service/runtime.md), migration 「선행 수정 F1–F9」 「단계 M0–M9」, architecture 「메인 사본과 반영」 「정하지 않은 것」
 
 ### D-64 끝내기 폭주는 속도가 아니라 격리로 잰다 + 매칭↔러닝 정합성 (2026-11-25)
 
@@ -631,7 +631,7 @@
 - **결정** — 끝내기 폭주(G4)를 '나누니 빨라졌다'의 근거로 쓰지 않는다. 나눈 효과는 격리로 잰다 — 세션을 용량 이상으로 몰아도 메인(매칭 · 7-1 등)이 평소와 같은가(SC9), 메인을 포화시켜도 러닝이 평소와 같은가(SC10). 둘 다 G3에 넣는다. 매칭↔러닝 경계의 정합성 — 넘기기가 시작 전에 닿는가, 시작 뒤 나가기와 시작이 겹칠 때 하나로 정해지는가, 끝낸 직후 다시 신청할 수 있기까지 — 을 SC14로 잰다.
 - **버린 대안** — 끝내기를 고친 모놀리스(A′)와 분리(B2)의 속도 비교 — 끝내기를 새 엔진에서만 고치므로(D-63) 고친 효과와 나눈 효과가 섞인다
 - **이유** — 매칭과 러닝은 같은 행보다 같은 커넥션 풀에서 부딪힌다. 방은 모집(매칭이 잠금) → 러닝(러닝이 잠금)으로 단계가 넘어가 같은 행을 동시에 잡는 일은 시작 뒤 나가기 정도다. 나누면 잠금 충돌 대신 서비스 사이 정합성이 검증 대상이 된다
-- **영향** — [running-session-server/verification.md](running-session-server/verification.md) 「보조 시나리오 SC0 · SC8–SC14」 「판정과 결과」, [load_test/msa/PREREG.md](../../load_test/msa/PREREG.md) SC9 · SC10 · SC14, rationale 「G3 장애 격리」 「G4 끝내기 폭주는 고칠 결함」
+- **영향** — [running-session-service/verification.md](running-session-service/verification.md) 「보조 시나리오 SC0 · SC8–SC14」 「판정과 결과」, [load_test/msa/PREREG.md](../../load_test/msa/PREREG.md) SC9 · SC10 · SC14, rationale 「G3 장애 격리」 「G4 끝내기 폭주는 고칠 결함」
 
 ### D-65 계획 종료(F9)는 분리 전 모놀리스에 먼저 (2026-11-25)
 
@@ -639,7 +639,7 @@
 - **결정** — 배포 때 인스턴스를 내리기 전에 readiness를 내리고, 새 `RUNNING_START`를 거절하고, 붙어 있는 소켓을 `4500`으로 나눠 닫은 뒤 진행 중인 끝내기를 마치고 내리는 계획 종료를 지금 모놀리스(M0)에 먼저 넣는다. 이 모놀리스가 비교군 A′의 바탕이다.
 - **버린 대안** — 분리 뒤 세션 서버에만 넣기 — SC1에서 '계획 종료만 넣었어도 되지 않나'에 답할 비교군(A′)이 없어진다
 - **이유** — 계획 종료는 갑작스런 끊김(1006)을 깔끔한 재연결로 바꿀 뿐 메인 배포 때 러너가 끊기는 것은 그대로다. A′(계획 종료) vs B2(분리)로 '그래도 끊긴다 vs 안 끊긴다'를 가른다. 세션 서버 배포에도 같은 계획 종료가 필요해 버리는 작업이 아니다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」, [running-session-server/verification.md](running-session-server/verification.md) 「비교군」, PREREG `K-SC1-5`
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」, [running-session-service/verification.md](running-session-service/verification.md) 「비교군」, PREREG `K-SC1-5`
 
 ### D-66 남은 선행 수정 — F3 · F5–F8은 모놀리스에, F2는 새 엔진에 (2026-11-25)
 
@@ -647,7 +647,7 @@
 - **결정** — M0에서 모놀리스에 넣는다: F3(강제 종료를 참가자마다 짧은 트랜잭션으로), F5(Hikari 명시), F6(health 그룹 — readiness에서 db · redis 뺌), F7(러닝 Redis 리스너 전용 실행기), F8(컨테이너 힙 비율). F2(목표 도달 사전 검사를 트랜잭션 밖으로)는 끝내기 경로라 새 엔진에서 D-63과 함께 한다. F4(`app_versions` 캐시)는 최소 버전 상향이 캐시 시간만큼 늦게 걸리는 대가가 있어 승인을 따로 받는다. 작업은 하나씩 한다.
 - **버린 대안** — 모두 모놀리스에 먼저 — F2는 새 엔진에서 다시 짤 끝내기 코드다 / 모두 새 엔진으로 — 설정 수준의 수정까지 미루면 운영도 비교군도 이득을 못 본다
 - **이유** — 설정 넷과 F3은 작고 지금 운영에도 이득이다. 비교군 A′가 같은 DB 연결 총량(F5) · 같은 health 검사(F6)를 쓰게 된다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」, [running-session-server/verification.md](running-session-server/verification.md) 「비교군」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」, [running-session-service/verification.md](running-session-service/verification.md) 「비교군」
 
 ### D-67 `app_versions` 30초 캐시 (F4) 승인 (2026-11-25)
 
@@ -656,7 +656,7 @@
 - **버린 대안** — 캐시 없이 매번 읽기(지금) — 모든 REST 요청과 WS 핸드셰이크가 커넥션 하나를 빌려야 해서, 커넥션 풀이 바닥나면(run 14) DB를 안 쓰는 요청까지 버전 확인에서 줄을 서고, 서비스 DB가 멈추면 재연결이 500으로 막힌다
 - **이유** — 최소 버전 상향은 드물고 ALB 차단 규칙과 함께 건다. 30초 늦게 걸리는 대가가 작다
 - **대가** — 최소 버전을 올린 뒤 최대 30초(인스턴스마다 따로) 옛 버전이 통과한다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」, [running-session-server/rationale.md](running-session-server/rationale.md) 「G3 장애 격리」, api-spec 0 공통 규칙(앱 버전 헤더)의 '다음 요청부터 바로' 문구
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」, [running-session-service/rationale.md](running-session-service/rationale.md) 「G3 장애 격리」, api-spec 0 공통 규칙(앱 버전 헤더)의 '다음 요청부터 바로' 문구
 
 ### D-68 메인 사본은 지금 `running_records` · `running_segments`를 그대로 쓴다 (2026-11-25)
 
@@ -665,7 +665,7 @@
 - **버린 대안** — 사본 전용 새 테이블(`running_record_summaries` 등) — 카드 FK · 잠금 · 읽는 곳을 모두 옮기는 손 DDL과 코드 수정, 옛 기록 이전이 필요하다
 - **이유** — 기록은 쓰고 나면 바뀌지 않는다. 지금 테이블을 그대로 쓰면 메인 쪽에 바꿀 것이 거의 없다
 - **대가** — 러닝 DB와 메인 DB에 같은 이름의 테이블이 생긴다. 문서에서 메인 쪽은 사본이라고 못박는다(erd)
-- **영향** — [running-session-server/architecture.md](running-session-server/architecture.md) 「메인 사본과 반영」, migration 「옛 기록」 「단계마다 고칠 문서」, [ai-server/architecture.md](ai-server/architecture.md) 「러닝 세션 분리의 영향」
+- **영향** — [running-session-service/architecture.md](running-session-service/architecture.md) 「메인 사본과 반영」, migration 「옛 기록」 「단계마다 고칠 문서」, [ai-server/architecture.md](ai-server/architecture.md) 「러닝 세션 분리의 영향」
 
 ### D-69 옛 기록은 메인에 남기고 러닝 DB는 새 방부터 쌓는다 (2026-11-25)
 
@@ -674,7 +674,7 @@
 - **버린 대안** — 논리 복제로 옛 러닝 테이블을 러닝 DB로 옮기기 — 지금 필요 없는 이전 작업과 끊는 시점 조율이 든다
 - **이유** — 기록은 바뀌지 않고, 메인 사본이 지금 테이블 그대로다(D-68)
 - **확인할 것** — 앱이 결과 대시보드(6-1 · 6-2)를 기록 목록에서 다시 여는 경로가 있는지. 있으면 운영 추출(M7) 전에 옛 방 결과를 러닝 DB로 복사한다 — 6-1 · 6-2는 ALB로 세션에 가고(D-58), 세션은 옛 방을 모른다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「옛 기록」, [platform.md](platform.md) 「RDS」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「옛 기록」, [platform.md](platform.md) 「RDS」
 
 ### D-70 탈퇴 saga는 메인 오케스트레이션, 정산은 끝내기, 세션 호출 3초 (2026-11-25)
 
@@ -682,7 +682,7 @@
 - **결정** — 러닝 중 탈퇴는 메인이 지휘하는 saga(오케스트레이션)다. `DELETE /users/me` 요청 하나 안에서 메인이 D-44의 단계를 순서대로 진행하고, 지금처럼 성공 또는 503 `ACCOUNT_DELETION_UNAVAILABLE`을 바로 답한다. 세션의 정산은 지금 계약(api-spec 12-4)을 그대로 따른다 — `RUNNING`이면 그때까지 받은 데이터로 끝내기를 확정해 기록이 남고, 시작 뒤 `JOINED`면 강제 종료와 같은 기준의 이탈이다. 메인 → 세션 정산 호출의 시간 제한은 3초이고, 넘기면 기점 전 실패로 보상한다.
 - **버린 대안** — 코레오그래피(탈퇴 요청 이벤트 → 세션 정산 이벤트 → 메인 삭제) — 응답이 '접수됨'으로 바뀌어 공개 API가 달라지고, 진행 상태를 아는 곳이 없어 실패 이벤트 · 상태 저장 · 시간 초과 감시를 따로 만들어야 한다 / 정산을 이탈로 줄이기 — 달린 기록이 사라지고 12-4가 바뀐다
 - **이유** — 사용자가 결과를 바로 기다리고, 단계가 적고, 실패하면 되돌려야 하는 흐름이다. 지금 탈퇴 코드에 세션 호출 하나를 더하는 크기다. saga는 보상이 필요한 이 흐름에만 쓰고, 러닝 결과 전달처럼 되돌릴 일이 없는 흐름은 아웃박스 · inbox로 맞춘다
-- **영향** — [running-session-server/consistency.md](running-session-server/consistency.md) 「계정 탈퇴 saga」 「정하지 않은 것」, [running-session-server/architecture.md](running-session-server/architecture.md) 「동기 호출 허용 목록」, PREREG `K-SC7-*`
+- **영향** — [running-session-service/consistency.md](running-session-service/consistency.md) 「계정 탈퇴 saga」 「정하지 않은 것」, [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」, PREREG `K-SC7-*`
 
 ### D-71 모집 마감 커밋에 매칭 방을 닫고 러닝 방으로 넘긴다 — 방 확정 이벤트 (2026-11-25)
 
@@ -691,7 +691,7 @@
 - **버린 대안** — 러닝 시작 시각에 넘기기 — 넘기기 여유가 0이라 모든 방의 첫 시작이 메인에 물어보고, 17:59:59 이탈(메인)과 18:00:00 시작(세션)이 다른 DB에서 판정돼 둘 다 성공하는 꼬임이 다시 생긴다 / 이탈 요청이 올 때 마감시키기 — 이탈 하나가 방 전체에 확정 알림을 쏜다
 - **이유** — 마감 뒤에는 이탈과 시작을 세션 한 곳에서 같은 참가자 잠금으로 줄 세운다. 넘기기 여유(10분 · 1분)가 CDC 지연을 덮는다
 - **같이 넣는 장치** — 방 확정에 모집 마감 시각을 싣는다(페널티 기준이 메인과 같아야 한다) · 마감 트랜잭션이 실패한 방을 다시 돌리는 점검과 'MATCHING인데 마감 시각 + 30초 지남' 알람 · 아웃박스 CHECK 운영 DDL을 코드보다 먼저 · CDC 지연을 시작 5분 전에 감지하면 그 슬롯 방을 미리 당겨 오기 · 세션 방이 남아 있는 동안 메인을 이 버전 아래로 되돌리지 않는다
-- **영향** — [running-session-server/architecture.md](running-session-server/architecture.md) 「경계 — 생애 단계」 「넘기기」 「동기 호출 허용 목록」, [running-session-server/runtime.md](running-session-server/runtime.md), PREREG `K-SC14-1`
+- **영향** — [running-session-service/architecture.md](running-session-service/architecture.md) 「경계 — 생애 단계」 「넘기기」 「동기 호출 허용 목록」, [running-session-service/runtime.md](running-session-service/runtime.md), PREREG `K-SC14-1`
 
 ### D-72 서버 사이 이벤트는 셋 — 방 확정 · 사용자 변경 · 참가자 결과 (2026-11-25)
 
@@ -699,7 +699,7 @@
 - **결정** — 메인 → 세션: 방 확정(D-71), 사용자 변경(바뀐 내용이 아니라 지금 상태 전체 — 닉네임 · `profileImageKey` · 삭제 여부, key는 사용자 ID). 세션 → 메인: 참가자 결과 하나(완주 · 이탈 · 노쇼 · 탈퇴 정산, 최종 상태, `cooldownUntil`, 완주면 기록 요약, 그리고 그 결과 뒤의 방 상태 — 진행 중 · `FINISHED` · `CANCELLED`와 닫힌 시각, key는 방 ID).
 - **버린 대안** — 방 종료를 따로 보내기 — 방은 언제나 어떤 참가자의 결과와 함께 끝나고(마지막 완주 · 마지막 이탈 · 강제 종료의 마지막 정리), 같은 방의 결과는 같은 파티션에서 순서대로 온다 / 프로필 변경과 사용자 삭제를 따로 보내기 — 상태 전체를 덮어쓰면 하나로 충분하고 순서가 꼬이지 않는다 / 세션 시작 이벤트 — 메인은 '시작됨'을 시각으로 본다
 - **이유** — 이탈도 기록처럼 '결과'의 한 종류다. 메인은 결과를 받아 자기 것(자리 · 쿨다운 · 기록 사본 · 채팅 멤버 · 초대 `LEFT`)만 고친다. 사용자 삭제를 받으면 세션은 사본에 삭제를 적고 모든 인스턴스의 소켓을 닫는다. 토큰 폐기는 인증 쪽이라 넣지 않는다(D-30)
-- **영향** — [running-session-server/architecture.md](running-session-server/architecture.md) 「이벤트 (후보)」 「메인 사본과 반영」
+- **영향** — [running-session-service/architecture.md](running-session-service/architecture.md) 「이벤트 (후보)」 「메인 사본과 반영」
 
 ### D-73 확정 뒤 대기 · 이탈 · 카운트다운은 러닝 방(세션), 앱이 세션에 직접 — 채팅은 메인 (2026-11-25)
 
@@ -708,7 +708,7 @@
 - **버린 대안** — 같은 URL로 메인이 받아 세션에 동기로 전달하기 — 앱은 그대로지만 메인이 이탈 경로에 남아 분리가 덜 되고, 메인이 죽으면 확정된 방도 못 나가며, 세션 장애 때 메인이 새 실패를 떠안는다 / 메인이 정하고 세션이 고치기 — 2xx를 받았는데 러닝이 이어지는 경우와 틀린 쿨다운이 생긴다 / 채팅도 세션으로 — 채팅은 러닝 기록이 아니라 메인의 콘텐츠 기능이고 옮기는 일이 크다
 - **이유** — 매칭 방은 메인, 러닝 방은 세션이라는 경계가 앱 화면까지 그대로 이어진다. 메인이 멈춰도 확정된 방은 대기 · 이탈 · 시작이 된다(G3)
 - **정하지 않음** — 세션이 받는 이탈 요청의 형식(러닝 WS 메시지 vs `POST /running-rooms/{runningRoomId}/leave`), 새 오류 코드 이름, WS 새 메시지 이름 — api-spec을 쓸 때 정한다
-- **영향** — [running-session-server/architecture.md](running-session-server/architecture.md) 「메인에 남는 흐름 · 혼자 달리기」 「공개 계약 영향」 「공개 경로」, [running-session-server/consistency.md](running-session-server/consistency.md) 「확정 뒤 이탈」, [running-session-server/runtime.md](running-session-server/runtime.md), api-spec 5-A · 5-B · 5-C · 5-D
+- **영향** — [running-session-service/architecture.md](running-session-service/architecture.md) 「메인에 남는 흐름 · 혼자 달리기」 「공개 계약 영향」 「공개 경로」, [running-session-service/consistency.md](running-session-service/consistency.md) 「확정 뒤 이탈」, [running-session-service/runtime.md](running-session-service/runtime.md), api-spec 5-A · 5-B · 5-C · 5-D
 
 ### D-74 세션 엔진을 운영에 켜기 전 iOS · 안드로이드 최소 버전을 올린다 (2026-11-25)
 
@@ -716,7 +716,7 @@
 - **결정** — D-73의 앱 변경을 담은 버전을 iOS · 안드로이드 모두 내고, 세션 엔진을 운영 방에 처음 켜기(M4) 전에 최소 버전을 그 버전으로 올린다. 11-03처럼 ALB 차단을 함께 건다.
 - **버린 대안** — 옛 앱을 위해 메인이 확정된 방의 이탈을 세션에 전달하는 호환 경로를 한동안 두기 — 코드가 두 벌이 되고 메인이 이탈 경로에 남는다
 - **이유** — 옛 앱이 남지 않으면 호환 코드가 필요 없다. 호환을 깨는 변경은 몰아서 낸다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「단계 M0–M9」 「단계마다 고칠 문서」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「단계 M0–M9」 「단계마다 고칠 문서」
 
 ### D-75 EKS 클러스터는 prod 하나, test는 docker compose (2026-11-25)
 
@@ -747,12 +747,12 @@
 
 ### D-78 새 코드는 같은 저장소의 별도 앱 폴더, dev는 루트 compose + 경로 프록시, 운영은 test 검증 뒤 ALB 전환 (2026-11-25)
 
-`세션` · **정함** — D-35(모놀리스 안 Gradle 서브프로젝트 + `@Import`)와 D-36(방마다 엔진을 고르는 라우터)을 바꾼다. D-22의 '모놀리스 안에', D-37의 기준 B, D-62의 '모놀리스가 그 배포물을 담는다', D-61의 별도 호스트 이름도 바꾼다. 앞에서 열어 둔 운영 전환 방식(모놀리스 안 방 단위 카나리 vs test 검증 뒤 바로 전환)을 정한다
+`세션` · **정함** — D-35(모놀리스 안 Gradle 서브프로젝트 + `@Import`)와 D-36(방마다 엔진을 고르는 라우터)을 바꾼다. D-22의 '모놀리스 안에', D-37의 기준 B, D-62의 '모놀리스가 그 배포물을 담는다', D-61의 별도 호스트 이름도 바꾼다. 앞에서 열어 둔 운영 전환 방식(모놀리스 안 방 단위 카나리 vs test 검증 뒤 바로 전환)을 정한다. 폴더 이름은 `running-session-service/`로 바꿨다 (D-61, 12-02).
 - **결정** — 지금 코드(`running-service/`)는 그대로 두고, 같은 저장소 루트에 별도 Spring Boot 앱 `running-session-server/`를 처음부터 따로 띄울 모양으로 만든다. dev는 루트의 docker compose 하나로 메인(8080) · 세션(8090) · Postgres 둘 · Redis 둘 · Kafka + Debezium · 경로 프록시를 함께 띄운다. 프록시는 운영 ALB 경로 규칙을 흉내 내 앱 · E2E가 주소 하나로 붙는다. test 서버에서 검증한 뒤 운영은 ALB 경로를 새 서비스로 돌린다. 모놀리스 안 호스팅 · 방 단위 엔진 라우터 · 운영 카나리(M4)는 두지 않는다.
 - **버린 대안** — 모놀리스 안 서브프로젝트로 먼저 호스팅하고 방마다 엔진을 골라 운영에서 조금씩 올리기 — 엔진 라우터 · 호스트 코드가 늘고, 빈 · DataSource 충돌 같은 모놀리스 안 호스팅 위험을 떠안으며, 저장소를 나눌 때 모듈을 다시 꺼내야 한다
 - **이유** — 처음부터 최종 모양이라 저장소를 나눌 때 폴더를 그대로 옮기면 된다. 별도 프로세스라 경계가 저절로 지켜진다
 - **대가** — 운영에서 방 단위로 조금씩 올리는 길이 없다. 전환과 되돌리기는 진행 중 방이 0인 조용한 시간에 ALB 경로 규칙과 메인의 엔진 스위치를 함께 돌린다. test에서 되돌리기를 한 번 연습한다. 두 앱이 같이 쓰던 코드(`TrackFilter` · `TrackAnalyzer` 등)는 새 폴더에 복사하고 골든 트랙 동등성 테스트로 맞춘다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「방식」 「앱 모양」 「라우팅」 「진행 중 방과 되돌리기」 「단계 M0–M9」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「방식」 「앱 모양」 「라우팅」 「진행 중 방과 되돌리기」 「단계 M0–M9」
 
 ### D-79 끝내기 구조(F1)를 이번 PR에서 모놀리스에 먼저 넣는다 (2026-11-25)
 
@@ -761,7 +761,7 @@
 - **버린 대안** — 새 엔진에서만 고치기(D-63) — 그동안 운영에 run 14 원인이 남고, A′에 끝내기 수정이 없어 '모놀리스에서 고친 효과'를 잴 수 없다
 - **이유** — 운영이 바로 좋아진다. A vs A′로 끝내기 수정의 효과를 재고, A′ vs B2로 나눈 효과(격리)를 따로 잴 수 있다
 - **대가** — 같은 구조를 옛 엔진과 새 엔진에 두 번 짠다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」, [running-session-server/verification.md](running-session-server/verification.md) 「비교군」, [running-session-server/rationale.md](running-session-server/rationale.md) 「G4 끝내기 폭주는 고칠 결함」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」, [running-session-service/verification.md](running-session-service/verification.md) 「비교군」, [running-session-service/rationale.md](running-session-service/rationale.md) 「G4 끝내기 폭주는 고칠 결함」
 
 ### D-80 목표 도달 판정은 계산마다 잠근 채 한다 — F2 버림 (2026-11-25)
 
@@ -770,7 +770,7 @@
 - **버린 대안** — 잠금 밖에서 먼저 확정 거리를 내고 도달했을 때만 잠그기(F2) — '아직 미달' 배치의 잠금은 줄지만, 사용자는 계산을 잠금 안에서 하는 쪽이 더 정확하다고 봤다
 - **이유** — 확정 거리 계산을 잠금 안에 두는 쪽이 더 정확하다고 봤다. F2가 줄이는 것은 '아직 미달' 배치의 잠금뿐이다
 - **대가** — 목표 근처에서 배치마다 잠금 두 번과 트랙 다시 읽기가 남는다. `runiverse.running.finish.goalpending`으로 횟수를 보고, A′ · B2의 끝내기 몰림(SC9)에 그대로 들어간다
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」 「단계 M0–M9」
 
 ### D-81 끝내기에서 잠금 밖은 S3 · 날씨뿐, 계산은 잠금 안 (2026-11-25)
 
@@ -779,7 +779,7 @@
 - **버린 대안** — 필터 · 분석도 잠금 밖에서 하기 — 잠금 시간은 가장 짧지만, 겹친 끝내기 두 개가 서로 다른 트랙으로 분석할 수 있어 재확인 장치가 더 든다
 - **이유** — 계산을 잠금 안에서 해야 분석한 트랙과 저장한 기록이 같다. 잠금을 쥔 채 기다리는 외부 호출은 S3 업로드와 날씨다 — run 14에서 남는 원인은 S3 업로드 · 트랙 분석 · 행 잠금 대기이고 날씨는 원인이 아니며, 운영에서는 날씨가 같은 트랜잭션에서 최대 2초 더해진다([load_test/RESULTS.md](../../load_test/RESULTS.md) 「정정 (11-24)」). 분석은 외부 호출이 아닌 계산이라 잠금 안에 둔다
 - **대가** — 잠금 안에 트랙 필터 · 분석 시간이 남는다. 얼마인지는 아직 재지 않았다 — 끝내기 단계 타이머(migration 「선행 조건」 지표)로 A vs A′(SC9)에서 확인한다
-- **영향** — [running-session-server/runtime.md](running-session-server/runtime.md), migration 「선행 수정 F1–F9」
+- **영향** — [running-session-service/runtime.md](running-session-service/runtime.md), migration 「선행 수정 F1–F9」
 
 ### D-82 끝내기는 판정 → 봉인 → 확정, 겹침은 Redis 임대로 막는다 (2026-11-25)
 
@@ -796,7 +796,7 @@
 - **버린 대안** — 분석을 확정(잠금 안)에서 하기(D-81) — 분석의 입력(스냅숏 · 고정된 목표 거리 · 설정)은 잠금이 지킬 공유 상태가 아니라 결과가 같고, 잠금 · 커넥션만 분석 시간만큼 더 쥔다 / 봉인을 판정보다 먼저(잠금 하나) — 목표 미달 배치 · 재전송 · 짧은 러닝마다 헛 S3 업로드 · 날씨 조회가 나고, S3 key가 분석 결과에 기대 업로드가 분석을 앞설 수 없다 / 임대를 본 요청이 서버에서 기다리기 — 스레드를 최대 TTL만큼 붙잡는다 / 참가자 상태 `FINISHING` · DB 임대 컬럼 — 운영 SQL · 상태를 읽는 모든 곳 수정 · 갇힌 상태 복구가 든다 / 새 오류 코드 — 앱 출시와 최소 버전 상향이 든다
 - **이유** — 잠금 안에는 바뀔 수 있는 상태를 읽고 쓰는 일만 남는다(끝났나 · 목표 판정 · 상태 · 페널티 · 평균 페이스 · 방 닫기). 같은 러너의 봉인은 임대가 한 줄로 세우고, 겹쳐도 확정의 재확인과 `running_records (running_room_id, user_id)` UNIQUE가 기록을 하나로 지킨다. 기다림은 '임대를 쥔 채 DB 잠금' 한 방향뿐이라 교착이 없다
 - **대가** — 실제로 끝나는 한 번에 잠금을 두 번 잡는다. 목표 근처 미달 배치도 임대를 잡았다 놓는다(Redis 명령 2개). 겹친 연결의 재전송은 앞 요청이 끝날 때까지 `RUNNING_TRACK_UNAVAILABLE`을 받는다(재전송 간격은 앱 값). 프로세스가 봉인 중 죽으면 최대 30초 동안 끝낼 수 없다. 이 오류 코드가 저장소 장애와 섞여 원인 태그로 가른다
-- **영향** — [running-session-server/runtime.md](running-session-server/runtime.md) 「끝내기」, migration 「선행 수정 F1–F9」, [../api-spec.md](../api-spec.md) 5 `RUNNING_TRACK_UNAVAILABLE`
+- **영향** — [running-session-service/runtime.md](running-session-service/runtime.md) 「끝내기」, migration 「선행 수정 F1–F9」, [../api-spec.md](../api-spec.md) 5 `RUNNING_TRACK_UNAVAILABLE`
 
 ### D-83 강제 종료는 알람이 확인하고 러너마다 워커가 끝낸다, 남으면 1분 뒤 다시 (2026-11-25)
 
@@ -813,7 +813,7 @@
 - **버린 대안** — 방 전체를 트랜잭션 하나로(지금) — 참가자 전원 · 방 · 예약 행을 쥔 채 러너 수만큼 S3 · 날씨를 기다리고, 한 러너의 실패나 임대 충돌(D-82)이 방 전체와 예약 표시를 되돌려 재기동 때까지 방이 열려 있다 / 방 하나를 워커 하나가 차례로 처리하고 같은 실행에서 완료 표시 — 워커끼리 끝났는지 알아야 하고 그 정보는 서버가 죽으면 사라진다 / 방 닫기를 알람에게만 — 방이 최대 1분 늦게 닫힌다. 마지막 러너가 닫는 것은 방 잠금 안의 존재 확인 하나라 공짜다 / 알람이 항상 잠그고 읽기 — 정확성은 같지만 흔한 '다 끝났네' 알람도 잠근다 / 실패한 뒤에 다시 걸기 — 서버가 죽으면 걸 사람이 없다 / 같은 행의 시각을 바꿔 다시 걸기 — 인스턴스 타이머가 ID로 걸려 같은 ID가 다른 시각으로 오면 새 시각을 놓친다(11-30 리뷰), 실행 이력도 남지 않는다 / 부분 UNIQUE(`WHERE is_sent = false`) — JPA로 표현되지 않아 로컬 · E2E에서 검증되지 않는다. 미실행 행이 둘 생기는 경로는 잠금 안의 다시 걸기뿐이라 막을 것이 없다
 - **이유** — 다 끝났는지는 스레드가 아니라 다음 알람이 DB로 판단한다. 잠금은 짧은 고치기에만 쓰고 S3 · 날씨는 일반 종료처럼 잠금 밖이다. 실행 전에 다시 걸어 두므로 워커 도중 서버가 죽어도 1분 뒤 다른 서버나 재기동 복구가 이어받는다
 - **대가** — 완료 표시가 최대 1분 늦다(방은 마지막 러너가 바로 닫는다). 남은 러너가 있으면 1분마다 알람 한 번 · 헛워커가 생길 수 있다. 예약 실행기가 '다시 걸기'를 받도록 바뀐다. 다시 걸 때마다 예약 행이 하나 늘고, 배포 전 test · prod에 UNIQUE 변경 DDL을 손으로 적용해야 한다
-- **영향** — [running-session-server/runtime.md](running-session-server/runtime.md) 「강제 종료 · 청소기」, migration 「선행 수정 F1–F9」
+- **영향** — [running-session-service/runtime.md](running-session-service/runtime.md) 「강제 종료 · 청소기」, migration 「선행 수정 F1–F9」
 
 ### D-84 `app_versions` 캐시(F4)를 버린다 (2026-11-25)
 
@@ -822,7 +822,7 @@
 - **버린 대안** — 30초 캐시(D-67) — 최소 버전이 인스턴스마다 최대 30초 늦게 걸리고 인스턴스마다 다른 값을 든다
 - **이유** — 버전 확인은 쿼리 하나 동안만 커넥션을 빌리고 잠금도 없다. 이것이 막히던 것은 다른 작업이 커넥션을 오래 쥐어 풀이 바닥날 때(run 14)였고, 그 원인(잠금을 쥔 채 S3 · 날씨 · 분석을 기다리는 끝내기 · 강제 종료)은 F1 · F3(D-82 · D-83)에서 없앴다
 - **대가** — 서비스 DB가 멈추면 버전 확인도 실패해 DB를 쓰지 않는 요청 · WS 재연결까지 500으로 막힌다. A′에 그대로 남는다(rationale 「G3 장애 격리」 깨지는 조건)
-- **영향** — [running-session-server/migration.md](running-session-server/migration.md) 「선행 수정 F1–F9」, [running-session-server/verification.md](running-session-server/verification.md) 「비교군」, [running-session-server/rationale.md](running-session-server/rationale.md) 「G3 장애 격리」
+- **영향** — [running-session-service/migration.md](running-session-service/migration.md) 「선행 수정 F1–F9」, [running-session-service/verification.md](running-session-service/verification.md) 「비교군」, [running-session-service/rationale.md](running-session-service/rationale.md) 「G3 장애 격리」
 
 ### D-85 EC2의 계획 종료는 graceful 종료만, WS 나눠 닫기는 EKS에서 (2026-11-25)
 
@@ -831,7 +831,7 @@
 - **버린 대안** — SIGTERM에서 나눠 닫기(D-65) — EC2 ASG는 대상 그룹 등록 해제(등록 취소 지연이 끝날 때 ALB가 남은 WS · SSE를 끊는다) → 종료 훅 → 인스턴스 종료 순이라, SIGTERM이 올 때는 닫을 소켓이 없다 / 앱이 자기 등록 해제를 AWS API로 감지 — ELBv2 SDK 의존성 · IAM · 대상 그룹 ARN이 들고 EKS에서 버린다 / 새 서버가 준비 신호를 Redis로 보내 옛 서버가 나눠 닫기 — 배포와 스케일 아웃을 버전으로 가르고 readiness DOWN이 ASG 교체로 번지는 것을 따져야 한다
 - **이유** — EC2에서 SIGTERM 시점에 남는 일은 강제 종료 워커 · 예약 · 끊기기 직전 받은 요청이다. graceful이면 이것을 저장까지 끝내 두어, 재연결한 앱의 재전송을 새 서버가 '이미 끝남'으로 바로 답한다. prod는 EKS로 옮기기로 했고(D-77), 거기서는 D-65의 순서가 그대로 맞는다
 - **대가** — EC2 배포 때 WS는 지금처럼 등록 취소 지연이 끝날 때 한꺼번에 끊긴다(앱은 4001이 아니라 다시 붙는다). 그래서 비교군 A′는 SC1(ASG 계획 종료)에서 나눠 닫기 효과를 보일 수 없다 — 그 판정은 EKS(B2)로 옮긴다. graceful은 WS를 기다리지 않고 끝에 `1001`로 닫고, 열린 SSE는 끝나길 기다린다 — EC2에서는 ALB가 먼저 끊어 서버가 다음 keep-alive(15초) 안에 알아채 정리하고, EKS에서는 SSE를 먼저 완료해야 대기 상한을 다 쓰지 않는다
-- **영향** — [running-session-server/runtime.md](running-session-server/runtime.md) 「계획 종료」, migration 「선행 수정 F1–F9」, [running-session-server/verification.md](running-session-server/verification.md) SC1, [load_test/msa/PREREG.md](../../load_test/msa/PREREG.md) `K-SC1-5`, [platform.md](platform.md) 「확인할 운영 값」
+- **영향** — [running-session-service/runtime.md](running-session-service/runtime.md) 「계획 종료」, migration 「선행 수정 F1–F9」, [running-session-service/verification.md](running-session-service/verification.md) SC1, [load_test/msa/PREREG.md](../../load_test/msa/PREREG.md) `K-SC1-5`, [platform.md](platform.md) 「확인할 운영 값」
 
 ### D-86 다중 인스턴스 E2E는 CI에서 돌리지 않고 로컬에서 돌린다 (2026-11-25)
 
@@ -852,7 +852,7 @@
 - **버린 대안** — 그대로 두기(종류를 가리지 않고 버림) — `FINISHED`를 잃으면 상대 화면에 끝까지 '뛰는 중', `SUPERSEDE`를 잃으면 옛 서버가 idle timeout(2분) 뒤 가짜 `DISCONNECTED`를 퍼뜨린다. 줄이 차는 순간이 곧 종료가 몰리는 순간이라 `FINISHED`가 가장 많이 섞인다 / 채널을 둘로 나누기(`…:control`) — 방마다 구독이 둘이 돼 인스턴스 메모리(구독 명부)를 고쳐야 한다 / 일시정지 · 끊김도 작은 줄 — 재개 · 다시 붙기 뒤 첫 배치가 덮어쓰고, 안 돌아온 끊김도 결국 강제 종료의 `FINISHED`가 바로잡는다 / 작은 줄이 넘칠 때 받는 스레드가 대신 처리(CallerRuns) — 받기가 밀려 구독이 끊기면 그 서버의 모든 방이 멈춘다
 - **이유** — 버림을 '다음 배치가 덮어쓰는 메시지'로만 좁힌다. 다시 오지 않는 메시지는 러너당 몇 번이라 작은 줄이 평소엔 비어 있다. 버리는 쪽은 감싼 일만 받으므로 종류는 넣기 전에 가려야 한다
 - **대가** — 리스너가 Lettuce 이벤트 루프에서 JSON을 한 번 읽는다(수백 바이트, 넣기는 기다리지 않는다). 두 줄 사이 순서는 지키지 않는다 — 같은 사람의 늦은 진행이 `FINISHED`보다 늦게 처리될 수 있다(큰 줄 8스레드도 원래 순서를 지키지 않았다). 리스너 예외는 컨테이너 대신 `RunningRoomTask`가 잡는다
-- **영향** — `RunningChannelConfig` · `RunningRoomListener` · `RunningRoomMessageDropHandler` · `RunningRoomLane` · `RunningRoomTask`, 설정 `running-room-listener.control-*`(`RUNNING_ROOM_LISTENER_CONTROL_*`), [docs/metrics-convention.md](../metrics-convention.md), [running-session-server/runtime.md](running-session-server/runtime.md), migration 「선행 수정 F1–F9」, [platform.md](platform.md) 「Redis」
+- **영향** — `RunningChannelConfig` · `RunningRoomListener` · `RunningRoomMessageDropHandler` · `RunningRoomLane` · `RunningRoomTask`, 설정 `running-room-listener.control-*`(`RUNNING_ROOM_LISTENER_CONTROL_*`), [docs/metrics-convention.md](../metrics-convention.md), [running-session-service/runtime.md](running-session-service/runtime.md), migration 「선행 수정 F1–F9」, [platform.md](platform.md) 「Redis」
 
 ### D-88 러닝 세션을 나누는 목표는 데이터 분리와 학습 (2026-12-01)
 
@@ -865,7 +865,7 @@
 - **버린 대안** — 안정성을 목표로 두기(D-45) — 운영에서 끊긴 러닝은 확인되지 않았고(rationale 「분리 이유 — 운영에서 확인한 것」), 번짐은 잰 적이 없으며 코드상 경로 대부분은 모놀리스 안 칸막이로 막힌다 / 측정 결과로 분리 가부를 정하기 — 데이터 주인과 학습은 성능 측정으로 판정할 대상이 아니다 / 분리하지 않고 칸막이만 — 데이터 주인이 섞인 문제(같은 방 · 참가자 행을 매칭 트랜잭션 10개와 러닝 7개가 함께 쓴다, migration 「지금 얽힌 곳」)가 남는다
 - **이유** — 분리 결정(11-24) 전에도 매칭과 러닝이 같은 방 · 참가자 행을 함께 쓰는 곳에서 결함이 되풀이됐다 — 시작한 방 취소(33c7d522, 08-20), 매칭 취소 × 시작 경합(9b841f50, 09-08), 옛 방 신청 되살림 · 미출석자 신청 막힘(abd46473 · 9e666763, 10-04), 시작 뒤 미출석자 탈퇴 인원(e02a337e, 10-05), 초대 방 혼자 남은 탈퇴 500(#116). 데이터 주인을 나누면 같은 행을 두 서비스가 쓰지 않는다. 팀은 작고 트래픽도 작아 일반적인 MSA 이유(팀 독립 · 확장 독립)는 약하다 — 남는 정직한 이유가 데이터 주인과 학습이다
 - **대가** — 넘기기 · 결과 복제 · 탈퇴가 서비스 사이 주고받기가 되어 새 정합성 위험이 생긴다(시작 지연, 기록이 7-1에 늦게 보임, 다시 신청 대기, saga). 분리해도 메인 inbox가 `running_players`를 고치므로 같은 행 잠금이 0이 되지는 않는다(architecture 「메인 사본과 반영」). DB · Redis · 배포가 두 벌이 된다
-- **영향** — rationale.md 머리말 · 「분리 이유 — 운영에서 확인한 것」 · 「근거를 세우는 순서」, verification.md 원칙 · 검증 관문, running-session-server/README.md 상태 줄, load_test/msa/PREREG.md, 발표 · 포트폴리오 서술
+- **영향** — rationale.md 머리말 · 「분리 이유 — 운영에서 확인한 것」 · 「근거를 세우는 순서」, verification.md 원칙 · 검증 관문, running-session-service/README.md 상태 줄, load_test/msa/PREREG.md, 발표 · 포트폴리오 서술
 
 ### D-89 탈퇴 saga는 '정리 완료'를 받은 뒤 삭제한다 (2026-12-01)
 
