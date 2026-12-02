@@ -2,6 +2,8 @@ package com.runiverse.running_session.unit_test.infrastructure.kafka;
 
 import com.runiverse.running_session.domain.running.room.exception.UnsupportedRunningRoomTypeException;
 import com.runiverse.running_session.infrastructure.kafka.KafkaConsumerConfig;
+import com.runiverse.running_session.infrastructure.kafka.KafkaNamingProperties;
+import com.runiverse.running_session.infrastructure.kafka.inbox.InboxArchivedEventAdapter;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import jakarta.persistence.PessimisticLockException;
@@ -32,17 +34,27 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @DisplayName("Kafka 구독 설정 단위 테스트")
+@SuppressWarnings("unchecked")
 class KafkaConsumerConfigTest {
 
     private static final String JAAS = "org.apache.kafka.common.security.scram.ScramLoginModule required "
             + "username=\"%s\" password=\"%s\";";
 
+    private static final KafkaNamingProperties NAMING = new KafkaNamingProperties(KafkaNamingProperties.Env.DEV);
+
     @TempDir
     Path tempDir;
+
+    private final InboxArchivedEventAdapter archiveAdapter = mock(InboxArchivedEventAdapter.class);
 
     @Test
     @DisplayName("접속 값이 모두 있고 CA 파일을 읽을 수 있으면 만들어진다")
@@ -51,7 +63,7 @@ class KafkaConsumerConfigTest {
         KafkaProperties properties = properties("12.16.16.198:9092", "dev.running-service", "secret", caFile());
 
         // when & then
-        assertThatCode(() -> new KafkaConsumerConfig(properties)).doesNotThrowAnyException();
+        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter)).doesNotThrowAnyException();
     }
 
     @Test
@@ -61,7 +73,7 @@ class KafkaConsumerConfigTest {
         KafkaProperties properties = properties("", "", "", "");
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_BOOTSTRAP_SERVERS")
                 .hasMessageContaining("KAFKA_SASL_USERNAME")
@@ -77,7 +89,7 @@ class KafkaConsumerConfigTest {
                 tempDir.resolve("missing-ca.pem").toString());
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_SSL_CA_LOCATION")
                 .hasMessageNotContaining("KAFKA_BOOTSTRAP_SERVERS")
@@ -142,6 +154,65 @@ class KafkaConsumerConfigTest {
         }
     }
 
+    @Test
+    @DisplayName("방 확정을 넘길 때는 실제 원인과 함께 보관 표에 남긴다")
+    void archivesRoomConfirmed() throws IOException {
+        // given
+        UnsupportedRunningRoomTypeException cause = new UnsupportedRunningRoomTypeException();
+        ConsumerRecord<?, ?> record = roomConfirmedRecord();
+
+        // when — true면 복구(보관 후 건너뜀)가 끝났다는 뜻이다
+        boolean recovered = handler().handleOne(wrapped(cause), record, mock(Consumer.class), runningContainer());
+
+        // then
+        assertThat(recovered).isTrue();
+        verify(archiveAdapter).archive(same((ConsumerRecord<String, String>) record), same(cause));
+    }
+
+    @Test
+    @DisplayName("방 확정이 아닌 토픽은 보관하지 않고 건너뛴다")
+    void doesNotArchiveOtherTopics() throws IOException {
+        // when
+        handler().handleOne(wrapped(new NullPointerException()), record(), mock(Consumer.class), runningContainer());
+
+        // then
+        verify(archiveAdapter, never()).archive(any(), any());
+    }
+
+    @Test
+    @DisplayName("방 확정도 잠깐 생긴 DB 문제면 보관하지 않고 다시 받는다")
+    void retriesRoomConfirmedOnTransientError() throws IOException {
+        // given
+        Exception transientError = new JDBCConnectionException("reset", new SQLException("reset", "08006"));
+
+        // when
+        boolean recovered = handler().handleOne(wrapped(transientError), roomConfirmedRecord(), mock(Consumer.class),
+                runningContainer());
+
+        // then
+        assertThat(recovered).isFalse();
+        verify(archiveAdapter, never()).archive(any(), any());
+    }
+
+    @Test
+    @DisplayName("보관이 실패하면 넘기지 않는다 — 방 확정을 잃지 않게 다시 받는다")
+    void doesNotSkipWhenArchiveFails() throws IOException {
+        // given
+        willThrow(new CannotCreateTransactionException("db down")).given(archiveAdapter).archive(any(), any());
+        DefaultErrorHandler handler = handler();
+
+        // when
+        boolean recovered = handler.handleOne(wrapped(new UnsupportedRunningRoomTypeException()),
+                roomConfirmedRecord(), mock(Consumer.class), runningContainer());
+
+        // then — false면 오프셋을 커밋하지 않고 같은 메시지를 다시 받는다
+        assertThat(recovered).isFalse();
+    }
+
+    private static ConsumerRecord<?, ?> roomConfirmedRecord() {
+        return new ConsumerRecord<>("dev.running-room.confirmed", 1, 7L, "125", "{}");
+    }
+
     private static ConsumerRecord<?, ?> record() {
         return new ConsumerRecord<>("dev.user.changed", 0, 3L, "key", "{}");
     }
@@ -153,7 +224,7 @@ class KafkaConsumerConfigTest {
 
     private DefaultErrorHandler handler() throws IOException {
         KafkaConsumerConfig config = new KafkaConsumerConfig(
-                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()));
+                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()), NAMING, archiveAdapter);
         return (DefaultErrorHandler) config.kafkaErrorHandler();
     }
 
