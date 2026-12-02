@@ -1,0 +1,227 @@
+package com.runiverse.running_session.unit_test.infrastructure.persistence.running;
+
+import com.runiverse.running_session.domain.common.vo.UserId;
+import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
+import com.runiverse.running_session.domain.running.room.RoomPlayer;
+import com.runiverse.running_session.domain.running.room.RunningRoom;
+import com.runiverse.running_session.domain.running.room.RunningRoom.ConfirmedPlayer;
+import com.runiverse.running_session.domain.running.room.vo.Cooldowns;
+import com.runiverse.running_session.domain.running.room.vo.RunningRoomType;
+import com.runiverse.running_session.infrastructure.persistence.running.RunningPlayerJpaEntity;
+import com.runiverse.running_session.infrastructure.persistence.running.RunningRoomJpaEntity;
+import com.runiverse.running_session.infrastructure.persistence.running.RunningRoomPersistenceAdapter;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.Query;
+import jakarta.persistence.TypedQuery;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("러닝방 저장 어댑터 단위 테스트")
+class RunningRoomPersistenceAdapterTest {
+
+    private static final long ROOM_ID = 125L;
+    private static final UUID USER_A = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
+    private static final UUID USER_B = UUID.fromString("01a1ee0f-4fee-7d58-a7b2-925ef4d37f36");
+    private static final LocalDateTime START_AT = LocalDateTime.of(2026, 12, 2, 20, 0);
+
+    @Mock
+    private EntityManager entityManager;
+
+    private RunningRoomPersistenceAdapter adapter;
+
+    @BeforeEach
+    void setUp() {
+        adapter = new RunningRoomPersistenceAdapter(entityManager);
+    }
+
+    @Nested
+    @DisplayName("없을 때만 넣기")
+    class SaveIfAbsent {
+
+        @Mock
+        private Query query;
+
+        @BeforeEach
+        void setUp() {
+            given(entityManager.createNativeQuery(anyString())).willReturn(query);
+            given(query.setParameter(anyString(), any())).willReturn(query);
+        }
+
+        @Test
+        @DisplayName("방이 들어가면 참가자를 JOINED로 모두 넣고 true다")
+        void insertsRoomAndPlayers() {
+            // given
+            given(query.executeUpdate()).willReturn(1);
+            RunningRoomJpaEntity reference = roomEntity();
+            given(entityManager.getReference(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(reference);
+            ArgumentCaptor<RunningPlayerJpaEntity> persisted = ArgumentCaptor.forClass(RunningPlayerJpaEntity.class);
+
+            // when
+            boolean saved = adapter.saveIfAbsent(confirmedRoom());
+
+            // then
+            assertThat(saved).isTrue();
+            verify(entityManager, times(2)).persist(persisted.capture());
+            assertThat(persisted.getAllValues())
+                    .extracting(RunningPlayerJpaEntity::getRunningPlayerId)
+                    .containsExactly(301L, 302L);
+            assertThat(persisted.getAllValues().getFirst().getRoom()).isSameAs(reference);
+            assertThat(persisted.getAllValues().getFirst().getWeightKg()).isEqualByComparingTo("65.5");
+        }
+
+        @Test
+        @DisplayName("방 번호 PK로 ON CONFLICT DO NOTHING을 하고 확정 값을 그대로 넣는다")
+        void insertsWithConflictGuard() {
+            // given
+            given(query.executeUpdate()).willReturn(0);
+            ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+
+            // when
+            adapter.saveIfAbsent(confirmedRoom());
+
+            // then
+            verify(entityManager).createNativeQuery(sql.capture());
+            assertThat(sql.getValue()).contains("ON CONFLICT (running_room_id) DO NOTHING");
+            verify(query).setParameter("runningRoomId", ROOM_ID);
+            verify(query).setParameter("type", "MATCH");
+            verify(query).setParameter("status", "MATCHED");
+            verify(query).setParameter("startAt", START_AT);
+            verify(query).setParameter("forceFinishAt", START_AT.plusHours(6));
+            verify(query).setParameter("targetDistance", 5000);
+            verify(query).setParameter("currentPlayerCount", 2);
+            verify(query).setParameter("maxPlayerCount", 4);
+        }
+
+        @Test
+        @DisplayName("이미 있는 방이면 참가자를 넣지 않고 false다")
+        void keepsExistingRoom() {
+            // given
+            given(query.executeUpdate()).willReturn(0);
+
+            // when
+            boolean saved = adapter.saveIfAbsent(confirmedRoom());
+
+            // then
+            assertThat(saved).isFalse();
+            verify(entityManager, never()).persist(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("진행 중 참가가 있는 방 읽기")
+    class LoadForUpdate {
+
+        @Mock
+        private TypedQuery<Long> roomIdQuery;
+        @Mock
+        private TypedQuery<RunningRoomJpaEntity> roomQuery;
+        @Mock
+        private TypedQuery<RunningPlayerJpaEntity> playerQuery;
+
+        @BeforeEach
+        void setUp() {
+            given(entityManager.createQuery(anyString(), eq(Long.class))).willReturn(roomIdQuery);
+            given(roomIdQuery.setParameter(anyString(), any())).willReturn(roomIdQuery);
+        }
+
+        @Test
+        @DisplayName("진행 중 참가가 없으면 방을 잠그지 않고 빈 목록이다")
+        void noActivePlayer() {
+            // given
+            given(roomIdQuery.getResultList()).willReturn(List.of());
+
+            // when
+            List<RunningRoom> rooms = adapter.loadForUpdate(new UserId(USER_A));
+
+            // then
+            assertThat(rooms).isEmpty();
+            verify(entityManager, never()).createQuery(anyString(), eq(RunningRoomJpaEntity.class));
+        }
+
+        @Test
+        @DisplayName("방을 번호 순으로 잠그고 참가자까지 애그리거트로 되살린다")
+        void locksAndRestores() {
+            // given
+            RunningRoomJpaEntity room = roomEntity();
+            given(roomIdQuery.getResultList()).willReturn(List.of(ROOM_ID));
+            given(entityManager.createQuery(anyString(), eq(RunningRoomJpaEntity.class))).willReturn(roomQuery);
+            given(roomQuery.setParameter(anyString(), any())).willReturn(roomQuery);
+            given(roomQuery.setLockMode(any())).willReturn(roomQuery);
+            given(roomQuery.getResultList()).willReturn(List.of(room));
+            given(entityManager.createQuery(anyString(), eq(RunningPlayerJpaEntity.class))).willReturn(playerQuery);
+            given(playerQuery.setParameter(anyString(), any())).willReturn(playerQuery);
+            given(playerQuery.getResultStream()).willReturn(Stream.of(
+                    RunningPlayerJpaEntity.joined(301L, room, USER_A, "완두콩", null, new BigDecimal("65.5")),
+                    RunningPlayerJpaEntity.joined(302L, room, USER_B, "상대", "profile/b.png",
+                            new BigDecimal("70.0"))));
+
+            // when
+            List<RunningRoom> rooms = adapter.loadForUpdate(new UserId(USER_A));
+
+            // then
+            verify(roomQuery).setLockMode(LockModeType.PESSIMISTIC_WRITE);
+            verify(entityManager).createQuery(contains("order by r.runningRoomId"), eq(RunningRoomJpaEntity.class));
+            assertThat(rooms).hasSize(1);
+            RunningRoom restored = rooms.getFirst();
+            assertThat(restored.getRunningRoomId().value()).isEqualTo(ROOM_ID);
+            assertThat(restored.getPlayers()).hasSize(2);
+            assertThat(restored.activePlayerOf(new UserId(USER_B)).orElseThrow().getProfile())
+                    .contains(new PlayerProfile("상대", "profile/b.png"));
+        }
+    }
+
+    @Test
+    @DisplayName("프로필 사본 저장은 그 참가 행의 닉네임 · 사진 key만 바꾼다")
+    void updatesProfile() {
+        // given
+        RunningPlayerJpaEntity entity = RunningPlayerJpaEntity.joined(301L, roomEntity(), USER_A, "완두콩", null,
+                new BigDecimal("65.5"));
+        given(entityManager.find(RunningPlayerJpaEntity.class, 301L)).willReturn(entity);
+        RunningRoom room = confirmedRoom();
+        RoomPlayer changed = room.changePlayerProfile(new UserId(USER_A), new PlayerProfile("새닉네임", "profile/a.png"));
+
+        // when
+        adapter.updateProfile(changed);
+
+        // then
+        assertThat(entity.getNickname()).isEqualTo("새닉네임");
+        assertThat(entity.getProfileImageKey()).isEqualTo("profile/a.png");
+        assertThat(entity.getWeightKg()).isEqualByComparingTo("65.5");
+    }
+
+    private static RunningRoom confirmedRoom() {
+        return RunningRoom.confirm(ROOM_ID, RunningRoomType.MATCH, START_AT, START_AT.minusMinutes(10),
+                START_AT.plusHours(6), 5000, 4, new Cooldowns(1200, 1200),
+                List.of(new ConfirmedPlayer(301L, USER_A, "완두콩", null, new BigDecimal("65.5")),
+                        new ConfirmedPlayer(302L, USER_B, "상대", "profile/b.png", new BigDecimal("70.0"))));
+    }
+
+    private static RunningRoomJpaEntity roomEntity() {
+        return RunningRoomJpaEntity.confirmed(ROOM_ID, RunningRoomType.MATCH, START_AT, START_AT.minusMinutes(10),
+                START_AT.plusHours(6), 5000, 4, 2, 1200, 1200);
+    }
+}
