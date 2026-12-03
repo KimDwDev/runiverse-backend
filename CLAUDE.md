@@ -15,7 +15,7 @@ cd running-service
 - 테스트는 Mockito javaagent로 실행된다(build.gradle의 `mockitoAgent`) — 테스트 JVM 옵션 수정 시 주의.
 - 러닝 세션 서버(`running-session-service/`, 분리 중)는 별도 Gradle 프로젝트다 — `cd running-session-service && ./gradlew test`. 로컬 실행은 `.env`에 `LOG_DIR` · `APP_TIME_ZONE` · `JWT_ACCESS_SECRET`(메인과 같은 값) · `DATABASE_URL` · `DATABASE_USERNAME` · `DATABASE_PASSWORD` · `JPA_DDL` · `SQL_INIT_MODE`(로컬은 `always`)가 필요하다 — 값 이름은 메인과 같고, DB만 세션 DB(`runiverse_running_session`)를 가리킨다(포트 8090).
 - 옛 러닝 엔진 경계 검사: `python3 .claude/skills/spec-check/scripts/check_legacy_engine.py` — 새 파일이 `running-service/legacy-engine.txt`의 클래스를 쓰면 실패한다(CI 관문).
-- E2E는 `e2e_test/run-e2e.sh` — 배포 이미지(기본 메인 `runiverse-backend:e2e`, 세션 `running-session-service:e2e`, 둘 다 직접 빌드)를 Docker로 띄워 경로 프록시(8000)를 거쳐 돌린다. 기본은 앱 한 대라 `MultiInstanceE2eTest`가 건너뛴다 — `E2E_MULTI_INSTANCE=true bash e2e_test/run-e2e.sh`면 두 번째 인스턴스(8081, `JPA_DDL=none`)를 함께 띄워 돌린다. 러닝 세션 분리 인프라(Kafka · Debezium · 러닝 DB · 세션 Redis)는 `--profile cdc`로만 뜬다 — 개발할 때도 이 compose를 쓴다.
+- E2E는 `e2e_test/run-e2e.sh` — 배포 이미지(기본 메인 `runiverse-backend:e2e`, 세션 `running-session-service:e2e`, 둘 다 직접 빌드)를 Docker로 띄워 경로 프록시(8000)를 거쳐 돌린다. 기본은 앱 한 대라 `MultiInstanceE2eTest`가 건너뛴다 — `E2E_MULTI_INSTANCE=true bash e2e_test/run-e2e.sh`면 두 번째 인스턴스(8081, `JPA_DDL=none`)를 함께 띄워 돌린다. 러닝 세션 분리 인프라(러닝 DB · Kafka · Debezium)도 기본으로 떠 메인 → 세션 방 확정을 E2E가 본다(엔진 스위치를 `SESSION`으로 켠다 — `e2e_test/sql/main-cdc.sql`). 세션 Redis만 `--profile cdc` — 개발할 때도 이 compose를 쓴다.
 
 ## 문서 인덱스 — 구현 전 반드시 해당 문서를 읽을 것
 

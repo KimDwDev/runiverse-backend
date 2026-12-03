@@ -425,6 +425,22 @@
 > **`execute_at`을 저장하는 대가는 오프셋 변경이다** — 모집 마감 오프셋을 바꾸면 아직 실행되지 않은 `MATCH_CLOSE`의 `execute_at`을 함께 UPDATE 해야 한다. 방에서 매번 계산하지 않고 시각을 굳히는 대신 치르는 값이다.
 > **행은 지우지 않는다** — 실행 이력이 곧 "그 시각에 확정이 실제로 돌았는가"의 근거다. 보존 기간은 운영에서 정한다.
 
+### running_engine_switch (러닝 엔진 스위치)
+
+> **도메인 테이블이 아니라 운영 설정 테이블이다** — 러닝 세션 분리 동안 방 확정을 어느 엔진으로 보낼지 한 값만 담는다(D-102 · D-108). 행은 하나뿐이다. 세션으로 다 옮기면(M8) 표째 지운다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| running_engine_switch_id | smallint | PK | 늘 1 |
+| engine | varchar(20) | NOT NULL | `LEGACY`(옛 엔진, 메인이 러닝을 돌린다) · `SESSION`(러닝 세션 서버) |
+| created_at / updated_at | timestamp | NOT NULL | |
+
+> CHECK `ck_running_engine_switch_single_row`: `running_engine_switch_id = 1`
+> CHECK `ck_running_engine_switch_engine`: `engine in ('LEGACY', 'SESSION')`
+> **행이 없으면 `LEGACY`로 읽는다** — 넣는 것을 빠뜨려도 방 확정이 세션 쪽 토픽으로 새지 않는 쪽이다.
+> **값은 운영이 SQL로 직접 바꾼다** — 관리 API가 없다. 서버가 캐시 없이 모집 마감 · 혼자 달리기 방 생성 트랜잭션 안에서 읽어, 바꾸면 다음 확정부터 반영되고 그 방이 어느 엔진으로 갔는지가 DB와 맞는다.
+> **test · 운영은 `LEGACY` 행을 손 SQL로 넣는다** — 세션으로 돌리는 것은 전환 때(M7)다. E2E만 `SESSION`으로 켠다(`e2e_test/sql/main-cdc.sql`).
+
 ---
 
 ## 3. 도메인 C — 소셜 (친구 · 알림 · 기록 카드)

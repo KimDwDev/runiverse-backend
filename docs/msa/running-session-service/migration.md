@@ -268,10 +268,11 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 ### M2 계약 (아웃박스 · CDC · inbox, DLT)
 
-메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 E2E compose(`cdc` 프로필)의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
+메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 E2E compose의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78 · D-109), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [x] 이벤트 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92) — 12-02 초안(`제안`, 14-1 ~ 14-6). 내부 API는 D-98로 쓸 것이 줄었다(당겨 오기 버림)
-- [ ] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL
+- [x] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL (12-03) — 메인 아웃박스 쓰기를 `OutboxEventWriter` 하나로 모으고 CHECK(집계 종류 · 토픽)를 방 확정 · 사용자 변경까지 넓혔다. test · 운영 CHECK 넓히기는 손 DDL(maintenance-checklist)
+- [x] 메인 보내기 — 방 확정(14-1) · 사용자 변경(14-2) 아웃박스 (12-03, D-108). 엔진 스위치 행(`running_engine_switch`)을 M2에 만들어 방 확정은 `SESSION`일 때만 쓴다 — test · 운영은 `LEGACY` 행. 모집 마감 · 혼자 달리기 방 생성 트랜잭션에서 쓰고, 못 읽은 참가자는 빼고 ERROR. 사용자 변경은 닉네임 · 사진 반영 · 사진 삭제 때 사용자 잠금 뒤 다시 읽어 쓴다. 탈퇴 끝(`deleted=true`)은 M3 saga
 - [x] 러닝 DB 스키마(D-100 · D-103) — 12-02: 방 · 참가 · 예약 · 아웃박스 · inbox · 보관 표(D-105)를 엔티티 `@Check`와 함께 넣고 E2E에서 표 · CHECK · publication이 생기는 것을 봤다. 기록 · 조각 표와 IDENTITY 1,000,000은 M3(엔진과 함께). test · 운영 손 SQL은 배포 전에 쓴다 — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
 - [x] 세션 inbox — 방 확정 · 사용자 변경 받기(12-02, D-104 – D-107). 방 확정은 건너뛰지 않고 보관 표에, 사용자 변경은 건너뛴다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」). 로컬 앱 + compose Kafka · 러닝 DB로 실제 메시지를 보내 확인했다 — 넣기 · 예약 셋 · 같은 이벤트 거름 · 같은 방 그대로 · 솔로 예약 없음 · 계약 위반과 모르는 방 종류 보관 · 프로필 사본 반영 · 러닝 DB를 내린 동안 보관하지 않고 다시 받아 처리. 남은 것: 탈퇴 정리 요청(14-5) 받기, test 서버에서 SASL_SSL로 받기, 보관 알람 지표
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
@@ -281,8 +282,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 결과 반영 설계 (12-02 점검에서 나온 것 — `제안`, 정할 때 decisions.md에): 평균 페이스는 옛 엔진(`RunningFinishSteps`) 안 계산을 꺼내지 않고 메인에 새 계산기를 두어 같은 입력이면 같은 값임을 테스트로 묶는다(D-91) · 참가자 행은 매칭 포트에 (방, 사용자)로 잠그는 메서드를 더해 잠근다 · 쿨다운은 매칭 쿨다운 포트에 절대 시각(SET EXAT) 메서드를 더해 같은 결과를 두 번 받아도 늘지 않게 한다 · 콤보 사본은 도메인을 거치지 않고 받은 값을 쓴다
 - [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
 - [ ] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다
-- [x] 개발용 인프라 — 루트 compose 대신 E2E compose의 `cdc` 프로필: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)
-- [ ] 기본 E2E는 Kafka + Debezium으로 돈다(D-78) — 이벤트 코드가 들어가면 `cdc` 프로필 서비스를 기본으로 바꾸고, `run-e2e.sh`는 앱이 테이블을 만든 뒤 커넥터를 등록한다(지금 등록 스크립트는 Connect만 기다린다). 운영과 같은 CDC 절차는 test에서
+- [x] 개발용 인프라 — 루트 compose 대신 E2E compose: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)
+- [x] 기본 E2E는 Kafka + Debezium으로 돈다(D-78 · D-109, 12-03) — Kafka · Connect를 기본으로 띄우고(세션 Redis만 `cdc` 프로필), `kafka-init`이 세션 구독 토픽을 미리 만든다. `run-e2e.sh`가 앱이 표를 만든 뒤 하트비트 표 · 스위치(`SESSION`)를 넣고 커넥터를 등록해 RUNNING까지 기다린다. `RoomConfirmedCdcE2eTest`가 혼자 달리기 방 생성 · 닉네임 변경이 러닝 DB에 닿는지 본다. 운영과 같은 CDC 절차는 test에서
 
 **나가는 조건** — 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 6-1 · 7-1 · 9-2 카드)이 통과한다. CDC 끝-끝 지연 지표가 나온다. 보관 · 건너뜀 0, 대조 누락 0(I5). SC6 1부(모놀리스 비교군)와 2부(지연 탐침 커넥터)를 돌려 `K-SC6-1`이 성립하고 `K-SC6-3`(크기 한도 초과)이 성립하지 않는다 — 2부 지연은 보고만 한다(3부는 B2라 M5).
 

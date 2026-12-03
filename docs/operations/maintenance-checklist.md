@@ -21,6 +21,39 @@
     COMMIT;
     ```
     되돌릴 때는 코드만 되돌린다 — 다시 건 행이 생긴 뒤에는 2컬럼 UNIQUE를 다시 걸 수 없다.
+  - 2026-12-03 러닝 세션 분리 M2 — 메인 아웃박스 CHECK 넓히기 + 엔진 스위치 표(`LEGACY` 행). CHECK가 좁으면 닉네임 · 프로필 사진 변경이 아웃박스 INSERT에서 롤백돼 500이다. 스위치 행이 없어도 `LEGACY`로 읽지만, 값을 바꿀 자리가 있게 행을 넣어 둔다([erd.md](../erd.md) `outbox_events` · `running_engine_switch`, [msa/decisions.md](../msa/decisions.md) D-108). 토픽 접두어는 그 환경(`test` 또는 `prod`) 하나로만 좁힌다.
+    ```sql
+    -- 지금 정의 확인
+    SELECT conname, pg_get_constraintdef(oid)
+    FROM pg_constraint
+    WHERE conrelid = 'outbox_events'::regclass AND contype = 'c';
+
+    BEGIN;
+    ALTER TABLE outbox_events DROP CONSTRAINT ck_outbox_event_aggregate_type;
+    ALTER TABLE outbox_events ADD CONSTRAINT ck_outbox_event_aggregate_type
+        CHECK (aggregate_type IN ('RECORD_CARD', 'RUNNING_ROOM', 'USER'));
+    ALTER TABLE outbox_events DROP CONSTRAINT ck_outbox_event_topic;
+    -- test 서버는 '^test\.' — 운영은 '^prod\.'
+    ALTER TABLE outbox_events ADD CONSTRAINT ck_outbox_event_topic
+        CHECK (topic ~ '^prod\.(record-card\.music\.requested|running-room\.confirmed|user\.changed)$');
+
+    CREATE TABLE running_engine_switch (
+        running_engine_switch_id smallint    NOT NULL PRIMARY KEY,
+        engine                   varchar(20) NOT NULL,
+        created_at               timestamp   NOT NULL,
+        updated_at               timestamp   NOT NULL,
+        CONSTRAINT ck_running_engine_switch_single_row CHECK (running_engine_switch_id = 1),
+        CONSTRAINT ck_running_engine_switch_engine CHECK (engine IN ('LEGACY', 'SESSION'))
+    );
+    -- 저장 시각은 KST 벽시계다(운영 DB는 UTC)
+    INSERT INTO running_engine_switch (running_engine_switch_id, engine, created_at, updated_at)
+    VALUES (1, 'LEGACY', now() AT TIME ZONE 'Asia/Seoul', now() AT TIME ZONE 'Asia/Seoul');
+    COMMIT;
+
+    -- 앱 계정이 읽을 수 있는지 — 다른 계정으로 만들었으면 GRANT SELECT가 필요하다
+    SELECT has_table_privilege('<앱 DB 계정>', 'running_engine_switch', 'SELECT');
+    ```
+    되돌릴 때는 코드만 되돌린다 — 넓힌 CHECK와 스위치 표는 옛 코드에 영향이 없다.
 - [ ] **뛰고 있는 방이 있는가**
   ```sql
   SELECT status, count(*) FROM running_rooms WHERE status IN ('STARTED', 'MATCHED') GROUP BY status;
