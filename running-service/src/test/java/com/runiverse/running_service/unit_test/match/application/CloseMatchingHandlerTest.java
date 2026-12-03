@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,6 +37,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -220,6 +222,36 @@ class CloseMatchingHandlerTest {
 
         // then
         verifyNoInteractions(updateMatchRoomPort, roomInfoAssembler, eventPublisher);
+    }
+
+    @Test
+    @DisplayName("확정한 방을 저장한 뒤 방 확정 아웃박스 조립기에 넘긴다")
+    void publishesRoomConfirmedAfterUpdate() {
+        // given -> 마감과 같은 트랜잭션이라 확정된 상태(MATCHED)의 방이 넘어가야 한다
+        RunningRoom room = room(RunningRoomStatus.MATCHING, 3);
+        givenRoom(room);
+
+        // when
+        closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
+
+        // then
+        InOrder inOrder = inOrder(updateMatchRoomPort, roomConfirmedPublisher);
+        inOrder.verify(updateMatchRoomPort).update(room);
+        inOrder.verify(roomConfirmedPublisher).publishIfSession(room);
+        assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
+    }
+
+    @Test
+    @DisplayName("이미 확정된 방이 다시 깨도 방 확정을 다시 쓰지 않는다")
+    void skipsRoomConfirmedOnAlreadyClosedRoom() {
+        // given -> 예약이 두 번 깨도 세션에는 한 번만 간다
+        givenRoom(room(RunningRoomStatus.MATCHED, 3));
+
+        // when
+        closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
+
+        // then
+        verifyNoInteractions(roomConfirmedPublisher);
     }
 
     private void givenRoom(RunningRoom room) {

@@ -187,6 +187,25 @@ public class OpenSoloRoomHandlerTest {
     }
 
     @Test
+    @DisplayName("저장된 방을 방 확정 아웃박스 조립기에 넘긴다")
+    void publishesRoomConfirmedWithSavedRoom() {
+        // given -> 혼자 달리기는 모집이 없어 만드는 순간이 곧 확정이다. 번호가 매겨진 방이 넘어가야 한다
+        UUID userId = UuidCreator.getTimeOrderedEpoch();
+        RunningRoom saved = savedRoom();
+        given(existsActiveRunningPlayerPort.existsActive(new UserId(userId))).willReturn(false);
+        given(loadUserAvgPacePort.loadAvgPace(new UserId(userId)))
+                .willReturn(Optional.of(new Pace(AVG_PACE)));
+        given(createRunningPlayerPort.create(any())).willReturn(savedPlayer(userId));
+        given(createRunningRoomPort.create(any())).willReturn(saved);
+
+        // when
+        handler.handle(new OpenSoloRoomCommand(userId));
+
+        // then
+        org.mockito.Mockito.verify(roomConfirmedPublisher).publishIfSession(saved);
+    }
+
+    @Test
     @DisplayName("진행 중인 신청이 있으면 새로 시작하지 못한다")
     void rejectsWhenAlreadyRunning() {
         // given -> "한 플레이어 = 최대 한 방"은 DB가 강제하지 않아 앱이 막는다
@@ -198,7 +217,7 @@ public class OpenSoloRoomHandlerTest {
                 .isInstanceOf(AlreadyRunningException.class);
 
         // 중복 검사에서 걸리면 페이스 조회도 저장도 하지 않는다
-        verifyNoInteractions(loadUserAvgPacePort, createRunningPlayerPort, createRunningRoomPort);
+        verifyNoInteractions(loadUserAvgPacePort, createRunningPlayerPort, createRunningRoomPort, roomConfirmedPublisher);
     }
 
     @Test
@@ -214,6 +233,6 @@ public class OpenSoloRoomHandlerTest {
                 .isInstanceOf(OnboardingNotCompletedException.class);
 
         // 아무것도 저장되지 않아야 한다 — 신청만 남으면 유저가 영영 다시 못 뛴다
-        verifyNoInteractions(createRunningPlayerPort, createRunningRoomPort);
+        verifyNoInteractions(createRunningPlayerPort, createRunningRoomPort, roomConfirmedPublisher);
     }
 }
