@@ -36,6 +36,8 @@ public abstract class E2eTestSupport {
             System.getenv().getOrDefault("E2E_S3_CONTAINER", "runiverse-e2e-localstack-1");
     private static final String POSTGRES_CONTAINER =
             System.getenv().getOrDefault("E2E_POSTGRES_CONTAINER", "runiverse-e2e-postgres-1");
+    private static final String RUNNING_DB_CONTAINER =
+            System.getenv().getOrDefault("E2E_RUNNING_DB_CONTAINER", "runiverse-e2e-running-db-1");
     private static final String REDIS_CONTAINER =
             System.getenv().getOrDefault("E2E_REDIS_CONTAINER", "runiverse-e2e-redis-1");
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
@@ -361,12 +363,27 @@ public abstract class E2eTestSupport {
         return output.lines().filter(line -> !line.isBlank()).toList();
     }
 
+    /**
+     * 러닝 세션 서버의 DB(러닝 DB)를 읽는다 — 세션은 아직 읽기 API가 없어 메인이 보낸 방 확정이 닿았는지를 DB로 본다.
+     * 계정 · DB 이름은 컨테이너 안의 환경변수로 풀어 명령줄에 값을 싣지 않는다
+     */
+    protected List<String> queryRunningDbSql(String sql) {
+        List<String> command = new ArrayList<>(List.of("docker", "exec", "-i", RUNNING_DB_CONTAINER,
+                "sh", "-c", "psql --quiet --username=\"$POSTGRES_USER\" --dbname=\"$POSTGRES_DB\" "
+                        + "--set ON_ERROR_STOP=1 --tuples-only --no-align --file=-"));
+        return execPsql(command, sql).lines().filter(line -> !line.isBlank()).toList();
+    }
+
     private String runPsql(String sql, String... options) {
         List<String> command = new ArrayList<>(List.of("docker", "exec", "-i", POSTGRES_CONTAINER,
                 "psql", "--quiet", "--username=runiverse", "--dbname=runiverse_e2e",
                 "--set", "ON_ERROR_STOP=1"));
         command.addAll(List.of(options));
         command.add("--file=-");
+        return execPsql(command, sql);
+    }
+
+    private String execPsql(List<String> command, String sql) {
         try {
             Process process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
