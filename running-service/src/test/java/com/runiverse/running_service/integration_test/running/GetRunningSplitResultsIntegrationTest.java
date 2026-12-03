@@ -31,6 +31,7 @@ import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryRunningResultStore;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -83,7 +84,8 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
         completeOnboardingHandler = new CompleteOnboardingHandler(
                 userStore, onboardingStore, onboardingStore, onboardingStore);
         openSoloRoomHandler = new OpenSoloRoomHandler(
-                runningStore, onboardingStore, runningStore, runningStore);
+                runningStore, onboardingStore, runningStore, runningStore,
+                RoomConfirmedPublishers.legacy());
         startRunningHandler = new StartRunningHandler(
                 runningStore, runningStore, runningStore, runningStore);
         RunningFinisher runningFinisher = new RunningFinisher(

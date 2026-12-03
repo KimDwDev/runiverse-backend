@@ -1,6 +1,7 @@
 package com.runiverse.running_service.application.running.command.solo;
 
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
+import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.application.running.exception.AlreadyRunningException;
 import com.runiverse.running_service.application.running.port.in.OpenSoloRoomUsecase;
 import com.runiverse.running_service.application.running.port.out.CreateRunningPlayerPort;
@@ -27,6 +28,7 @@ public class OpenSoloRoomHandler implements OpenSoloRoomUsecase {
     private final LoadUserAvgPacePort loadUserAvgPacePort;
     private final CreateRunningPlayerPort createRunningPlayerPort;
     private final CreateRunningRoomPort createRunningRoomPort;
+    private final RoomConfirmedPublisher roomConfirmedPublisher;
 
     @Override
     public OpenSoloRoomResult handle(OpenSoloRoomCommand command) {
@@ -50,6 +52,8 @@ public class OpenSoloRoomHandler implements OpenSoloRoomUsecase {
         //    (player 쪽은 NOT NULL이라 Distance.unlimited()가 들어간다)
         RunningRoom room = createRunningRoomPort.create(
                 RunningRoom.openSolo(userId, playerId, avgPace.secondsPerKm(), null, startAt));
+        // 5. 혼자 달리기는 모집이 없어 만드는 순간이 곧 확정이다 — 같은 트랜잭션에 아웃박스를 쓴다
+        roomConfirmedPublisher.publishIfSession(room);
         return new OpenSoloRoomResult(
                 room.getRunningRoomId().orElseThrow().value(), startAt);
     }

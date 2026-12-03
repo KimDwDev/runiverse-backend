@@ -8,6 +8,7 @@ import com.runiverse.running_service.application.match.port.out.LockMatchRoomPor
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
+import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
@@ -34,6 +35,7 @@ public class CloseMatchingHandler implements CloseMatchingUsecase {
     private final RoomInfoAssembler roomInfoAssembler;
     private final MatchPushRequester matchPushRequester;
     private final ApplicationEventPublisher eventPublisher;
+    private final RoomConfirmedPublisher roomConfirmedPublisher;
 
     @Override
     public void handle(CloseMatchingCommand command) {
@@ -55,6 +57,8 @@ public class CloseMatchingHandler implements CloseMatchingUsecase {
         }
         room.closeMatching();
         updateMatchRoomPort.update(room);
+        // 확정과 같은 트랜잭션에 아웃박스를 쓴다 — 마감이 롤백되면 세션에도 가지 않는다
+        roomConfirmedPublisher.publishIfSession(room);
         // 빈 방은 leave()가 이미 CANCELLED로 닫아 여기 오지 않지만,
         // 받을 사람이 없으면 쏘지 않는 규칙은 취소 핸들러와 맞춘다
         if (room.getPlayerCount().current() > 0) {

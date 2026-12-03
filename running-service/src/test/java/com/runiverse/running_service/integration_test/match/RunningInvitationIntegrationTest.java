@@ -59,6 +59,7 @@ import com.runiverse.running_service.integration_test.fake.InMemoryRoomChatStore
 import com.runiverse.running_service.integration_test.fake.InMemoryScheduledJobStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryUserRelationshipStore;
 import com.runiverse.running_service.integration_test.fake.RecordingMatchStreamConnection;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -178,7 +179,8 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
                 eventPublisher);
         // 모집 마감 예약이 깨워 부르는 핸들러 — 테스트는 시각을 기다리지 않고 바로 부른다
         closeHandler = new CloseMatchingHandler(
-                runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher);
+                runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher,
+                RoomConfirmedPublishers.legacy());
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.runiverse.running_service.application.common.port.out.LoadUserAvgPace
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomCommand;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomHandler;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomResult;
+import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.application.running.exception.AlreadyRunningException;
 import com.runiverse.running_service.application.running.port.out.CreateRunningPlayerPort;
 import com.runiverse.running_service.application.running.port.out.CreateRunningRoomPort;
@@ -56,6 +57,9 @@ public class OpenSoloRoomHandlerTest {
 
     @Mock
     private CreateRunningRoomPort createRunningRoomPort;
+
+    @Mock
+    private RoomConfirmedPublisher roomConfirmedPublisher;
 
     @InjectMocks
     private OpenSoloRoomHandler handler;

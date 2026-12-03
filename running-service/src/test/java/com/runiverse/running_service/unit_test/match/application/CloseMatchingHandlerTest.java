@@ -11,6 +11,7 @@ import com.runiverse.running_service.application.match.port.out.MatchEventType;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
+import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
 import com.runiverse.running_service.domain.running.room.RunningRoom.SessionDraft;
@@ -66,12 +67,16 @@ class CloseMatchingHandlerTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private RoomConfirmedPublisher roomConfirmedPublisher;
+
     private CloseMatchingHandler closeMatchingHandler;
 
     @BeforeEach
     void setUp() {
         closeMatchingHandler = new CloseMatchingHandler(
-                lockMatchRoomPort, updateMatchRoomPort, roomInfoAssembler, matchPushRequester, eventPublisher);
+                lockMatchRoomPort, updateMatchRoomPort, roomInfoAssembler, matchPushRequester, eventPublisher,
+                roomConfirmedPublisher);
     }
 
     @Test

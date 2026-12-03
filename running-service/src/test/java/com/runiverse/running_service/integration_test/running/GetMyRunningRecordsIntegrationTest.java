@@ -28,6 +28,7 @@ import com.runiverse.running_service.infrastructure.metrics.running.RunningMetri
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.FakeRecordCardViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryRunningRecordListStore;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -89,7 +90,8 @@ public class GetMyRunningRecordsIntegrationTest extends IntegrationTestSupport {
                 runningStore,     // ExistsActiveRunningPlayerPort
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
-                runningStore      // CreateRunningRoomPort
+                runningStore,     // CreateRunningRoomPort
+                RoomConfirmedPublishers.legacy()
         );
         startRunningHandler = new StartRunningHandler(
                 runningStore,     // LockRunningPlayerPort
