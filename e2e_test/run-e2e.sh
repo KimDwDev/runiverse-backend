@@ -45,6 +45,27 @@ wait_for_app() {
   echo "앱이 ${STARTUP_RETRIES}회 시도 안에 기동되지 않았습니다. (${container})" >&2
   exit 1
 }
+# 커넥터는 등록 뒤 비동기로 뜬다 — 슬롯이 생기기 전에 쓴 아웃박스 행은 읽지 않으므로(snapshot no_data) 둘 다 RUNNING일 때까지 기다린다
+wait_for_connectors() {
+  local name state
+  for name in e2e-main-outbox e2e-running-outbox; do
+    for _ in $(seq 1 "${STARTUP_RETRIES}"); do
+      state="$(compose exec -T connect curl --silent "http://localhost:8083/connectors/${name}/status" \
+        | grep -o '"tasks":\[{"id":0,"state":"[A-Z]*"' | grep -o '[A-Z]*"$' | tr -d '"' || true)"
+      if [ "${state}" = "RUNNING" ]; then
+        continue 2
+      fi
+      if [ "${state}" = "FAILED" ]; then
+        echo "커넥터가 실패했습니다. (${name})" >&2
+        compose exec -T connect curl --silent "http://localhost:8083/connectors/${name}/status" >&2 || true
+        exit 1
+      fi
+      sleep "${STARTUP_INTERVAL}"
+    done
+    echo "커넥터가 ${STARTUP_RETRIES}회 시도 안에 뜨지 않았습니다. (${name})" >&2
+    exit 1
+  done
+}
 # 실패해도 컨테이너를 남기지 않되, 지우기 전에 원인 파악용 로그를 뽑는다
 cleanup() {
   local status=$?
@@ -53,6 +74,8 @@ cleanup() {
     compose logs --tail 200 app >&2 || true
     echo "===== 실패 — 세션 로그 (마지막 100줄) =====" >&2
     compose logs --tail 100 session proxy >&2 || true
+    echo "===== 실패 — Kafka Connect 로그 (마지막 100줄) =====" >&2
+    compose logs --tail 100 connect >&2 || true
     if [ "${MULTI_INSTANCE}" = "true" ]; then
       echo "===== 실패 — 두 번째 인스턴스 로그 (마지막 200줄) =====" >&2
       compose --profile multi logs --tail 200 app2 >&2 || true
@@ -81,5 +104,11 @@ fi
 echo "===== 앱 버전 시드 ====="
 compose exec -T postgres psql --quiet --username=runiverse --dbname=runiverse_e2e \
   --set ON_ERROR_STOP=1 --file=- < "${E2E_DIR}/sql/app-versions.sql"
+# 러닝 세션 분리(M2) — 하트비트 표와 엔진 스위치(SESSION)를 넣고, 표가 생긴 뒤에야 커넥터를 등록한다
+echo "===== 메인 CDC 준비 · 엔진 스위치 ====="
+compose exec -T postgres psql --quiet --username=runiverse --dbname=runiverse_e2e \
+  --set ON_ERROR_STOP=1 --file=- < "${E2E_DIR}/sql/main-cdc.sql"
+compose run --rm --no-deps connect-init
+wait_for_connectors
 echo "===== E2E 테스트 실행 ====="
 "${GRADLEW}" --project-dir "${E2E_DIR}" test --no-daemon "$@"

@@ -100,7 +100,7 @@ services:
     ports:
       - "8081:8080"
 
-  # 러닝 세션 서버 — M1은 뜨기만 하고 받는 길이 없다(WS도 프록시가 메인으로 보낸다).
+  # 러닝 세션 서버 — M2는 Kafka로 방 확정 · 사용자 변경만 받는다(WS는 아직 프록시가 메인으로 보낸다).
   # 소스가 아니라 이미지로 받는다 — 세션을 다른 저장소로 옮긴 뒤(M6)에는 그 저장소가 올린 이미지를 쓴다
   session:
     image: ${E2E_SESSION_IMAGE:-running-session-service:e2e}
@@ -114,9 +114,16 @@ services:
       DATABASE_URL: jdbc:postgresql://running-db:5432/${RUNNING_DB_NAME}
       DATABASE_USERNAME: ${RUNNING_DB_USERNAME}
       DATABASE_PASSWORD: ${RUNNING_DB_PASSWORD}
+      # 메인의 방 확정 · 사용자 변경을 받는다 — 메인은 구독을 끈 채(.env.test) 아웃박스만 쓴다.
+      # 로컬 브로커는 평문이라 계정 · CA가 없다(세션은 평문이면 그 검사를 건너뛴다)
+      KAFKA_CONSUMER_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
     depends_on:
       running-db:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     ports:
       - "8090:8090"
 
@@ -133,8 +140,8 @@ services:
     ports:
       - "8000:80"
 
-  # ── 러닝 세션 분리(M2) 인프라 — 러닝 DB는 세션이 쓰니 기본으로 뜬다. 나머지는 `--profile cdc`일 때만.
-  #    이벤트 코드가 들어가면 기본으로 바꾼다. 값은 .env.test — compose가 --env-file로 읽는다
+  # ── 러닝 세션 분리(M2) 인프라 — 러닝 DB · Kafka · Connect는 기본으로 뜬다(메인 방 확정 → 세션을 E2E가 본다).
+  #    세션 Redis는 쓰는 코드가 아직 없어 `--profile cdc`일 때만. 값은 .env.test — compose가 --env-file로 읽는다
 
   # 러닝 DB — 세션 앱의 DB(D-24). 세션이 기동하며 JPA로 표를 만든다. 아웃박스 · 하트비트 · CDC 허락 목록도 세션 앱이 만든다(D-103)
   running-db:
@@ -169,7 +176,6 @@ services:
 
   # Kafka — 브로커 1대(KRaft), 로컬 전용이라 평문 · 계정 없음. test 서버와 같은 4.1.2
   kafka:
-    profiles: ["cdc"]
     image: apache/kafka:4.1.2
     environment:
       KAFKA_NODE_ID: 1
@@ -195,9 +201,23 @@ services:
       timeout: 10s
       retries: 24
 
+  # 세션이 구독하는 토픽을 미리 만들고 끝난다 — 세션은 토픽이 없으면 기동 때 멈춘다(missing-topics-fatal).
+  # test · 운영도 토픽을 미리 만든다(docs/msa/kafka.md)
+  kafka-init:
+    image: apache/kafka:4.1.2
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        for topic in test.running-room.confirmed test.user.changed; do
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic "$$topic" --partitions 3 --replication-factor 1 || exit 1;
+        done
+    depends_on:
+      kafka:
+        condition: service_healthy
+
   # Kafka Connect + Debezium — 메인 · 러닝 아웃박스를 Kafka로. test 서버와 같은 3.7.1.Final
   connect:
-    profiles: ["cdc"]
     image: quay.io/debezium/connect:3.7.1.Final
     env_file:
       - .env.test            # 커넥터의 ${env:…}가 여기서 풀린다 — JSON에 비밀값을 적지 않는다
@@ -220,7 +240,8 @@ services:
       running-db:
         condition: service_healthy
 
-  # 커넥터 둘을 등록하고 끝난다 — e2e_test/kafka/register-connectors.sh
+  # 커넥터 둘을 등록하고 끝난다 — e2e_test/kafka/register-connectors.sh.
+  # 커넥터는 아웃박스 표가 있어야 붙는데 표는 두 앱이 기동하며 만든다 — 그래서 up에 넣지 않고 run-e2e.sh가 앱이 뜬 뒤 부른다
   connect-init:
     profiles: ["cdc"]
     image: curlimages/curl:8.11.1
