@@ -97,6 +97,31 @@ class KafkaConsumerConfigTest {
     }
 
     @Test
+    @DisplayName("평문 접속(E2E · 로컬)이면 계정 · CA 없이 만들어진다")
+    void createsWithPlaintextWithoutCredentials() {
+        // given
+        KafkaProperties properties = properties("kafka:9092", "", "", "");
+        properties.getSecurity().setProtocol("PLAINTEXT");
+
+        // when & then
+        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("평문 접속이어도 브로커 주소가 비어 있으면 기동을 막는다")
+    void rejectsPlaintextWithoutBootstrap() {
+        // given
+        KafkaProperties properties = properties("", "", "", "");
+        properties.getSecurity().setProtocol("PLAINTEXT");
+
+        // when & then
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("KAFKA_BOOTSTRAP_SERVERS")
+                .hasMessageNotContaining("KAFKA_SSL_CA_LOCATION");
+    }
+
+    @Test
     @DisplayName("업무 예외는 다시 받지 않고 바로 건너뛴다")
     void skipsBusinessExceptions() throws IOException {
         // given
