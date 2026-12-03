@@ -576,20 +576,20 @@
 
 ### outbox_events (아웃박스 이벤트)
 
-다른 서비스로 보낼 이벤트를 **보내게 만든 저장과 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 앱은 Kafka에 직접 보내지 않는다 — Debezium(CDC)이 Postgres WAL에서 이 테이블의 INSERT를 읽어 Kafka로 발행한다(api-spec 9-5). 저장과 이벤트가 함께 커밋되거나 함께 롤백되므로, 롤백된 카드의 음악이 만들어지거나 커밋된 카드의 요청이 사라지는 일이 없다. 지금은 기록 카드 음악 생성 요청(9-2 작성 확정)만 쓴다.
+다른 서비스로 보낼 이벤트를 **보내게 만든 저장과 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 앱은 Kafka에 직접 보내지 않는다 — Debezium(CDC)이 Postgres WAL에서 이 테이블의 INSERT를 읽어 Kafka로 발행한다(api-spec 9-5). 저장과 이벤트가 함께 커밋되거나 함께 롤백되므로, 롤백된 카드의 음악이 만들어지거나 커밋된 카드의 요청이 사라지는 일이 없다. 기록 카드 음악 생성 요청(9-2 작성 확정)과 러닝 세션으로 보내는 방 확정 · 사용자 변경(api-spec 14-1 · 14-2)을 쓴다.
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | outbox_event_id | UUID | PK | UUIDv7. **앱이 정한다**. 이벤트마다 다르다 — Kafka 헤더 `id`로 나가 받는 쪽(AI 서버) inbox가 같은 이벤트를 두 번 처리하지 않게 거르는 키가 된다 |
-| aggregate_type | enum | NOT NULL | 어떤 대상의 이벤트인지 — 지금은 `RECORD_CARD`뿐 |
-| aggregate_id | varchar(64) | NOT NULL | 대상의 ID(기록 카드면 `record_card_id` UUID 문자열). **Kafka 메시지 key**가 된다 — 같은 카드의 이벤트는 같은 파티션으로 가 순서가 지켜진다. 대상마다 ID 타입이 다를 수 있어 문자열로 둔다 |
+| aggregate_type | enum | NOT NULL | 어떤 대상의 이벤트인지 — `RECORD_CARD` · `RUNNING_ROOM`(방 확정) · `USER`(사용자 변경) |
+| aggregate_id | varchar(64) | NOT NULL | 대상의 ID(기록 카드면 `record_card_id` UUID 문자열, 방 확정이면 `running_room_id`, 사용자 변경이면 `user_id`). **Kafka 메시지 key**가 된다 — 같은 카드의 이벤트는 같은 파티션으로 가 순서가 지켜진다. 대상마다 ID 타입이 다를 수 있어 문자열로 둔다 |
 | topic | varchar(100) | NOT NULL | 발행할 Kafka 토픽 이름. **앱이 환경 변수 `KAFKA_ENV`로 앞에 환경을 붙인다**(`test.record-card.music.requested`) — 개발·테스트 서버(로컬은 `dev`)가 Kafka 하나를 같이 써서 환경마다 토픽을 나눈다. Debezium은 이 값을 그대로 토픽으로 쓴다 |
 | payload | jsonb | NOT NULL | Kafka 메시지 본문 — 토픽마다 정한 JSON 그대로다(`record-card.music.requested`는 api-spec 9-5 요청 이벤트, snake_case). 값이 없는 필드도 키를 빼지 않고 `null`로 둔다 |
 | created_at | timestamp | NOT NULL | 이벤트를 쓴 시각 |
 
-> CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RECORD_CARD')`
-> CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.record-card\.music\.requested$'`
-> **배포 DB는 그 환경 토픽만 허용한다** — 같은 이름의 CHECK를 prod는 `topic ~ '^prod\.record-card\.music\.requested$'`, test는 `^test\.`로 좁혀 손으로 만든다. 엔티티·도메인은 모든 환경에서 같은 코드라 세 환경을 허용하고(로컬은 이 엔티티로 테이블을 만든다), 배포 DB는 `KAFKA_ENV`가 잘못 들어가도 다른 환경 토픽으로 새지 않게 저장 단계에서 막는다. JPA 자동 생성(`update`)은 이미 있는 CHECK를 고치지 않으므로, 이벤트를 늘릴 때 배포 DB의 CHECK도 손으로 넓힌다
+> CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RECORD_CARD', 'RUNNING_ROOM', 'USER')`
+> CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(record-card\.music\.requested|running-room\.confirmed|user\.changed)$'`
+> **배포 DB는 그 환경 토픽만 허용한다** — 같은 이름의 CHECK를 prod는 `topic ~ '^prod\.(record-card\.music\.requested|running-room\.confirmed|user\.changed)$'`, test는 `^test\.`로 좁혀 손으로 만든다. 엔티티·도메인은 모든 환경에서 같은 코드라 세 환경을 허용하고(로컬은 이 엔티티로 테이블을 만든다), 배포 DB는 `KAFKA_ENV`가 잘못 들어가도 다른 환경 토픽으로 새지 않게 저장 단계에서 막는다. JPA 자동 생성(`update`)은 이미 있는 CHECK를 고치지 않으므로, 이벤트를 늘릴 때 배포 DB의 CHECK도 손으로 넓힌다
 > **write-once** — `created_at`만 둔다(§0 감사 컬럼)
 > **토픽 이름은 CHECK로 막는다** — 환경 이름 오타나 없는 토픽이 들어가면 Debezium이 엉뚱한 토픽으로 보내거나 발행에 실패한다. 이벤트 종류가 늘면 식에 더한다
 > **FK를 걸지 않는다** — 이벤트는 대상에 딸린 데이터가 아니라 보낼 메시지다. 대상(카드)을 하드 삭제해도 이미 쓴 이벤트와는 상관없다
