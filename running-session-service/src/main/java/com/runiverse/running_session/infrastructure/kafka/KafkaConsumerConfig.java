@@ -40,6 +40,7 @@ public class KafkaConsumerConfig {
     private static final int MAX_CAUSE_DEPTH = 20;
 
     private static final String ROOM_CONFIRMED_TOPIC = "running-room.confirmed";
+    private static final String PLAINTEXT = "PLAINTEXT";
 
     private final InboxArchivedEventAdapter inboxArchivedEventAdapter;
     private final String roomConfirmedTopic;
@@ -112,6 +113,11 @@ public class KafkaConsumerConfig {
         if (properties.getBootstrapServers().stream().allMatch(String::isBlank)) {
             missing.add("KAFKA_BOOTSTRAP_SERVERS");
         }
+        // 평문 브로커(E2E · 로컬 compose)는 계정 · CA를 쓰지 않는다 — 운영 기본값(SASL_SSL)은 아래를 모두 본다
+        if (PLAINTEXT.equalsIgnoreCase(properties.getSecurity().getProtocol())) {
+            failIfMissing(missing);
+            return;
+        }
         String jaasConfig = properties.getProperties().getOrDefault("sasl.jaas.config", "");
         if (jaasConfig.contains("username=\"\"")) {
             missing.add("KAFKA_SASL_USERNAME");
@@ -123,6 +129,10 @@ public class KafkaConsumerConfig {
         if (caLocation.isBlank() || !Files.isReadable(Path.of(caLocation))) {
             missing.add("KAFKA_SSL_CA_LOCATION");
         }
+        failIfMissing(missing);
+    }
+
+    private static void failIfMissing(List<String> missing) {
         if (!missing.isEmpty()) {
             throw new IllegalStateException("kafka.consumer.enabled=true인데 Kafka 접속 값이 없거나 읽을 수 없습니다: " + missing);
         }
