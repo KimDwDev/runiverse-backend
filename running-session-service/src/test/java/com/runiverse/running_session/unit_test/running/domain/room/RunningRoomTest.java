@@ -2,6 +2,7 @@ package com.runiverse.running_session.unit_test.running.domain.room;
 
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.domain.running.player.exception.InvalidPlayerProfileException;
+import com.runiverse.running_session.domain.running.player.exception.InvalidPlayerStatusTransitionException;
 import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerEndReason;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatus;
@@ -13,6 +14,7 @@ import com.runiverse.running_session.domain.running.room.exception.DuplicateRoom
 import com.runiverse.running_session.domain.running.room.exception.InvalidCloseAtException;
 import com.runiverse.running_session.domain.running.room.exception.InvalidPlayerCountException;
 import com.runiverse.running_session.domain.running.room.exception.InvalidRoomScheduleException;
+import com.runiverse.running_session.domain.running.room.exception.InvalidRoomStatusTransitionException;
 import com.runiverse.running_session.domain.running.room.exception.NotRoomPlayerException;
 import com.runiverse.running_session.domain.running.room.exception.RoomPlayersRequiredException;
 import com.runiverse.running_session.domain.running.room.vo.Cooldowns;
@@ -207,6 +209,98 @@ public class RunningRoomTest {
             assertThatThrownBy(() -> restored(RunningRoomStatus.STARTED, null, List.of(draft)))
                     .isInstanceOf(InvalidPlayerProfileException.class);
         }
+    }
+
+    @Nested
+    @DisplayName("시작 테스트")
+    class StartTest {
+
+        @Test
+        @DisplayName("첫 시작이면 방은 STARTED, 그 참가자만 RUNNING이 된다")
+        void firstStartStartsRoomAndPlayer() {
+            // given
+            RunningRoom room = matchRoom(List.of(player(301, USER_A), player(302, USER_B)));
+
+            // when
+            RoomPlayer started = room.start(new UserId(USER_A));
+
+            // then -> 시작 시각에 앱을 켜지 않은 B는 JOINED 그대로다
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+            assertThat(started.getRunningPlayerId().value()).isEqualTo(301L);
+            assertThat(started.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING);
+            assertThat(room.activePlayerOf(new UserId(USER_B)).orElseThrow().getStatus())
+                    .isEqualTo(RunningPlayerStatus.JOINED);
+        }
+
+        @Test
+        @DisplayName("이미 시작한 방에 다른 참가자가 들어오면 방은 그대로고 그 참가자만 RUNNING이 된다")
+        void laterPlayerJoinsStartedRoom() {
+            // given
+            RunningRoom room = matchRoom(List.of(player(301, USER_A), player(302, USER_B)));
+            room.start(new UserId(USER_A));
+
+            // when
+            RoomPlayer started = room.start(new UserId(USER_B));
+
+            // then
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+            assertThat(started.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING);
+        }
+
+        @Test
+        @DisplayName("다시 붙기는 방 · 참가자 모두 바뀌지 않는다")
+        void reconnectChangesNothing() {
+            // given
+            RunningRoom room = matchRoom(List.of(player(301, USER_A)));
+            room.start(new UserId(USER_A));
+
+            // when
+            RoomPlayer started = room.start(new UserId(USER_A));
+
+            // then
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+            assertThat(started.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING);
+        }
+
+        @Test
+        @DisplayName("방에 남아 있지 않은 사용자는 시작할 수 없다")
+        void nonPlayerFails() {
+            // given
+            RunningRoom room = matchRoom(List.of(player(301, USER_A)));
+
+            // when & then
+            assertThatThrownBy(() -> room.start(new UserId(USER_B)))
+                    .isInstanceOf(NotRoomPlayerException.class);
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
+        }
+
+        @Test
+        @DisplayName("끝난 방은 다시 시작할 수 없다")
+        void finishedRoomFails() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.FINISHED, START_AT.plusHours(1),
+                    List.of(activeDraft(301, USER_A, RunningPlayerStatus.RUNNING)));
+
+            // when & then -> 핸들러가 먼저 거르므로 여기까지 오면 버그다
+            assertThatThrownBy(() -> room.start(new UserId(USER_A)))
+                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
+        }
+
+        @Test
+        @DisplayName("전이 표 밖의 참가 상태는 시작할 수 없다")
+        void playerOutsideTransitionFails() {
+            // given -> 끝나지 않았는데 이탈 상태인 어긋난 행
+            RunningRoom room = restored(RunningRoomStatus.MATCHED, null,
+                    List.of(activeDraft(301, USER_A, RunningPlayerStatus.MATCHED_LEFT_PENALTY)));
+
+            // when & then
+            assertThatThrownBy(() -> room.start(new UserId(USER_A)))
+                    .isInstanceOf(InvalidPlayerStatusTransitionException.class);
+        }
+    }
+
+    private static PlayerDraft activeDraft(long id, UUID userId, RunningPlayerStatus status) {
+        return new PlayerDraft(id, userId, status, "완두콩", null, new BigDecimal("68.5"), null, null, null);
     }
 
     private static PlayerDraft endedDraft(long id, UUID userId) {
