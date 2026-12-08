@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.DoubleSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -50,6 +51,12 @@ public abstract class E2eTestSupport {
             Path.of(System.getenv().getOrDefault("E2E_CONTRACTS_DIR", "../contracts"));
     private static final String REDIS_CONTAINER =
             System.getenv().getOrDefault("E2E_REDIS_CONTAINER", "runiverse-e2e-redis-1");
+    // 지표는 경로 프록시를 거치지 않고 앱 포트로 직접 긁는다 — 두 번째 인스턴스는 E2E_SECOND_BASE_URL을 쓴다
+    private static final String APP_DIRECT_URL =
+            System.getenv().getOrDefault("E2E_APP_DIRECT_URL", "http://localhost:8080/api/v1");
+    private static final String SESSION_DIRECT_URL =
+            System.getenv().getOrDefault("E2E_SESSION_DIRECT_URL", "http://localhost:8090/api/v1");
+    private static final String PROMETHEUS_PATH = "/actuator/prometheus";
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
     private static final String SECOND_APP_CONTAINER =
             System.getenv().getOrDefault("E2E_SECOND_APP_CONTAINER", "runiverse-e2e-app2");
@@ -411,6 +418,52 @@ public abstract class E2eTestSupport {
             rows = querySql(sql);
         }
         return rows;
+    }
+
+    // ---------- 지표 — 앱이 /actuator/prometheus로 내놓는 값 ----------
+
+    /** 메인 인스턴스들(두 번째가 떠 있으면 함께)의 같은 시계열을 더한다 — 메시지를 어느 인스턴스가 받을지 모른다. */
+    protected static double mainMetric(String name, Map<String, String> tags) {
+        double sum = scrapeMetric(APP_DIRECT_URL, name, tags);
+        String second = secondBaseUrl();
+        return second == null ? sum : sum + scrapeMetric(second, name, tags);
+    }
+
+    protected static double sessionMetric(String name, Map<String, String> tags) {
+        return scrapeMetric(SESSION_DIRECT_URL, name, tags);
+    }
+
+    /**
+     * 지표가 기준값보다 커질 때까지 다시 읽는다 — 끝까지 못 만나면 마지막 값을 돌려줘 단언이 실패한다.
+     * 다른 테스트가 같은 시계열을 함께 늘릴 수 있어 '같다'가 아니라 '넘는다'로 본다
+     */
+    protected static double awaitMetricAbove(DoubleSupplier metric, double baseline) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        double value = metric.getAsDouble();
+        while (value <= baseline && System.nanoTime() < deadline) {
+            sleepQuietly(Duration.ofMillis(500));
+            value = metric.getAsDouble();
+        }
+        return value;
+    }
+
+    // 이름이 같고 주어진 태그를 모두 가진 시계열의 합 — 없으면 0(아직 한 번도 기록하지 않았다)
+    private static double scrapeMetric(String baseUrl, String name, Map<String, String> tags) {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + PROMETHEUS_PATH))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build();
+        HttpResponse<String> response = send(request);
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("지표를 읽지 못함 - url=" + baseUrl + ", status=" + response.statusCode());
+        }
+        return response.body().lines()
+                .filter(line -> line.startsWith(name + "{") || line.startsWith(name + " "))
+                .filter(line -> tags.entrySet().stream()
+                        .allMatch(tag -> line.contains(tag.getKey() + "=\"" + tag.getValue() + "\"")))
+                .mapToDouble(line -> Double.parseDouble(line.substring(line.lastIndexOf(' ') + 1)))
+                .sum();
     }
 
     private String runPsql(String sql, String... options) {

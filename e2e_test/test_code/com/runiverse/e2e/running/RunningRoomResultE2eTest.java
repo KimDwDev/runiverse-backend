@@ -36,6 +36,13 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
     private static final long FIXTURE_SEGMENT_1 = 1_000_003L;
     private static final long FIXTURE_SEGMENT_2 = 1_000_004L;
     private static final long MINUTE_MS = 60_000L;
+    private static final String MESSAGES = "runiverse_kafka_messages_total";
+    private static final String LAG_COUNT = "runiverse_running_replica_lag_seconds_count";
+    private static final Map<String, String> RESULT_SUCCESS = Map.of("domain", "running",
+            "event", "running-room.result", "result", "success", "reason", "none");
+    private static final Map<String, String> RESULT_ARCHIVED = Map.of("domain", "running",
+            "event", "running-room.result", "result", "failure", "reason", "ARCHIVED");
+    private static final Map<String, String> LAG_SUCCESS = Map.of("event", "participant_result", "result", "success");
 
     private record Seat(TestUser user, long runningRoomId, long runningPlayerId) {
 
@@ -237,6 +244,28 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
         assertThat(querySql(inboxCount(wrongPlayerEventId))).containsExactly("0");
         assertThat(querySql("SELECT count(*) FROM running_records WHERE running_record_id = " + recordId))
                 .containsExactly("0");
+    }
+
+    @Test
+    @DisplayName("받은 결과는 지표로 센다 — 반영하면 성공과 반영 지연, 보관하면 ARCHIVED 실패")
+    void resultsAreCountedInMetrics() {
+        // given
+        Seat seat = openSolo();
+        ObjectNode deletion = resultBody(seat, runningDbId());
+        deletion.put("end_reason", "ACCOUNT_DELETION");
+        double applied = mainMetric(MESSAGES, RESULT_SUCCESS);
+        double archived = mainMetric(MESSAGES, RESULT_ARCHIVED);
+        double lagCount = mainMetric(LAG_COUNT, LAG_SUCCESS);
+
+        // when - 매퍼가 거르는 결과 하나, 반영되는 결과 하나
+        produceToKafka(RESULT_TOPIC, seat.key(), uuidV7().toString(), deletion);
+        produceToKafka(RESULT_TOPIC, seat.key(), uuidV7().toString(),
+                noShowBody(seat, OffsetDateTime.now(KST).plusMinutes(20).truncatedTo(ChronoUnit.SECONDS)));
+
+        // then
+        assertThat(awaitMetricAbove(() -> mainMetric(MESSAGES, RESULT_SUCCESS), applied)).isGreaterThan(applied);
+        assertThat(awaitMetricAbove(() -> mainMetric(MESSAGES, RESULT_ARCHIVED), archived)).isGreaterThan(archived);
+        assertThat(awaitMetricAbove(() -> mainMetric(LAG_COUNT, LAG_SUCCESS), lagCount)).isGreaterThan(lagCount);
     }
 
     // 혼자 달리기 방 — 만드는 순간 메인에 방 · 참가 행이 생기고, 예약 작업이 없어 다른 테스트에 닿지 않는다

@@ -41,6 +41,23 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
     }
 
     @Test
+    @DisplayName("세션은 받은 방 확정을 지표로 센다 — 처리하면 성공")
+    void roomConfirmedIsCountedInSessionMetrics() {
+        // given
+        Map<String, String> success = Map.of("domain", "running", "event", "running-room.confirmed",
+                "result", "success", "reason", "none");
+        double before = sessionMetric("runiverse_kafka_messages_total", success);
+        TestUser user = signUpAndOnboard();
+
+        // when
+        assertThat(post("/running-rooms/solo", Map.of(), user.accessToken()).status()).isEqualTo(201);
+
+        // then
+        assertThat(awaitMetricAbove(() -> sessionMetric("runiverse_kafka_messages_total", success), before))
+                .isGreaterThan(before);
+    }
+
+    @Test
     @DisplayName("세션이 맡은 혼자 달리기 방은 메인에서 나갈 수 없다 — 409 MATCH_LEAVE_UNAVAILABLE, 신청은 그대로다")
     void sessionRoomCannotBeLeftOnMain() {
         // given - E2E는 엔진 스위치가 세션이라 혼자 달리기는 만들자마자 세션이 맡는다(D-113)
