@@ -328,6 +328,8 @@ public class GlobalExceptionHandler {
                  RUNNING_TRACK_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             // WS 전용이라 이 경로로 나갈 일이 없다 — 검증 실패 계열이라 400에 둔다
             case PAUSE_SEGMENT_DECREASED -> HttpStatus.BAD_REQUEST;
+            // Kafka 결과 반영 전용이라 이 경로로 나갈 일이 없다 — 나가더라도 서버 사정이라 500으로 가린다(노출 목록에 넣지 않는다)
+            case RUNNING_RESULT_NOT_APPLICABLE -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }
 
