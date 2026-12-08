@@ -5,10 +5,14 @@ import com.runiverse.running_session.application.common.exception.ErrorCode;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
+import com.runiverse.running_session.application.running.command.start.StartRunningResult;
+import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
+import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
@@ -36,14 +40,16 @@ import java.io.IOException;
 import java.time.Instant;
 
 // 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK와 RUNNING_START만 받는다.
-// 화면 상태 · 콤보는 다음 단계(M3 3-3), 위치 · 끝내기는 그 기능과 함께 더한다
+// 위치 · 일시정지 · 콤보 · 끝내기는 그 기능과 함께 더한다
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class RunningWebSocketHandler extends TextWebSocketHandler {
 
-    // RUNNING_START가 정한 방 — 다음 단계의 러닝 중 메시지가 이 값으로 방을 안다
+    // RUNNING_START가 정한 방 — 끊길 때 알릴 방이고, 다음 단계의 러닝 중 메시지가 이 값으로 방을 안다
     public static final String RUNNING_ROOM_ID = "runningRoomId";
+    // 그 방의 목표 거리 — 끊김 통지에 싣는다. 목표 없는 솔로 방은 키가 없다(속성 맵이 null을 받지 않는다)
+    public static final String TARGET_DISTANCE_METERS = "targetDistanceMeters";
     // 전송을 한 줄로 세우는 래퍼를 연결에 하나만 둔다
     private static final String OUTBOUND = "outbound";
     // 연결표에 올린 연결 — 끊길 때 같은 객체로 빼야 새 연결이 가져간 자리를 건드리지 않는다
@@ -54,6 +60,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     private final GetRunningSnapshotUsecase getRunningSnapshotUsecase;
     private final RegisterRunningSessionUsecase registerRunningSessionUsecase;
     private final RemoveRunningSessionUsecase removeRunningSessionUsecase;
+    private final ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
     private final RunningWebSocketProperties properties;
 
     @Override
@@ -114,11 +121,18 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         UserId userId = userId(session);
         GetRunningSnapshotResult snapshot;
         try {
-            startRunningUsecase.handle(new StartRunningCommand(userId.value(), request.runningRoomId()));
+            StartRunningResult result = startRunningUsecase.handle(
+                    new StartRunningCommand(userId.value(), request.runningRoomId()));
             // 시작이 통과한 연결만 올린다 — 모르는 방 · 참가자 아님이면 다른 연결을 밀어내지 않는다.
             // 같은 소켓의 재전송은 같은 연결이라 자기를 닫지 않는다
             registerRunningSessionUsecase.handle(new RegisterRunningSessionCommand(
                     userId.value(), request.runningRoomId(), connection(session)));
+            // 등록한 연결은 끊길 때 이 방에 끊김을 알린다 — 스냅샷이 실패해도 새겨 둔다
+            remember(session, result);
+            // 등록 뒤, 스냅샷 전에 올린다 — 등록 전이면 자기 상태 통지를 놓치고,
+            // 스냅샷 뒤면 본인이 상태 없음(DISCONNECTED)으로 실린다. 다시 붙기면 상대 화면의 끊김도 여기서 풀린다(메인과 같다)
+            changeLiveRunningStatusUsecase.handle(new ChangeLiveRunningStatusCommand(userId.value(),
+                    request.runningRoomId(), result.targetDistanceMeters(), LiveRunningStatus.RUNNING));
             snapshot = getRunningSnapshotUsecase.handle(
                     new GetRunningSnapshotQuery(userId.value(), request.runningRoomId()));
         } catch (BusinessException e) {
@@ -127,7 +141,6 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
             sendError(session, e.getErrorCode(), envelope.event());
             return;
         }
-        session.getAttributes().put(RUNNING_ROOM_ID, request.runningRoomId());
         send(session, RunningMessageType.RUNNING_STARTED.message(RunningStartedPayload.from(snapshot)));
     }
 
@@ -168,8 +181,19 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         removeRunningSessionUsecase.handle(new RemoveRunningSessionCommand(
-                userId(session).value(), (RunningConnection) session.getAttributes().get(CONNECTION)));
+                userId(session).value(), (RunningConnection) session.getAttributes().get(CONNECTION),
+                (Long) session.getAttributes().get(RUNNING_ROOM_ID),
+                (Integer) session.getAttributes().get(TARGET_DISTANCE_METERS)));
         log.info("[러닝] WebSocket 종료 - userId={}, status={}", userId(session), status);
+    }
+
+    private static void remember(WebSocketSession session, StartRunningResult result) {
+        session.getAttributes().put(RUNNING_ROOM_ID, result.runningRoomId());
+        if (result.targetDistanceMeters() == null) {
+            session.getAttributes().remove(TARGET_DISTANCE_METERS);
+            return;
+        }
+        session.getAttributes().put(TARGET_DISTANCE_METERS, result.targetDistanceMeters());
     }
 
     // 등록 시각은 이 소켓이 처음 RUNNING_START를 통과한 때다 — 다른 인스턴스의 늦은 통지와 견준다(D-118 3)
