@@ -118,8 +118,8 @@ public class RunningRoomResultMessageMapper {
                 jsonMapper.writeValueAsString(summary), occurredAt(record));
     }
 
-    // 세션 커넥터는 아웃박스 행 시각을 레코드 시각으로 쓴다(platform 「러닝 DB CDC」) — 러닝 DB 커밋 시각에 가깝다.
-    // 시각이 없는 레코드(-1)는 반영 지연을 재지 않는다
+    // 레코드 시각은 커넥터가 이벤트를 처리한 시각이다(platform 「러닝 DB CDC」 4) — WAL을 읽기까지의 지연은
+    // 슬롯 지연 · heartbeat 알람이 본다. 시각이 없는 레코드(-1)는 반영 지연을 재지 않는다
     private static Instant occurredAt(ConsumerRecord<String, String> record) {
         return record.timestamp() < 0 ? null : Instant.ofEpochMilli(record.timestamp());
     }
