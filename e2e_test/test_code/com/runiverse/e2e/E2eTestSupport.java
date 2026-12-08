@@ -218,8 +218,34 @@ public abstract class E2eTestSupport {
      * 세션 핸드셰이크는 최소 버전을 보지 않는다(D-117)
      */
     protected RunningWebSocket connectSessionRunningWebSocket(String accessToken) {
-        return RunningWebSocket.connect(HTTP_CLIENT, SESSION_DIRECT_URL.replaceFirst("^http", "ws") + "/ws/running",
+        return connectSessionRunningWebSocketOn(SESSION_DIRECT_URL, accessToken);
+    }
+
+    /** 세션 인스턴스를 골라 러닝 WS에 붙는다 — 다른 인스턴스로 다시 붙기를 볼 때 쓴다. */
+    protected RunningWebSocket connectSessionRunningWebSocketOn(String sessionBaseUrl, String accessToken) {
+        return RunningWebSocket.connect(HTTP_CLIENT, sessionBaseUrl.replaceFirst("^http", "ws") + "/ws/running",
                 accessToken, Map.of());
+    }
+
+    protected static String sessionDirectUrl() {
+        return SESSION_DIRECT_URL;
+    }
+
+    // 두 번째 세션 — E2E_MULTI_INSTANCE=true일 때만 뜬다
+    protected static String secondSessionDirectUrl() {
+        return System.getenv("E2E_SECOND_SESSION_DIRECT_URL");
+    }
+
+    /** 혼자 달리기 방을 열고 그 방이 CDC로 세션(러닝 DB)에 닿을 때까지 기다린다. */
+    protected long openSoloRoomOnSession(TestUser user) {
+        Response opened = post("/running-rooms/solo", Map.of(), user.accessToken());
+        if (opened.status() != 201) {
+            throw new IllegalStateException("혼자 달리기 방을 열지 못했습니다: status=" + opened.status());
+        }
+        long runningRoomId = opened.number("runningRoomId");
+        awaitRunningDb("SELECT 1 FROM running_rooms WHERE running_room_id = %d".formatted(runningRoomId),
+                rows -> !rows.isEmpty());
+        return runningRoomId;
     }
 
     /** 러닝 WebSocket에 붙는다. 토큰이 null이면 핸드셰이크가 401로 막히는지 확인하는 용도다. */

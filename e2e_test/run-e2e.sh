@@ -20,6 +20,7 @@ readonly MULTI_INSTANCE="${E2E_MULTI_INSTANCE:-false}"
 readonly SECOND_BASE_URL="http://localhost:8081/api/v1"
 # 세션은 프록시가 아직 보내지 않는다(M1) — 기동만 직접 확인한다
 readonly SESSION_BASE_URL="http://localhost:8090/api/v1"
+readonly SECOND_SESSION_BASE_URL="http://localhost:8091/api/v1"
 readonly STARTUP_RETRIES=60
 readonly STARTUP_INTERVAL=2
 # compose 파일 안의 ${RUNNING_DB_*} 치환도 .env.test로 푼다 — 컨테이너 env_file과 같은 값이다
@@ -79,6 +80,8 @@ cleanup() {
     if [ "${MULTI_INSTANCE}" = "true" ]; then
       echo "===== 실패 — 두 번째 인스턴스 로그 (마지막 200줄) =====" >&2
       compose --profile multi logs --tail 200 app2 >&2 || true
+      echo "===== 실패 — 두 번째 세션 로그 (마지막 100줄) =====" >&2
+      compose --profile multi logs --tail 100 session2 >&2 || true
     fi
   fi
   compose --profile multi --profile cdc down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -98,6 +101,10 @@ if [ "${MULTI_INSTANCE}" = "true" ]; then
   compose --profile multi up --detach --no-deps app2
   wait_for_app "${SECOND_BASE_URL}" "runiverse-e2e-app2"
   export E2E_SECOND_BASE_URL="${SECOND_BASE_URL}"
+  # 두 번째 세션도 첫 세션이 표를 만든 뒤에 띄운다
+  compose --profile multi up --detach --no-deps session2
+  wait_for_app "${SECOND_SESSION_BASE_URL}" "runiverse-e2e-session2"
+  export E2E_SECOND_SESSION_DIRECT_URL="${SECOND_SESSION_BASE_URL}"
 fi
 # 운영처럼 앱 버전 행은 SQL로 넣는다 — 테이블은 앱이 기동하며 만든다.
 # 실패를 삼키면 테스트가 엉뚱한 500으로 깨지므로 SQL 오류에서 바로 멈춘다

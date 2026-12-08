@@ -143,14 +143,4 @@ class SessionRunningStartE2eTest extends E2eTestSupport {
     private static Map<String, Object> data(Map<String, Object> envelope) {
         return (Map<String, Object>) envelope.get("data");
     }
-
-    // 혼자 달리기는 만드는 순간이 확정이다 — 방 확정이 CDC로 세션에 닿을 때까지 기다린다
-    private long openSoloRoomOnSession(TestUser user) {
-        Response opened = post("/running-rooms/solo", Map.of(), user.accessToken());
-        assertThat(opened.status()).isEqualTo(201);
-        long runningRoomId = opened.number("runningRoomId");
-        awaitRunningDb("SELECT 1 FROM running_rooms WHERE running_room_id = %d".formatted(runningRoomId),
-                rows -> !rows.isEmpty());
-        return runningRoomId;
-    }
 }

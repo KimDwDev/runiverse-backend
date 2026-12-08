@@ -124,7 +124,7 @@ services:
       - .env.test
     # DB 값 이름은 메인과 같다(DATABASE_*) — .env.test의 메인 DB 값을 세션만 러닝 DB로 덮어쓴다.
     # environment가 env_file보다 먼저다
-    environment:
+    environment: &session-env
       DATABASE_URL: jdbc:postgresql://running-db:5432/${RUNNING_DB_NAME}
       DATABASE_USERNAME: ${RUNNING_DB_USERNAME}
       DATABASE_PASSWORD: ${RUNNING_DB_PASSWORD}
@@ -146,6 +146,29 @@ services:
         condition: service_completed_successfully
     ports:
       - "8090:8090"
+
+  # 두 번째 세션 — 다른 인스턴스로 다시 붙기(SUPERSEDE 방 채널)를 본다(E2E_MULTI_INSTANCE=true).
+  # 첫 세션이 스키마를 만든 뒤 run-e2e.sh가 띄운다
+  session2:
+    profiles: ["multi"]
+    image: ${E2E_SESSION_IMAGE:-running-session-service:e2e}
+    container_name: runiverse-e2e-session2
+    env_file:
+      - .env.test
+    environment:
+      <<: *session-env
+      # 스키마 · 추가 SQL은 첫 세션 몫이다 — create-drop이면 이 인스턴스가 내려갈 때 표를 지운다
+      JPA_DDL: none
+      SQL_INIT_MODE: never
+      # 방 확정은 첫 세션이 받는다 — 같은 그룹에 늦게 붙어 재배정이 일어나면 다른 E2E의 방 확정이 밀린다
+      KAFKA_CONSUMER_ENABLED: "false"
+    depends_on:
+      running-db:
+        condition: service_healthy
+      session-redis:
+        condition: service_healthy
+    ports:
+      - "8091:8090"
 
   # 경로 프록시 — 운영 ALB의 경로 규칙을 흉내 낸다. E2E는 이 주소(8000)로 두 앱을 함께 시험한다
   proxy:
