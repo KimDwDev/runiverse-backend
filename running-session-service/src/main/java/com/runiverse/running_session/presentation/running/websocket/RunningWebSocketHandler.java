@@ -2,9 +2,14 @@ package com.runiverse.running_session.presentation.running.websocket;
 
 import com.runiverse.running_session.application.common.exception.BusinessException;
 import com.runiverse.running_session.application.common.exception.ErrorCode;
+import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
+import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
+import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
+import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
+import com.runiverse.running_session.application.running.port.out.RunningConnection;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
 import com.runiverse.running_session.domain.common.vo.UserId;
@@ -28,9 +33,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.time.Instant;
 
 // 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK와 RUNNING_START만 받는다.
-// 연결표 · 갈아타기(SUPERSEDE) · 화면 상태 · 콤보는 3단계(세션 Redis), 위치 · 끝내기는 그 기능과 함께 더한다
+// 화면 상태 · 콤보는 다음 단계(M3 3-3), 위치 · 끝내기는 그 기능과 함께 더한다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -40,10 +46,14 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     public static final String RUNNING_ROOM_ID = "runningRoomId";
     // 전송을 한 줄로 세우는 래퍼를 연결에 하나만 둔다
     private static final String OUTBOUND = "outbound";
+    // 연결표에 올린 연결 — 끊길 때 같은 객체로 빼야 새 연결이 가져간 자리를 건드리지 않는다
+    private static final String CONNECTION = "runningConnection";
 
     private final JsonMapper jsonMapper;
     private final StartRunningUsecase startRunningUsecase;
     private final GetRunningSnapshotUsecase getRunningSnapshotUsecase;
+    private final RegisterRunningSessionUsecase registerRunningSessionUsecase;
+    private final RemoveRunningSessionUsecase removeRunningSessionUsecase;
     private final RunningWebSocketProperties properties;
 
     @Override
@@ -105,6 +115,10 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         GetRunningSnapshotResult snapshot;
         try {
             startRunningUsecase.handle(new StartRunningCommand(userId.value(), request.runningRoomId()));
+            // 시작이 통과한 연결만 올린다 — 모르는 방 · 참가자 아님이면 다른 연결을 밀어내지 않는다.
+            // 같은 소켓의 재전송은 같은 연결이라 자기를 닫지 않는다
+            registerRunningSessionUsecase.handle(new RegisterRunningSessionCommand(
+                    userId.value(), request.runningRoomId(), connection(session)));
             snapshot = getRunningSnapshotUsecase.handle(
                     new GetRunningSnapshotQuery(userId.value(), request.runningRoomId()));
         } catch (BusinessException e) {
@@ -149,10 +163,19 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         log.warn("[러닝] WebSocket 전송 오류 - userId={}", userId(session), exception);
     }
 
-    // 연결 끊김은 방 나가기가 아니다 — 참가 행은 건드리지 않는다. 명부 정리는 3단계에서 붙는다
+    // 연결 끊김은 방 나가기가 아니다 — 참가 행은 건드리지 않는다. 연결표 · 명부에서만 뺀다.
+    // 갈아타기로 닫힌 연결은 이미 빠져 아무것도 하지 않는다(D-118 2)
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        removeRunningSessionUsecase.handle(new RemoveRunningSessionCommand(
+                userId(session).value(), (RunningConnection) session.getAttributes().get(CONNECTION)));
         log.info("[러닝] WebSocket 종료 - userId={}, status={}", userId(session), status);
+    }
+
+    // 등록 시각은 이 소켓이 처음 RUNNING_START를 통과한 때다 — 다른 인스턴스의 늦은 통지와 견준다(D-118 3)
+    private RunningConnection connection(WebSocketSession session) {
+        return (RunningConnection) session.getAttributes().computeIfAbsent(CONNECTION,
+                key -> new WebSocketRunningConnection(outbound(session), Instant.now()));
     }
 
     private UserId userId(WebSocketSession session) {
