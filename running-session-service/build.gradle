@@ -72,6 +72,13 @@ dependencies {
 	}
 }
 
+sourceSets {
+	test {
+		// 서비스 사이 Kafka 계약 픽스처 — 보내는 쪽 · 받는 쪽 테스트가 저장소 루트의 같은 파일을 읽는다
+		resources.srcDir '../contracts'
+	}
+}
+
 tasks.named('test') {
 	useJUnitPlatform()
 
