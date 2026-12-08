@@ -28,7 +28,7 @@
 | I3 | **`FINISHED`는 끝 상태다** — 늦은 배치와 ack 뒤 닫힌 연결의 `DISCONNECTED`가 덮지 못한다 | 세션 Redis 화면 상태(`UpdateRunningLocationHandler`의 끝남 검사, `LiveRunningStatus.canChangeFrom`) + 방 · 참가자의 끝 상태 | 대조(끝난 방에 활성 참가자 0) · k6 무결성(끝낸 뒤 보낸 배치가 트랙 · 거리에 없다) | 운영 중 — 분리 뒤 그대로 |
 | I4 | **사용자마다 활성 신청은 하나 이하다** | 메인 `running_players`(`deleted_at IS NULL`) — `ExistsActiveApplicationPort` · `ExistsActiveRunningPlayerPort` | 대조 매일 | 운영 중 — 분리 뒤 주인은 정함 (D-27) |
 | I5 | **러닝 DB 기록 · 구간 · 콤보 = 메인 사본 (누락 0)** | 러닝 DB 아웃박스 → Debezium → 메인 inbox, DLT · 건너뜀 알람 | 대조 매일 · 최근 창 몇 분마다 + SC6 | 정함 (D-24 · D-51 · D-92) |
-| I6 | **자리를 풀기 전에 쿨다운을 건다** | 메인 반영 순서 — 쿨다운 `SET EXAT` 다음에 자리를 푼다 ([architecture.md](architecture.md) 「메인 사본과 반영」) | SC6 · SC7 — 자리가 풀린 뒤 쿨다운 없이 통과한 신청 0 | 제안 |
+| I6 | **자리를 풀기 전에 쿨다운을 건다** | 메인 반영 순서 — 쿨다운을 절대 시각으로 건 다음에 자리를 푼다(늦은 만료가 이긴다, D-112) ([architecture.md](architecture.md) 「메인 사본과 반영」) | SC6 · SC7 — 자리가 풀린 뒤 쿨다운 없이 통과한 신청 0 | 제안 |
 | I7 | **다음 신청 전에 평균 페이스가 최신이다** | 같은 반영 트랜잭션에서 평균 페이스를 다시 낸 뒤 자리를 푼다 | SC6 | 제안 |
 
 - **I1이 깨지는 길이 하나 남는다** — 커밋은 됐는데 ack가 닿지 않으면(프로세스가 죽음 · 네트워크 · 계획 종료) 다시 붙은 앱의 `RUNNING_START`는 `NOT_ROOM_PLAYER`다(`StartRunningHandler`가 활성 신청만 찾는다). 기록은 남았지만 앱은 로컬 트랙을 지울 신호를 받지 못한다. 지금 코드에도 있는 창이고, 프로세스 경계와 계획 종료가 넓힌다 → 「정하지 않은 것」 5.

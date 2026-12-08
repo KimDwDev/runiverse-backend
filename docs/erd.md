@@ -637,7 +637,7 @@
 | topic | varchar(100) | PK1 | 받은 토픽 이름(`test.record-card.music.generated`). 토픽마다 이벤트 키를 정하는 쪽이 달라 키가 겹칠 수 있어 PK에 넣는다 |
 | event_id | varchar(64) | PK2 | 이벤트 키 — Kafka 헤더 `id`(완료 이벤트는 `inference_id`와 같은 값). 헤더가 없는 이벤트는 받지 않는다. 보내는 쪽이 정하는 값이라 타입을 문자열로 둔다 |
 | aggregate_id | varchar(64) | NOT NULL | 이벤트 대상의 ID(기록 카드면 `record_card_id`) — Kafka key와 같다. 대상별로 받은 이벤트를 찾을 때 쓴다 |
-| payload | jsonb | NOT NULL | 받은 본문 그대로 — 무엇을 받았는지 DB에서 본다(`inference_id`·`status`·`failed_stage`·`result.error.code`). 러닝 결과 토픽은 본문이 1 MB를 넘을 수 있어 요약만 남긴다 — 방 · 사용자 · 참가 번호 · 끝 사유 · 기록 번호 · 구간 수(D-110) |
+| payload | jsonb | NOT NULL | 받은 본문 그대로 — 무엇을 받았는지 DB에서 본다(`inference_id`·`status`·`failed_stage`·`result.error.code`). 러닝 결과 토픽은 본문이 1 MB를 넘을 수 있어 요약만 남긴다 — 참가자 결과는 방 · 사용자 · 참가 번호 · 끝 사유 · 기록 번호 · 구간 수(D-110), 방 콤보는 방 · 콤보 수(D-112) |
 | created_at | timestamp | NOT NULL | 처리한 시각 |
 
 > **write-once** — `created_at`만 둔다(§0 감사 컬럼)
@@ -805,7 +805,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | nickname | varchar(16) | nullable | 프로필 사본 — 진행 중일 때만 있다(D-97) |
 | profile_image_key | varchar(255) | nullable | 사진 S3 key(주소가 아니다 — 보낼 때 세션이 서명한다). 진행 중일 때만 있다 |
 | weight_kg | numeric(4,1) | nullable | 확정 때 몸무게 — 칼로리용. 진행 중일 때만 있다 |
-| cooldown_until | timestamp | nullable | 페널티 쿨다운이 끝나는 절대 시각 — 끝낼 때 세션이 계산해 적고 참가자 결과(14-3)에 싣는다. 다시 보내도 같은 값이다. 메인은 이 값으로 `SET EXAT` 뒤 자리를 푼다. 끝난 뒤에도 남는다 — `ck_running_player_profile_cleared`에 넣지 않는다(D-103) |
+| cooldown_until | timestamp | nullable | 페널티 쿨다운이 끝나는 절대 시각 — 끝낼 때 세션이 계산해 적고 참가자 결과(14-3)에 싣는다. 다시 보내도 같은 값이다. 메인은 이 절대 시각으로 쿨다운을 건 뒤 자리를 푼다(더 늦은 만료가 이긴다, D-112). 끝난 뒤에도 남는다 — `ck_running_player_profile_cleared`에 넣지 않는다(D-103) |
 | created_at / updated_at | timestamp | NOT NULL | |
 | deleted_at | timestamp | nullable | **참가가 끝난 시각** — 비어 있으면 방에 남아 있다. 완주 · 이탈 · 노쇼 · 강제 종료 · 탈퇴 정산 모두 찍는다 |
 

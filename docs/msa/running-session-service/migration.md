@@ -278,9 +278,10 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
 - [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」. 세션 받는 쪽 보관은 러닝 DB 보관 표로 정했다(D-105, 12-02) — 메인 결과 받는 쪽도 메인 DB 보관 표로 정했다(D-110, 12-08) — 알람 지표 · 대조는 남았다
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 여러 줄 한 번에 INSERT(메인 시퀀스, D-111). 켜는 순서는 maintenance-checklist(토픽 · 권한 → 이 항목 · D-99 → 전용 설정 켜기, D-110)
-- [x] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다 — 12-08: 저장소 루트 `contracts/kafka/{토픽}/`(방 확정 · 사용자 변경)를 두 서비스 테스트가 리소스로 읽어 메인 본문은 STRICT 비교, 세션 리스너는 모든 칸 확인. 중복은 E2E `ContractDuplicateDeliveryE2eTest`가 픽스처를 브로커에 같은 id로 두 번 넣어 inbox · 방 한 줄, 보관 0을 본다. 결과 토픽 픽스처는 메인 결과 받기와 함께
+- [x] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다 — 12-08: 저장소 루트 `contracts/kafka/{토픽}/`(방 확정 · 사용자 변경)를 두 서비스 테스트가 리소스로 읽어 메인 본문은 STRICT 비교, 세션 리스너는 모든 칸 확인. 중복은 E2E `ContractDuplicateDeliveryE2eTest`가 픽스처를 브로커에 같은 id로 두 번 넣어 inbox · 방 한 줄, 보관 0을 본다. 결과 토픽 픽스처(`running-room.result/` 셋)는 메인 결과 받기와 함께 만들어 메인 리스너 테스트가 읽는다 — 세션 보내기(M3)가 같은 파일과 본문을 비교한다
 - [x] 결과 반영 설계 — 12-08 정함(D-110 · D-111). 평균 페이스는 옛 엔진 밖 공용 클래스로 옮겨 `RunningFinishSteps`도 부른다 · 참가 행을 (방, 사용자)로 먼저 잠근다(참가 → 방) · 방 상태는 조건부 UPDATE · 쿨다운은 절대 시각 · 기록 · 조각은 같은 번호면 넣지 않고 주인이 다르면 보관 · 콤보는 도메인 없이 자연키 · 대상이 없으면 보관 — architecture 「메인 사본과 반영」
-- [ ] 메인 결과 받기(14-3 · 14-4, D-110 · D-111) — inbox 봉투와 결과 반영 서비스를 나눠 14-6 · 대조가 다시 쓴다. 전용 설정 `kafka.consumer.running-result.enabled`(기본 꺼짐), 그룹 `{env}.running-service.running-room-result`, inbox엔 요약. 메인 보관 표 `inbox_archived_events`(test · 운영은 손 DDL). E2E는 메인 결과 리스너를 켜고 테스트가 픽스처를 Kafka에 넣는다 — 메인도 평문 접속이면 계정 · CA 검사를 건너뛴다
+- [x] 메인 결과 받기(14-3 · 14-4, D-110 · D-111 · D-112) — 12-08: inbox 봉투와 결과 반영 서비스를 나눠 14-6 · 대조가 다시 쓴다. 전용 설정 `kafka.consumer.running-result.enabled`(기본 꺼짐), 그룹 `{env}.running-service.running-room-result`, inbox엔 요약. 메인 보관 표 `inbox_archived_events`(test · 운영은 손 DDL). E2E는 메인 결과 리스너를 켜고 테스트가 픽스처를 Kafka에 넣는다 — 메인도 평문 접속이면 계정 · CA 검사를 건너뛴다. 같은 결과를 새 id로 다시 보내 사본 SQL을 돌리고, 반영 뒤 6-1 · 6-2 · 7-1을 불러 본다(D-112 13) — `RunningRoomResultE2eTest`(쿨다운 네 경우 · 콤보 · 보관 뒤 다음 메시지 받기 포함), 앱 두 대에서도 통과
+- [ ] 결과 리스너를 켜기 전 — SESSION 확정 방에서 메인 '나가기'(`CancelMatchHandler`)를 막는다. 막지 않으면 메인이 참가자를 먼저 끝내 그 참가자의 결과가 반영 4단계에서 멈추고, 그 결과가 실은 방 닫기도 적히지 않는다(D-112 범위 밖)
 - [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
 - [ ] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다
 - [x] 개발용 인프라 — 루트 compose 대신 E2E compose: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)
@@ -295,6 +296,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
 - [ ] 러닝 DB 예약 작업(행 점유 — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29 · D-99)
+- [ ] 대기방 채팅을 시작 시각에 닫는다 — 메인 사본은 `STARTED`를 모르므로 `MATCHED`이고 지금 ≥ 시작 시각이면 닫힌 것으로 본다(「채팅」). 지금 `RoomChatAccessPolicy`는 상태만 본다(D-112 범위 밖)
 - [ ] 메인 예약 옮기기(D-99) — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`를 방 만들 때(`MatchRoomAssigner` · `OpenInviteRoomHandler`)에서 마감 트랜잭션으로 옮기고 엔진 스위치를 한 번만 본다. 마감 누락 점검 · 'MATCHING인데 마감 + 30초' 알람(D-71)을 같이 넣는다
   - **배포는 둘로 나눈다(D-99)** — ① 마감에서도 셋을 건다(`save`가 같은 종류 · 대상 행이 있으면 그대로 써서 겹치지 않는다). 방 만들 때 거는 것도 그대로 둔다. ② M7 전 다음 배포에서 방 만들 때 거는 셋을 뺀다. ② 뒤에는 ① 이전으로 되돌리지 않는다(maintenance-checklist). 다중 인스턴스 E2E로 '새 인스턴스가 만들고 옛 인스턴스가 마감'을 확인하고 PR 테스트 내용에 적는다
   - **엔진 스위치는 메인 DB 설정 행(D-102)** — 마감 · 혼자 달리기 생성 · 탈퇴 분기 트랜잭션에서 읽는다

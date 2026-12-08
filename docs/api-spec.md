@@ -4518,7 +4518,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 앱이 부르는 API가 아니다 — 메인(running-service)과 러닝 세션 서버(running-session-service) 사이의 계약이다. 보내는 쪽은 업무 트랜잭션에서 아웃박스에 쓰고 CDC(Debezium)가 Kafka에 발행한다. 받는 쪽은 inbox로 중복을 거른다([msa/outbox-inbox.md](msa/outbox-inbox.md)). 설계 근거는 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 「메인 사본과 반영」, 결정은 D-71 · D-72 · D-89 · D-91–D-93 · D-96–D-98 · D-110 · D-111.
 
-> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다. 14-1 · 14-2는 M2에서 만들었고(메인 보내기 · 세션 받기), 14-3 · 14-4의 메인 받기는 M2에서 만든다(D-110 · D-111).
+> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다. 14-1 · 14-2는 M2에서 만들었고(메인 보내기 · 세션 받기), 14-3 · 14-4는 메인 받기를 M2에서 만들었다(D-110 – D-112, 리스너는 기본 꺼짐) — 세션 보내기는 M3.
 
 | 토픽 | 방향 | 단위 | 파티션 키 | 받는 쪽이 못 처리하면 |
 |---|---|---|---|---|
@@ -4537,7 +4537,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **이벤트 ID는 Kafka 헤더 `id`** — 아웃박스 `outbox_event_id`(UUIDv7). 받는 쪽 inbox가 `(topic, id)`로 거른다. 탈퇴 정리는 `saga_id`가 본문에 따로 있다(14-5).
 - **같은 키 안에서만 순서가 지켜진다** — 토픽이 다르면 순서가 없다(예: 14-1과 14-2). 받는 쪽 규칙이 이것을 전제로 한다.
 - **계약은 더하기만 한다** — 저장소를 나눈 뒤(M6)에는 계약 픽스처를 양쪽 테스트가 함께 쓴다(D-47).
-- **정본은 저장소 루트 `contracts/kafka/{토픽}/` 픽스처다** — 보내는 쪽 · 받는 쪽 테스트가 같은 파일을 읽는다. 아래 예시는 읽기용이라 어긋나면 픽스처가 맞고, 픽스처를 고칠 때 예시도 맞춘다. 결과 토픽(14-3 · 14-4) 픽스처는 메인 결과 받기와 함께 만든다.
+- **정본은 저장소 루트 `contracts/kafka/{토픽}/` 픽스처다** — 보내는 쪽 · 받는 쪽 테스트가 같은 파일을 읽는다. 아래 예시는 읽기용이라 어긋나면 픽스처가 맞고, 픽스처를 고칠 때 예시도 맞춘다. 결과 토픽은 `running-room.result/`의 `participant-result`(기록 있음) · `participant-result-no-record`(노쇼 · 쿨다운) · `room-combos`다 — 지금은 메인 받기 테스트만 읽고, 세션 보내기를 만들 때 세션 테스트도 같은 파일과 본문을 비교한다.
 - 이름 · 계정 · 컨슈머 그룹 · 파티션 수는 [msa/platform.md](msa/platform.md) 「새 이름」, 접속 · 토픽 설정은 [msa/kafka.md](msa/kafka.md).
 
 ### 14-1. 방 확정 — `{env}.running-room.confirmed` (메인 → 세션)
@@ -4652,21 +4652,22 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
     "temperature": 15.0,
     "gps_track_key": "gps-tracks/01a0f2d4-6180-7000-8000-446655440000/125/2026-12-01.json",
     "segments": [
-      { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
+      { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@" },
+      { "running_segment_id": 1000004, "segment_number": 2, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
     ],
     "splits": {
-      "running_segment_id": [1000003],
-      "split_number": [1],
-      "distance": [10],
-      "duration": [4],
-      "avg_pace": [400],
-      "avg_cadence": [168],
-      "elevation_change": [null],
-      "calories": [1],
-      "route_start_index": [0],
-      "route_end_index": [1],
-      "start_at": ["2026-12-01T21:00:03+09:00"],
-      "end_at": ["2026-12-01T21:00:07+09:00"]
+      "running_segment_id": [1000003, 1000003, 1000004],
+      "split_number": [1, 2, 3],
+      "distance": [10, 11, 12],
+      "duration": [4, 5, 6],
+      "avg_pace": [400, 454, 500],
+      "avg_cadence": [168, 170, null],
+      "elevation_change": [null, 1, -1],
+      "calories": [1, 1, 2],
+      "route_start_index": [0, 1, 0],
+      "route_end_index": [1, 2, 0],
+      "start_at": ["2026-12-01T21:00:03+09:00", "2026-12-01T21:00:07+09:00", "2026-12-01T21:20:00+09:00"],
+      "end_at": ["2026-12-01T21:00:07+09:00", "2026-12-01T21:00:12+09:00", "2026-12-01T21:20:06+09:00"]
     }
   },
   "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
@@ -4678,7 +4679,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `running_room_id` · `user_id` · `running_player_id` | | O | 누구의 어느 참가인지 |
 | `end_reason` | String | O | `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(14-6 안에서만) |
 | `final_status` | String | O | `RunningPlayerStatus` 그대로 — 페널티 여부가 들어 있다 |
-| `cooldown_until` | String | X | 페널티 쿨다운이 끝나는 절대 시각. 없으면 null. 세션이 끝낼 때 계산해 참가 행에 저장한 값이라 다시 보내도 같다(D-103). 메인은 `SET EXAT`로 건 뒤 자리를 푼다(D-72) |
+| `cooldown_until` | String | X | 페널티 쿨다운이 끝나는 절대 시각. 없으면 null. 세션이 끝낼 때 계산해 참가 행에 저장한 값이라 다시 보내도 같다(D-103). 메인은 이 절대 시각으로 건 뒤 자리를 푼다 — 이미 더 늦게 끝나는 쿨다운이 있으면 그대로 둔다(D-72 · D-112) |
 | `record` | Object | X | 기록이 있으면 전체, 없으면 null(노쇼 · 시작 전 이탈 등) |
 | `record.running_record_id` | Integer | O | 러닝 DB 번호(1,000,000 이상, D-90) — 메인 사본은 이 번호를 그대로 넣는다 |
 | `record.finalized_at` | String | O | 확정 시각 — 메인 사본의 `created_at` |
@@ -4697,11 +4698,12 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **배열 길이는 모두 같다.** `running_segment_id`의 값은 이 결과의 `segments`에 있어야 한다 — 어기면 메인은 반영하지 않고 보관한다.
 - **방 종료는 따로 보내지 않는다** — 방은 언제나 어떤 참가자의 결과와 함께 끝난다. 메인은 같은 방에서 마지막으로 받은 결과의 방 상태를 쓰고, 끝 상태는 되돌리지 않는다.
 - **크기** — 구간 하나가 칼럼 12개라 42.195 km(구간 4천 개 넘음)면 한 건이 1 MB를 넘을 수 있다. 압축 · 토픽 `max.message.bytes` · 프로듀서 한도를 함께 정하고 세션이 쓰기 전에 크기를 검사한다 — 넘칠 때 동작은 결과 리스너를 켜기 전에 정한다(D-92 「켜기 전에 갖출 것」, SC6 2부 `K-SC6-3`).
-- 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다(D-111). 받는 쪽에서 계약에 걸리는 규칙만 적는다.
-  - **방 · 참가 행이 메인에 없으면** 반영하지 않고 보관한다. 사용자가 없으면(탈퇴 끝) 그 사용자에 걸린 단계만 건너뛴다.
+- 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다(D-111 · D-112). 받는 쪽에서 계약에 걸리는 규칙만 적는다.
+  - **방 · 참가 행이 메인에 없거나 `running_player_id`가 메인의 (방, 사용자) 참가 번호와 다르면** 반영하지 않고 보관한다. 사용자가 없으면(탈퇴 끝) 그 사용자에 걸린 단계만 건너뛴다.
   - **참가 행을 먼저 잠근다**(참가 → 방 순서). 이미 끝 상태면 기록 사본만 넣고 멈춘다 — 다시 와도 결과가 같다.
-  - **기록 · 조각은 같은 번호가 있으면 넣지 않는다.** 그 번호가 다른 사용자 것이면 계약 위반이라 보관한다.
-  - **`cooldown_until`** — 자리를 풀기 전에 같은 트랜잭션 안에서 그 절대 시각으로 쿨다운을 건다. null이면 아무것도 하지 않는다.
+  - **기록 · 조각은 같은 번호가 있으면 넣지 않는다.** 그 기록이 다른 (방, 사용자) 것이거나, 조각 하나라도 다른 기록의 것이면 계약 위반이라 보관한다.
+  - **`cooldown_until`** — 자리를 풀기 전에 같은 트랜잭션 안에서 그 절대 시각으로 쿨다운을 건다. 이미 더 늦게 끝나는 쿨다운이 있으면 그대로 둔다. null이거나 지난 시각이면 아무것도 하지 않는다.
+  - **이렇게 오면 보관한다(계약 위반, D-112)** — `final_status`가 끝 상태가 아님 · `end_reason`이 `ACCOUNT_DELETION`(14-6에서만 온다) · `room.status`가 세 값 밖이거나 `closed_at`이 끝 상태와 짝이 안 맞음 · 기록 · 조각 번호가 1,000,000 미만 · 기록이 있는데 최종 상태가 '달리기 시작함'이 아님 · 조각 · 구간 번호가 1부터 이어지지 않음 · 구간 인덱스가 조각 polyline 점 수 밖 · 구간 시각이 기록 기간 밖.
   - **`room.status`** — `IN_PROGRESS`면 방을 건드리지 않는다. 끝 상태는 메인 방이 아직 끝 상태가 아닐 때만 쓴다(이미 다른 끝 상태면 그대로 두고 경고). 인원은 바꾸지 않는다.
   - **inbox에는 본문 전체가 아니라 요약을 남긴다** — 구간 배열 때문에 본문이 커서다(erd `inbox_events`).
 
@@ -4720,10 +4722,20 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
       "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
       "segment_number": 1,
       "combo_count": 3,
-      "first_route_polyline": "sehdFok_fWg@{@g@{@",
-      "second_route_polyline": "sehdFcl_fWg@{@g@{@",
+      "first_route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+      "second_route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
       "start_at": "2026-12-01T21:05:00+09:00",
       "end_at": "2026-12-01T21:11:00+09:00"
+    },
+    {
+      "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
+      "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
+      "segment_number": 2,
+      "combo_count": 2,
+      "first_route_polyline": null,
+      "second_route_polyline": null,
+      "start_at": "2026-12-01T21:20:00+09:00",
+      "end_at": "2026-12-01T21:24:00+09:00"
     }
   ]
 }
