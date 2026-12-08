@@ -11,6 +11,7 @@ import com.runiverse.running_session.application.running.port.out.FinishRunningP
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
+import com.runiverse.running_session.application.running.port.out.MarkRunningComboFinishedPort;
 import com.runiverse.running_session.application.running.port.out.ParticipantResult;
 import com.runiverse.running_session.application.running.port.out.ParticipantResult.FinalizedRecord;
 import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
@@ -57,6 +58,8 @@ public class RunningFinishSteps {
     private final ExistsRunningRecordPort existsRunningRecordPort;
     private final FinishRunningPlayerPort finishRunningPlayerPort;
     private final PublishParticipantResultPort publishParticipantResultPort;
+    private final RunningComboArchiver runningComboArchiver;
+    private final MarkRunningComboFinishedPort markRunningComboFinishedPort;
     private final DeleteRunningTrackPort deleteRunningTrackPort;
     private final LiveRunningStatusChanger liveRunningStatusChanger;
     private final RunningFinishProperties runningFinishProperties;
@@ -141,7 +144,18 @@ public class RunningFinishSteps {
         //    한 번도 시작하지 않은 참가자(JOINED)는 남겨 둔다 — 강제 종료 예약이 닫는다(예약 작업 단계)
         if (!room.hasRunningPlayer()) {
             // 같은 트랜잭션에서 방금 만든 기록도 조회 앞의 자동 flush로 함께 보인다
-            room.close(existsRunningRecordPort.existsInRoom(roomId), finishedAt);
+            boolean hasRecord = existsRunningRecordPort.existsInRoom(roomId);
+            room.close(hasRecord, finishedAt);
+            // 콤보는 방 닫힘이 커밋된 뒤 별도 트랜잭션으로 남긴다 — 실패해도 이 종료는 지킨다.
+            // 기록 없이 닫힌 방(CANCELLED)은 남길 것이 없어 상태만 지우고 방 콤보 이벤트도 보내지 않는다(D-121)
+            if (hasRecord) {
+                runningComboArchiver.archiveAfterCommit(runningRoomId);
+            } else {
+                runningComboArchiver.discardAfterCommit(runningRoomId);
+            }
+        } else {
+            // 남은 참가자와의 콤보를 끊는다 — 안 끊으면 방이 닫힐 때까지 남는다
+            markComboFinishedAfterCommit(runningRoomId, userId);
         }
         RoomPlayer finished = room.playerOf(userId).orElseThrow();
         finishRunningPlayerPort.finish(room, finished);
@@ -214,6 +228,19 @@ public class RunningFinishSteps {
     private void finishLiveStatusAfterCommit(Long runningRoomId, UserId userId, Integer targetDistanceMeters) {
         afterCommit(() -> liveRunningStatusChanger.change(runningRoomId, userId, targetDistanceMeters,
                 LiveRunningStatus.FINISHED));
+    }
+
+    // 끝낸 사람은 상대의 다음 판정에서 끊기고, 늦은 좌표가 와도 다시 붙지 않는다
+    private void markComboFinishedAfterCommit(Long runningRoomId, UserId userId) {
+        afterCommit(() -> {
+            try {
+                markRunningComboFinishedPort.markFinished(runningRoomId, userId);
+            } catch (RuntimeException e) {
+                // 콤보는 곁가지다 — 종료를 실패로 만들지 않는다
+                log.error("[러닝] 종료 참가자 콤보 끊기 실패: 처리하지 못한 예외 - roomId={}, userId={}",
+                        runningRoomId, userId.value(), e);
+            }
+        });
     }
 
     private static void afterCommit(Runnable action) {

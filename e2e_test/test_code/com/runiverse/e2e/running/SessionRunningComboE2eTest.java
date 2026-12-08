@@ -23,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 세션 러닝 콤보(M3 콤보 단계) — 두 사람이 좌표를 보내며 30m 안에서 함께 움직이면 콤보가 붙고,
 // 함께 움직인 10초마다 횟수가 오른다. 일시정지한 사람과의 콤보는 상대의 다음 판정에서 끊긴다.
-// 판정은 서버 시계로 하므로 횟수를 보려면 실제로 기다린다. 보관(러닝 DB · 방 콤보 이벤트)은 끝내기 단계라 보지 않는다.
+// 판정은 서버 시계로 하므로 횟수를 보려면 실제로 기다린다. 방이 FINISHED로 닫히면 콤보를 러닝 DB에 옮기고
+// 방 콤보 이벤트(14-4)로 메인에 보낸다(M3 끝내기 6-5).
 // 판정은 배치가 올 때만 하고 방 상태를 읽은 뒤 쓴다 — 두 사람의 배치가 동시에 판정되면 서로 상대의 옛 값을 봐
 // 그 배치에서는 붙지 않는다(다음 배치가 붙인다, 메인과 같다). 그래서 한쪽 판정 결과를 받은 뒤에 다른 쪽이 보낸다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
@@ -33,7 +34,10 @@ class SessionRunningComboE2eTest extends E2eTestSupport {
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
     private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(8);
+    // 보관 테스트 — 시작 시각은 18 ~ 22시만 열려 있어 날짜를 하나 더 쓴다
+    private static final LocalDate ARCHIVE_SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(11);
     private static final int DISTANCE = 3000;
+    private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration COMBO_TIMEOUT = Duration.ofSeconds(10);
     // 콤보 한 번 = running-combo.tick(10초). 함께 움직였다고 확인된 시각이 그만큼 벌어져야 1이 된다
     private static final Duration ONE_TICK = Duration.ofSeconds(11);
@@ -140,6 +144,48 @@ class SessionRunningComboE2eTest extends E2eTestSupport {
             // then - 일시정지는 봐주지 않고 바로 끊는다. 끊긴 쪽에게도 알린다
             awaitComboWithout(chulsuSocket, younghee);
             awaitComboWithout(youngheeSocket, chulsu);
+        }
+    }
+
+    @Test
+    @DisplayName("[같은 인스턴스] 콤보가 쌓인 방이 FINISHED로 닫히면 콤보를 러닝 DB에 옮기고 같은 값이 메인에도 남는다")
+    void finishedRoomArchivesCombos() {
+        // given - 함께 10초를 넘겨 콤보 1을 쌓는다
+        TestUser chulsu = signUpAndOnboard();
+        TestUser younghee = signUpAndOnboard();
+        long room = openPairRoomOnSession(chulsu, younghee, ARCHIVE_SLOT_DATE.atTime(18, 0), DISTANCE, startedMinuteAgo());
+
+        try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken());
+             RunningWebSocket youngheeSocket = connectSessionRunningWebSocket(younghee.accessToken())) {
+            start(chulsuSocket, room);
+            start(youngheeSocket, room);
+            drainStart(chulsuSocket, youngheeSocket);
+            sendInTurn(chulsuSocket, youngheeSocket, 0);
+            awaitComboPeer(chulsuSocket, younghee, peer -> true);
+            sleep(ONE_TICK);
+            sendInTurn(chulsuSocket, youngheeSocket, POINTS_PER_BATCH);
+            awaitComboPeer(chulsuSocket, younghee, peer -> count(peer) >= 1);
+            // 기록 최소 기준(100m · 60초, running-finish.*)을 넘기도록 한 배치 더 — 5m × 32구간 = 160m · 64초
+            sendInTurn(chulsuSocket, youngheeSocket, POINTS_PER_BATCH * 2);
+
+            // when - 둘 다 끝낸다. 마지막 러너가 끝내 방이 닫힌다
+            chulsuSocket.send("RUNNING_FINISH", Map.of("forced", true));
+            chulsuSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+            youngheeSocket.send("RUNNING_FINISH", Map.of("forced", true));
+            youngheeSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+
+            // then - 이어지던 관계는 닫힐 때 구간이 된다. 두 사람 모두 기록이 있어 달성 위치가 실린다
+            String combos = """
+                    SELECT segment_number || '|' || (combo_count >= 1) || '|' || first_route_polyline || '|'
+                           || second_route_polyline || '|' || start_at || '|' || end_at
+                    FROM running_combos WHERE running_room_id = %d ORDER BY segment_number
+                    """.formatted(room);
+            List<String> archived = awaitRunningDb(combos, rows -> !rows.isEmpty());
+            assertThat(archived).singleElement().satisfies(row -> assertThat(row).startsWith("1|true|"));
+            // 같은 토픽 · 같은 방 key의 마지막 이벤트로 메인에 간다
+            assertThat(awaitMainDb(combos, rows -> !rows.isEmpty()))
+                    .as("콤보가 메인에 반영되지 않았다 — 보관 표(inbox_archived_events)를 본다")
+                    .isEqualTo(archived);
         }
     }
 

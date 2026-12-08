@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import com.runiverse.running_session.application.running.common.CalorieCalculator;
 import com.runiverse.running_session.application.running.common.GoalCheck;
 import com.runiverse.running_session.application.running.common.LiveRunningStatusChanger;
+import com.runiverse.running_session.application.running.common.RunningComboArchiver;
 import com.runiverse.running_session.application.running.common.RunningFinishProperties;
 import com.runiverse.running_session.application.running.common.RunningFinishSteps;
 import com.runiverse.running_session.application.running.common.RunningFinisher;
@@ -22,6 +23,7 @@ import com.runiverse.running_session.application.running.port.out.GpsTrackUpload
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.LoadWeatherPort;
+import com.runiverse.running_session.application.running.port.out.MarkRunningComboFinishedPort;
 import com.runiverse.running_session.application.running.port.out.ParticipantResult;
 import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
@@ -137,6 +139,13 @@ public class RunningFinisherTest {
     @Mock
     private PublishParticipantResultPort publishParticipantResultPort;
 
+    // 콤보 저장은 RunningComboArchiverTest가 본다 — 여기서는 방을 닫을 때 어느 쪽을 거는지만 본다
+    @Mock
+    private RunningComboArchiver runningComboArchiver;
+
+    @Mock
+    private MarkRunningComboFinishedPort markRunningComboFinishedPort;
+
     @Mock
     private DeleteRunningTrackPort deleteRunningTrackPort;
 
@@ -175,6 +184,8 @@ public class RunningFinisherTest {
                         existsRunningRecordPort, // ExistsRunningRecordPort
                         finishRunningPlayerPort, // FinishRunningPlayerPort
                         publishParticipantResultPort, // PublishParticipantResultPort
+                        runningComboArchiver, // RunningComboArchiver
+                        markRunningComboFinishedPort, // MarkRunningComboFinishedPort
                         deleteRunningTrackPort, // DeleteRunningTrackPort
                         liveRunningStatusChanger, // LiveRunningStatusChanger
                         PROPERTIES, // RunningFinishProperties
@@ -772,6 +783,113 @@ public class RunningFinisherTest {
             order.verify(createRunningRecordPort).create(any());
             order.verify(existsRunningRecordPort).existsInRoom(new RunningRoomId(ROOM_ID));
             order.verify(finishRunningPlayerPort).finish(any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("콤보 마무리 테스트")
+    class ComboTest {
+
+        // 상대가 아직 뛰는 2인 방
+        private RunningRoom roomWithOtherRunner() {
+            return room(RunningRoomType.MATCH, TARGET, 2, running(),
+                    active(OTHER_PLAYER_ID, OTHER_USER_ID, RunningPlayerStatus.RUNNING));
+        }
+
+        @Test
+        @DisplayName("방을 FINISHED로 닫으면 콤보 저장을 커밋 뒤로 건다")
+        void archivesCombosWhenRoomFinishes() {
+            // given
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then -> 같은 트랜잭션에서 저장하면 콤보 실패가 이 종료까지 롤백시킨다
+            verify(runningComboArchiver).archiveAfterCommit(ROOM_ID);
+            verify(runningComboArchiver, never()).discardAfterCommit(anyLong());
+            verifyNoInteractions(markRunningComboFinishedPort);
+        }
+
+        @Test
+        @DisplayName("기록 없이 CANCELLED로 닫으면 콤보를 저장하지 않고 상태만 지운다")
+        void discardsCombosWhenRoomCancels() {
+            // given
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+            given(existsRunningRecordPort.existsInRoom(new RunningRoomId(ROOM_ID))).willReturn(false);
+
+            // when
+            finish();
+
+            // then -> 방 콤보 이벤트도 나가지 않는다(D-121)
+            verify(runningComboArchiver).discardAfterCommit(ROOM_ID);
+            verify(runningComboArchiver, never()).archiveAfterCommit(anyLong());
+        }
+
+        @Test
+        @DisplayName("아직 뛰는 참가자가 있으면 방 콤보는 건드리지 않고, 커밋 뒤에 내 종료 표시를 남긴다")
+        void marksComboFinishedAfterCommit() {
+            // given -> 나만 먼저 끝냈다
+            givenRoom(roomWithOtherRunner());
+            givenTrack(track(1_801, 2.8));
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                // when
+                finish();
+
+                // then -> 롤백될 종료로 콤보를 끊으면 되돌릴 길이 없다
+                verifyNoInteractions(markRunningComboFinishedPort, runningComboArchiver);
+
+                // when -> 커밋 성공을 흉내 낸다
+                TransactionSynchronizationManager.getSynchronizations()
+                        .forEach(TransactionSynchronization::afterCommit);
+
+                // then -> 표시가 없으면 끝낸 사람은 관측 없음(보류)이라 상대 화면에 콤보가 남는다
+                verify(markRunningComboFinishedPort).markFinished(ROOM_ID, new UserId(USER_ID));
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("종료 표시를 못 남겨도 던지지 않고 ERROR로 남긴다")
+        void swallowsMarkFailure() {
+            // given
+            RunningRoom room = roomWithOtherRunner();
+            givenRoom(room);
+            givenTrack(track(1_801, 2.8));
+            willThrow(new IllegalStateException("redis down"))
+                    .given(markRunningComboFinishedPort).markFinished(ROOM_ID, new UserId(USER_ID));
+            LogCapture log = LogCapture.of(RunningFinishSteps.class);
+
+            try {
+                // when -> 콤보는 곁가지다. 종료는 이미 확정됐다
+                assertThatCode(RunningFinisherTest.this::finish).doesNotThrowAnyException();
+
+                // then
+                assertThat(me(room).getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+                assertThat(log.messages(Level.ERROR)).containsExactly(
+                        "[러닝] 종료 참가자 콤보 끊기 실패: 처리하지 못한 예외 - roomId=" + ROOM_ID
+                                + ", userId=" + USER_ID);
+            } finally {
+                log.stop();
+            }
+        }
+
+        @Test
+        @DisplayName("이미 끝난 참가자가 다시 보내면 콤보를 건드리지 않는다")
+        void skipsRepeatedFinish() {
+            // given
+            givenRoom(room(RunningRoomType.MATCH, TARGET, 2, finished(RunningPlayerStatus.COMPLETED,
+                    RunningPlayerEndReason.COMPLETED, PAST.plusMinutes(20))));
+
+            // when
+            finish();
+
+            // then
+            verifyNoInteractions(markRunningComboFinishedPort, runningComboArchiver);
         }
     }
 
