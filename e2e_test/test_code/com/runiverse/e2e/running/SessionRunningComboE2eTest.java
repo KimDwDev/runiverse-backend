@@ -174,10 +174,12 @@ class SessionRunningComboE2eTest extends E2eTestSupport {
             youngheeSocket.send("RUNNING_FINISH", Map.of("forced", true));
             youngheeSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
 
-            // then - 이어지던 관계는 닫힐 때 구간이 된다. 두 사람 모두 기록이 있어 달성 위치가 실린다
+            // then - 이어지던 관계는 닫힐 때 구간이 된다. 두 사람 모두 기록이 있어 달성 위치가 실린다.
+            // 시각은 초까지 본다 — 계약 시각(OutboxEventWriter.offsetTime)이 초 단위라 메인 사본에는 밀리초가 없다
             String combos = """
                     SELECT segment_number || '|' || (combo_count >= 1) || '|' || first_route_polyline || '|'
-                           || second_route_polyline || '|' || start_at || '|' || end_at
+                           || second_route_polyline || '|' || date_trunc('second', start_at) || '|'
+                           || date_trunc('second', end_at)
                     FROM running_combos WHERE running_room_id = %d ORDER BY segment_number
                     """.formatted(room);
             List<String> archived = awaitRunningDb(combos, rows -> !rows.isEmpty());
