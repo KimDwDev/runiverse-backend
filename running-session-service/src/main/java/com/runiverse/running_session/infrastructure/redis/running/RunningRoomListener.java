@@ -4,6 +4,7 @@ import com.runiverse.running_session.application.running.command.session.CloseSu
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.stereotype.Component;
@@ -24,9 +25,11 @@ public class RunningRoomListener implements MessageListener {
     private final CloseSupersededSessionUsecase closeSupersededSessionUsecase;
     private final Executor controlExecutor;
 
-    // Lombok 생성자는 필드의 @Qualifier를 옮기지 않는다 — 실행기는 기본 후보가 아니라 이름으로만 받는다
+    // Lombok 생성자는 필드의 @Qualifier를 옮기지 않는다 — 실행기는 기본 후보가 아니라 이름으로만 받는다.
+    // 갈아타기 유스케이스는 늦게 받는다 — 닫기 전에 명부에서 빼므로(D-118 2)
+    // 유스케이스 → 명부 → 구독기 → 이 리스너 → 유스케이스로 고리가 진다. 첫 메시지 때 실제 빈을 찾는다
     public RunningRoomListener(JsonMapper jsonMapper,
-                               CloseSupersededSessionUsecase closeSupersededSessionUsecase,
+                               @Lazy CloseSupersededSessionUsecase closeSupersededSessionUsecase,
                                @Qualifier("runningRoomControlExecutor") Executor controlExecutor) {
         this.jsonMapper = jsonMapper;
         this.closeSupersededSessionUsecase = closeSupersededSessionUsecase;
