@@ -6,7 +6,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 
-// api-spec 5의 메시지 타입 — 일시정지 · 콤보 · 끝내기는 세션 엔진에 그 기능이 들어올 때 더한다.
+// api-spec 5의 메시지 타입 — 콤보 · 끝내기는 세션 엔진에 그 기능이 들어올 때 더한다.
 // 그 전에 오면 모르는 타입과 같이 UNSUPPORTED_MESSAGE_TYPE이다
 public enum RunningMessageType {
     // C -> S
@@ -15,6 +15,8 @@ public enum RunningMessageType {
     RUNNING_WAIT,
     RUNNING_START,
     RUNNING_LOCATION_UPDATE,
+    RUNNING_PAUSE,
+    RUNNING_RESUME,
 
     // S -> C
     HEALTH_CHECKED,

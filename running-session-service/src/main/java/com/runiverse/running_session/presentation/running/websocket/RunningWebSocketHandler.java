@@ -51,8 +51,8 @@ import java.time.Instant;
 import java.util.List;
 
 // 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK · RUNNING_WAIT · RUNNING_START ·
-// RUNNING_LOCATION_UPDATE를 받는다. RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119).
-// 일시정지 · 콤보 · 끝내기는 그 기능과 함께 더한다
+// RUNNING_LOCATION_UPDATE · RUNNING_PAUSE · RUNNING_RESUME을 받는다. RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119).
+// 콤보 · 끝내기는 그 기능과 함께 더한다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -111,6 +111,8 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
                 case RUNNING_WAIT -> handleRunningWait(session, envelope);
                 case RUNNING_START -> handleRunningStart(session, envelope);
                 case RUNNING_LOCATION_UPDATE -> handleLocationUpdate(session, envelope);
+                case RUNNING_PAUSE -> handleLiveStatus(session, envelope, LiveRunningStatus.PAUSED);
+                case RUNNING_RESUME -> handleLiveStatus(session, envelope, LiveRunningStatus.RUNNING);
                 // HEALTH_CHECKED · RUNNING_WAITING · RUNNING_STARTED · ERROR는 S→C 전용이다
                 default -> sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
             }
@@ -225,6 +227,21 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         if (result.finished()) {
             send(session, RunningMessageType.RUNNING_FINISHED.message());
         }
+    }
+
+    // 일시정지 · 재개 — 상대 화면 표시용이라 ack가 없고 data를 보지 않는다(api-spec 5-D).
+    // 기록 계산은 이 신호가 아니라 좌표의 pauseSegment로 한다. 변경기가 실패를 삼켜 ERROR도 나가지 않는다
+    private void handleLiveStatus(WebSocketSession session, WebSocketEnvelope envelope,
+                                  LiveRunningStatus status) throws IOException {
+        Long startedRoomId = (Long) session.getAttributes().get(RUNNING_ROOM_ID);
+        // 좌표 배치와 같은 규칙 — 대기 입장만 한 연결도 시작 표시가 없다(D-119 3)
+        if (startedRoomId == null) {
+            sendError(session, RunningWebSocketErrorCode.RUNNING_NOT_STARTED, envelope.event());
+            return;
+        }
+        changeLiveRunningStatusUsecase.handle(new ChangeLiveRunningStatusCommand(
+                userId(session).value(), startedRoomId,
+                (Integer) session.getAttributes().get(TARGET_DISTANCE_METERS), status));
     }
 
     private static List<TrackPoint> toTrackPoints(RunningLocationUpdateRequest request) {
