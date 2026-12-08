@@ -2,6 +2,8 @@ package com.runiverse.running_session.infrastructure.redis.running;
 
 import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
+import com.runiverse.running_session.application.running.command.combo.BroadcastRunningComboCommand;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
@@ -27,6 +29,7 @@ public class RunningRoomListener implements MessageListener {
     private final JsonMapper jsonMapper;
     private final CloseSupersededSessionUsecase closeSupersededSessionUsecase;
     private final BroadcastRunningProgressUsecase broadcastRunningProgressUsecase;
+    private final BroadcastRunningComboUsecase broadcastRunningComboUsecase;
     private final Executor replaceableExecutor;
     private final Executor controlExecutor;
 
@@ -36,11 +39,13 @@ public class RunningRoomListener implements MessageListener {
     public RunningRoomListener(JsonMapper jsonMapper,
                                @Lazy CloseSupersededSessionUsecase closeSupersededSessionUsecase,
                                BroadcastRunningProgressUsecase broadcastRunningProgressUsecase,
+                               BroadcastRunningComboUsecase broadcastRunningComboUsecase,
                                @Qualifier("runningRoomListenerExecutor") Executor replaceableExecutor,
                                @Qualifier("runningRoomControlExecutor") Executor controlExecutor) {
         this.jsonMapper = jsonMapper;
         this.closeSupersededSessionUsecase = closeSupersededSessionUsecase;
         this.broadcastRunningProgressUsecase = broadcastRunningProgressUsecase;
+        this.broadcastRunningComboUsecase = broadcastRunningComboUsecase;
         this.replaceableExecutor = replaceableExecutor;
         this.controlExecutor = controlExecutor;
     }
@@ -59,6 +64,7 @@ public class RunningRoomListener implements MessageListener {
             switch (envelope.type()) {
                 case SUPERSEDE -> routeSupersede(roomId, envelope.data());
                 case PROGRESS -> routeProgress(roomId, envelope.data());
+                case COMBO -> routeCombo(roomId, envelope.data());
             }
         } catch (JacksonException | IllegalArgumentException e) {
             // 깨진 메시지 한 건 때문에 이후 수신이 막히면 안 된다
@@ -86,5 +92,12 @@ public class RunningRoomListener implements MessageListener {
             return;
         }
         replaceableExecutor.execute(new RunningRoomTask("progress", roomId, work));
+    }
+
+    // 콤보 — 다음 판정이 방 전체 상태를 통째로 다시 나르므로 큰 줄이다(D-87)
+    private void routeCombo(Long roomId, Object data) {
+        ComboMessage payload = jsonMapper.convertValue(data, ComboMessage.class);
+        replaceableExecutor.execute(new RunningRoomTask("combo", roomId, () -> broadcastRunningComboUsecase.handle(
+                new BroadcastRunningComboCommand(payload.runningRoomId(), payload.toUpdate()))));
     }
 }
