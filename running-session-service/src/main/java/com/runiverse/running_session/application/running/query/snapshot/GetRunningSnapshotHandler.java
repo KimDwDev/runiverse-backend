@@ -1,5 +1,6 @@
 package com.runiverse.running_session.application.running.query.snapshot;
 
+import com.runiverse.running_session.application.running.command.combo.RunningComboReader;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.out.GenerateViewUrlPort;
@@ -21,8 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 // 화면 상태는 세션 Redis에서 읽고, 사진 주소는 참가 행의 key로 세션이 서명한다(D-97 · D-117).
-// 순번 · 일시정지 구간 · 거리 · 페이스는 세션 Redis의 누적 거리에서 읽는다(메인과 같다).
-// 콤보는 콤보 단계에서 채운다 — 그때까지 빈 목록이다. 이 브랜치는 측정 뒤 머지라(D-95) 빈 칸이 운영에 나가지 않는다
+// 순번 · 일시정지 구간 · 거리 · 페이스는 세션 Redis의 누적 거리, 콤보는 세션 Redis의 콤보 상태에서 읽는다(메인과 같다)
 @Component
 @RequiredArgsConstructor
 public class GetRunningSnapshotHandler implements GetRunningSnapshotUsecase {
@@ -31,6 +31,7 @@ public class GetRunningSnapshotHandler implements GetRunningSnapshotUsecase {
     private final LoadLiveRunningStatusPort loadLiveRunningStatusPort;
     private final GenerateViewUrlPort generateViewUrlPort;
     private final LoadRunningDistancePort loadRunningDistancePort;
+    private final RunningComboReader runningComboReader;
 
     @Override
     @Transactional(readOnly = true)
@@ -57,7 +58,12 @@ public class GetRunningSnapshotHandler implements GetRunningSnapshotUsecase {
                 mine.lastSequence() + 1,      // 받은 좌표가 없으면 lastSequence가 -1이라 0이 된다
                 mine.lastPauseSegment(),
                 players,
-                List.of());
+                runningComboReader.read(query.runningRoomId(), requester).stream()
+                        // 끝난 참가자의 콤보는 상대의 다음 배치가 끊을 때까지 남는다 — 목록에 없는 상대는 싣지 않는다
+                        .filter(peer -> players.stream().anyMatch(player -> player.userId().equals(peer.userId())))
+                        .map(peer -> new GetRunningSnapshotResult.ComboPeer(
+                                peer.userId(), peer.gapMeters(), peer.comboCount(), peer.maxComboCount()))
+                        .toList());
     }
 
     // 본인은 바로 앞의 시작이 RUNNING으로 바꿨다 — 다른 참가자와 같이 읽는다(메인과 같다)

@@ -1,5 +1,7 @@
 package com.runiverse.running_session.application.running.command.location;
 
+import com.runiverse.running_session.application.running.command.combo.RunningComboSignal;
+import com.runiverse.running_session.application.running.command.combo.UpdateRunningComboJudge;
 import com.runiverse.running_session.application.running.common.TrackFilterProperties;
 import com.runiverse.running_session.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_session.application.running.port.in.UpdateRunningLocationUsecase;
@@ -30,6 +32,7 @@ public class UpdateRunningLocationHandler implements UpdateRunningLocationUsecas
     private final ChangeLiveRunningStatusPort changeLiveRunningStatusPort;
     private final LoadLiveRunningStatusPort loadLiveRunningStatusPort;
     private final PublishRunningProgressPort publishRunningProgressPort;
+    private final UpdateRunningComboJudge updateRunningComboJudge;
     // 의심점 반경 · 관측 정확도 상한 — 트랙 필터의 정지 판정과 같은 값을 쓴다
     private final TrackFilterProperties trackFilterProperties;
 
@@ -55,9 +58,9 @@ public class UpdateRunningLocationHandler implements UpdateRunningLocationUsecas
         // 3. 좌표를 저장한다. 처음 보는 좌표 수를 받아 둔다 — 다시 보낸 것만 온 배치인지 가르는 근거다
         int appended = appendRunningTrackPort.append(command.runningRoomId(), userId, command.points());
         // 4. 누적 거리를 이어 센다
-        RunningDistance updated = RunningDistanceAccumulator
-                .accumulate(stored, command.points(), trackFilterProperties)
-                .distance();
+        RunningDistanceAccumulation accumulation =
+                RunningDistanceAccumulator.accumulate(stored, command.points(), trackFilterProperties);
+        RunningDistance updated = accumulation.distance();
         saveRunningDistancePort.saveDistance(command.runningRoomId(), userId, updated);
         // 5. 방 참가자에게 진행 상황을 알린다
         publishRunningProgressPort.publish(command.runningRoomId(), new RunningProgress(
@@ -67,6 +70,15 @@ public class UpdateRunningLocationHandler implements UpdateRunningLocationUsecas
                 // 누적기가 거리에 반영한 좌표의 페이스다 — 다시 보낸 것만 온 배치면 직전 값 그대로다
                 updated.lastPaceSecondsPerKm(),
                 liveStatus(command.runningRoomId(), userId, appended)));
+        // 6. 콤보를 판정한다 — 진행 통지 뒤에 둔다. 곁가지라 앞에 두면 판정이 느려질 때 진행 표시까지 늦어진다.
+        //    관측 · 이동 여부는 누적기가 같은 좌표를 훑으며 낸 값이다.
+        //    재전송분만 온 배치는 판정하지 않는다 — 재연결하면 클라가 트랙 전체를 짧은 간격으로 다시 보내는데,
+        //    이 배치가 속도를 0으로 덮으면 다음 배치의 밀린 거리가 그 짧은 간격에 뛴 것으로 계산된다
+        if (updated.lastSequence() > stored.lastSequence()) {
+            updateRunningComboJudge.judge(command.runningRoomId(), userId, new RunningComboSignal(
+                    updated.meters(), accumulation.observed(), accumulation.moved(),
+                    accumulation.pauseCrossed()));
+        }
         return UpdateRunningLocationResult.ofRunning();
     }
 

@@ -1,7 +1,9 @@
 package com.runiverse.running_session.presentation.running.websocket;
 
+import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningComboUpdatedPayload;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningProgressPayload;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.List;
 
 // 연결 하나에 하나만 만들어 소켓 속성에 둔다 — 연결표의 값 비교(remove)가 같은 객체를 보게 한다.
 // session은 전송을 한 줄로 세우는 래퍼다(RunningWebSocketHandler.outbound)
@@ -61,6 +64,19 @@ public final class WebSocketRunningConnection implements RunningConnection {
         } catch (IOException | RuntimeException e) {
             // 한 명에게 못 보냈다고 나머지 참가자의 브로드캐스트가 멈추면 안 된다
             log.warn("[러닝] 진행 통지 전송 실패: 소켓 오류 - sessionId={}", session.getId(), e);
+        }
+    }
+
+    @Override
+    public void sendCombo(List<RunningComboPeer> peers) {
+        try {
+            session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(
+                    RunningMessageType.RUNNING_COMBO_UPDATED.message(RunningComboUpdatedPayload.from(peers)))));
+        } catch (SessionLimitExceededException e) {
+            closeUnreliable(e);
+        } catch (IOException | RuntimeException e) {
+            // 한 명에게 못 보냈다고 나머지 참가자의 브로드캐스트가 멈추면 안 된다
+            log.warn("[러닝] 콤보 통지 전송 실패: 소켓 오류 - sessionId={}", session.getId(), e);
         }
     }
 
