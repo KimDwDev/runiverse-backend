@@ -11,7 +11,10 @@ import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventJpaE
 import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventJpaEntity.AggregateType;
 import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventWriter;
 import com.runiverse.running_service.infrastructure.kafka.outbox.RoomConfirmedOutboxAdapter;
+import com.runiverse.running_service.support.ContractFixtures;
+import com.runiverse.running_service.support.ContractFixtures.Fixture;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,12 +22,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,93 +41,86 @@ import static org.mockito.Mockito.verify;
 @DisplayName("방 확정 아웃박스 어댑터 단위 테스트")
 class RoomConfirmedOutboxAdapterTest {
 
-    private static final long ROOM_ID = 125L;
+    private static final Fixture MATCH = ContractFixtures.load("running-room.confirmed/match");
+    private static final Fixture SOLO = ContractFixtures.load("running-room.confirmed/solo");
+
     private static final UUID USER_ID = UUID.fromString("01a0f2d4-6180-7000-8000-446655440015");
+    private static final String PROFILE_IMAGE_KEY =
+            "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a01.jpg";
     private static final LocalDateTime START_AT = LocalDateTime.of(2026, 12, 5, 19, 0);
 
     @Mock
     private EntityManager entityManager;
 
     private RoomConfirmedOutboxAdapter adapter;
+    private TimeZone originalZone;
 
     @BeforeEach
     void setUp() {
         adapter = new RoomConfirmedOutboxAdapter(
                 new OutboxEventWriter(entityManager, new KafkaNamingProperties(Env.TEST)));
+        // 픽스처 시각이 +09:00이다 — 오프셋은 JVM 시간대를 따른다
+        originalZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
+    }
+
+    @AfterEach
+    void tearDown() {
+        TimeZone.setDefault(originalZone);
     }
 
     @Test
-    @DisplayName("방 번호를 key로 running-room.confirmed 토픽에 쓴다")
-    void writesToRoomTopic() {
+    @DisplayName("계약 픽스처의 토픽에 방 번호를 key로 쓴다")
+    void writesToContractTopic() {
         // when
-        adapter.publishConfirmed(matchRoom("profiles/a.jpg"));
+        adapter.publishConfirmed(matchRoom());
 
         // then
         OutboxEventJpaEntity event = persisted();
-        assertThat(event.getTopic()).isEqualTo("test.running-room.confirmed");
+        assertThat(event.getTopic()).isEqualTo("test." + MATCH.topic());
         assertThat(event.getAggregateType()).isEqualTo(AggregateType.RUNNING_ROOM);
-        assertThat(event.getAggregateId()).isEqualTo("125");
+        assertThat(event.getAggregateId()).isEqualTo(MATCH.key());
     }
 
     @Test
-    @DisplayName("본문은 api-spec 14-1 모양이다 — 세션 리스너가 읽는 키 이름 그대로")
-    void payloadShape() {
+    @DisplayName("매칭 방 본문이 계약 픽스처와 같다 — 키가 더 있거나 빠져도 실패한다")
+    void matchPayloadEqualsContract() throws Exception {
         // when
-        adapter.publishConfirmed(matchRoom("profiles/a.jpg"));
+        adapter.publishConfirmed(matchRoom());
 
         // then
-        Map<String, Object> payload = persisted().getPayload();
-        assertThat(payload).containsOnlyKeys("schema_version", "event_type", "running_room_id", "room_type",
-                "start_at", "matching_closed_at", "force_finish_at", "target_distance", "max_player_count",
-                "cooldowns", "players");
-        assertThat(payload.get("schema_version")).isEqualTo(1);
-        assertThat(payload.get("event_type")).isEqualTo("ROOM_CONFIRMED");
-        assertThat(payload.get("running_room_id")).isEqualTo(ROOM_ID);
-        assertThat(payload.get("room_type")).isEqualTo("MATCH");
-        assertThat(payload.get("start_at")).isEqualTo(offset(START_AT));
-        assertThat(payload.get("matching_closed_at")).isEqualTo(offset(START_AT.minusMinutes(10)));
-        assertThat(payload.get("force_finish_at")).isEqualTo(offset(START_AT.plusHours(6)));
-        assertThat(payload.get("target_distance")).isEqualTo(5_000);
-        assertThat(payload.get("max_player_count")).isEqualTo(4);
-        assertThat(payload.get("cooldowns")).isEqualTo(Map.of("leave_seconds", 1_200L, "early_finish_seconds", 1_800L));
-        assertThat(payload.get("players")).isEqualTo(List.of(Map.of(
-                "user_id", USER_ID.toString(),
-                "running_player_id", 301L,
-                "weight_kg", new BigDecimal("68.5"),
-                "profile", Map.of("nickname", "완두콩", "profile_image_key", "profiles/a.jpg"))));
+        JSONAssert.assertEquals(MATCH.valueJson(), payloadJson(), JSONCompareMode.STRICT);
     }
 
     @Test
-    @DisplayName("시각은 오프셋을 붙여 분 단위까지만 싣는다")
-    void timesCarryOffset() {
-        // when
-        adapter.publishConfirmed(matchRoom(null));
-
-        // then
-        assertThat((String) persisted().getPayload().get("start_at"))
-                .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}");
-    }
-
-    @Test
-    @DisplayName("혼자 달리기의 null 칸과 없는 사진은 키를 빼지 않고 null로 싣는다")
-    void keepsNullKeys() {
+    @DisplayName("혼자 달리기 본문이 계약 픽스처와 같다 — null 칸과 없는 사진은 키를 남기고 null로 싣는다")
+    void soloPayloadEqualsContract() throws Exception {
         // given
-        RoomConfirmed solo = new RoomConfirmed(new RunningRoomId(ROOM_ID), RunningRoomType.SOLO, START_AT,
-                null, null, null, 1, Duration.ofMinutes(20), Duration.ofMinutes(30),
-                List.of(player(null)));
+        RoomConfirmed solo = new RoomConfirmed(new RunningRoomId(126L), RunningRoomType.SOLO, START_AT,
+                null, null, null, 1, Duration.ofMinutes(20), Duration.ofMinutes(20),
+                List.of(player(302L, null)));
 
         // when
         adapter.publishConfirmed(solo);
 
         // then
-        Map<String, Object> payload = persisted().getPayload();
-        assertThat(payload).containsEntry("matching_closed_at", null)
-                .containsEntry("force_finish_at", null)
-                .containsEntry("target_distance", null);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> profile = (Map<String, Object>)
-                ((List<Map<String, Object>>) payload.get("players")).getFirst().get("profile");
-        assertThat(profile).containsEntry("profile_image_key", null);
+        JSONAssert.assertEquals(SOLO.valueJson(), payloadJson(), JSONCompareMode.STRICT);
+    }
+
+    @Test
+    @DisplayName("이탈 쿨다운과 조기 종료 쿨다운을 각자의 칸에 초로 싣는다")
+    void cooldownsGoToTheirOwnKeys() {
+        // given — 픽스처는 두 값이 같아 서로 바뀌어도 모른다
+        RoomConfirmed room = new RoomConfirmed(new RunningRoomId(125L), RunningRoomType.MATCH, START_AT,
+                START_AT.minusMinutes(10), START_AT.plusHours(6), 5_000, 4,
+                Duration.ofMinutes(20), Duration.ofMinutes(30), List.of(player(301L, PROFILE_IMAGE_KEY)));
+
+        // when
+        adapter.publishConfirmed(room);
+
+        // then
+        assertThat(persisted().getPayload().get("cooldowns"))
+                .isEqualTo(Map.of("leave_seconds", 1_200L, "early_finish_seconds", 1_800L));
     }
 
     private OutboxEventJpaEntity persisted() {
@@ -129,19 +129,19 @@ class RoomConfirmedOutboxAdapterTest {
         return captor.getValue();
     }
 
-    private static RoomConfirmed matchRoom(String profileImageKey) {
-        return new RoomConfirmed(new RunningRoomId(ROOM_ID), RunningRoomType.MATCH, START_AT,
+    // 키 이름 · 모양 · null 키를 본다 — 실제 jsonb 직렬화와 CDC 발행은 E2E가 본다
+    private String payloadJson() {
+        return JsonMapper.builder().build().writeValueAsString(persisted().getPayload());
+    }
+
+    private static RoomConfirmed matchRoom() {
+        return new RoomConfirmed(new RunningRoomId(125L), RunningRoomType.MATCH, START_AT,
                 START_AT.minusMinutes(10), START_AT.plusHours(6), 5_000, 4,
-                Duration.ofMinutes(20), Duration.ofMinutes(30), List.of(player(profileImageKey)));
+                Duration.ofMinutes(20), Duration.ofMinutes(20), List.of(player(301L, PROFILE_IMAGE_KEY)));
     }
 
-    private static RoomConfirmed.Player player(String profileImageKey) {
-        return new RoomConfirmed.Player(new UserId(USER_ID), new RunningPlayerId(301L),
+    private static RoomConfirmed.Player player(long runningPlayerId, String profileImageKey) {
+        return new RoomConfirmed.Player(new UserId(USER_ID), new RunningPlayerId(runningPlayerId),
                 new BigDecimal("68.5"), "완두콩", profileImageKey);
-    }
-
-    // 시각 형식 자체는 OutboxEventWriterTest가 본다 — 여기서는 어느 칸에 어느 시각이 들어갔는지만 본다
-    private static String offset(LocalDateTime time) {
-        return OutboxEventWriter.offsetTime(time);
     }
 }

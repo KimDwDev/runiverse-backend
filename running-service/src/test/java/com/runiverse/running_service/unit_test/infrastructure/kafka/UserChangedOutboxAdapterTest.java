@@ -7,6 +7,8 @@ import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventJpaE
 import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventJpaEntity.AggregateType;
 import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventWriter;
 import com.runiverse.running_service.infrastructure.kafka.outbox.UserChangedOutboxAdapter;
+import com.runiverse.running_service.support.ContractFixtures;
+import com.runiverse.running_service.support.ContractFixtures.Fixture;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +17,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.skyscreamer.jsonassert.Customization;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
+import org.skyscreamer.jsonassert.comparator.CustomComparator;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 import java.util.UUID;
@@ -26,7 +33,11 @@ import static org.mockito.Mockito.verify;
 @DisplayName("사용자 변경 아웃박스 어댑터 단위 테스트")
 class UserChangedOutboxAdapterTest {
 
+    private static final Fixture CHANGED = ContractFixtures.load("user.changed/changed");
+
     private static final UUID USER_ID = UUID.fromString("01a0f2d4-6180-7000-8000-446655440015");
+    private static final String PROFILE_IMAGE_KEY =
+            "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a02.jpg";
 
     @Mock
     private EntityManager entityManager;
@@ -40,35 +51,30 @@ class UserChangedOutboxAdapterTest {
     }
 
     @Test
-    @DisplayName("사용자 ID를 key로 user.changed 토픽에 쓴다")
-    void writesToUserTopic() {
+    @DisplayName("계약 픽스처의 토픽에 사용자 ID를 key로 쓴다")
+    void writesToContractTopic() {
         // when
-        adapter.publishChanged(new UserId(USER_ID), "새닉네임", "profiles/a.jpg");
+        adapter.publishChanged(new UserId(USER_ID), "새닉네임", PROFILE_IMAGE_KEY);
 
         // then
         OutboxEventJpaEntity event = persisted();
-        assertThat(event.getTopic()).isEqualTo("test.user.changed");
+        assertThat(event.getTopic()).isEqualTo("test." + CHANGED.topic());
         assertThat(event.getAggregateType()).isEqualTo(AggregateType.USER);
-        assertThat(event.getAggregateId()).isEqualTo(USER_ID.toString());
+        assertThat(event.getAggregateId()).isEqualTo(CHANGED.key());
     }
 
     @Test
-    @DisplayName("본문은 api-spec 14-2 모양이다 — 세션 리스너가 읽는 키 이름 그대로")
-    void payloadShape() {
+    @DisplayName("본문이 계약 픽스처와 같다 — 바뀐 시각은 값 대신 형식만 본다")
+    void payloadEqualsContract() throws Exception {
         // when
-        adapter.publishChanged(new UserId(USER_ID), "새닉네임", "profiles/a.jpg");
+        adapter.publishChanged(new UserId(USER_ID), "새닉네임", PROFILE_IMAGE_KEY);
 
-        // then
+        // then — 키가 더 있거나 빠지면 실패한다. changed_at도 키는 있어야 한다
         Map<String, Object> payload = persisted().getPayload();
-        assertThat(payload).containsKeys("schema_version", "event_type", "user_id", "deleted", "profile",
-                "changed_at");
-        assertThat(payload.get("schema_version")).isEqualTo(1);
-        assertThat(payload.get("event_type")).isEqualTo("USER_CHANGED");
-        assertThat(payload.get("user_id")).isEqualTo(USER_ID.toString());
-        assertThat(payload.get("deleted")).isEqualTo(false);
-        assertThat(payload.get("profile"))
-                .isEqualTo(Map.of("nickname", "새닉네임", "profile_image_key", "profiles/a.jpg"));
-        assertThat((String) payload.get("changed_at")).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}");
+        JSONAssert.assertEquals(CHANGED.valueJson(), JsonMapper.builder().build().writeValueAsString(payload),
+                new CustomComparator(JSONCompareMode.STRICT, new Customization("changed_at", (expected, actual) -> true)));
+        assertThat((String) payload.get("changed_at"))
+                .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}");
     }
 
     @Test
