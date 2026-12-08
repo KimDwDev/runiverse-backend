@@ -1,6 +1,7 @@
 package com.runiverse.running_session.unit_test.running.application;
 
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
+import com.runiverse.running_session.application.running.port.out.GenerateViewUrlPort;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadLiveRunningStatusPort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
@@ -46,21 +47,24 @@ class GetRunningSnapshotHandlerTest {
     private LoadRunningRoomPort loadRunningRoomPort;
     @Mock
     private LoadLiveRunningStatusPort loadLiveRunningStatusPort;
+    @Mock
+    private GenerateViewUrlPort generateViewUrlPort;
 
     @InjectMocks
     private GetRunningSnapshotHandler handler;
 
     @Test
-    @DisplayName("방 시작 시각 · 목표와 끝나지 않은 참가자를 싣고, 화면 상태는 세션 Redis 값 — 없으면 DISCONNECTED다")
+    @DisplayName("방 시작 시각 · 목표와 끝나지 않은 참가자를 싣는다 — 화면 상태는 세션 Redis 값(없으면 DISCONNECTED), 사진은 key가 있을 때만 서명 주소")
     void buildsSnapshotFromRoom() {
         // given -> C는 이미 나가 참가가 끝났다
         PlayerDraft left = new PlayerDraft(303L, USER_C, RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, null,
                 RunningPlayerEndReason.LEFT_AFTER_CONFIRM, null, START_AT.minusMinutes(1));
         given(loadRunningRoomPort.loadById(new RunningRoomId(ROOM_ID))).willReturn(Optional.of(room(
                 active(301, USER_A, RunningPlayerStatus.RUNNING, "완두콩"),
-                active(302, USER_B, RunningPlayerStatus.JOINED, "상대"),
+                withoutPhoto(active(302, USER_B, RunningPlayerStatus.JOINED, "상대")),
                 left)));
         given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_A))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        given(generateViewUrlPort.generate("profiles/301.png")).willReturn("https://signed.example/profiles/301.png");
         // B는 한 번도 붙지 않아 상태가 없다 — 시작 시각에 앱을 안 켠 매칭 참가자
         given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_B))).willReturn(Optional.empty());
 
@@ -72,7 +76,8 @@ class GetRunningSnapshotHandlerTest {
         assertThat(snapshot.startedAt()).isEqualTo(START_AT);
         assertThat(snapshot.targetDistanceMeters()).isEqualTo(5000);
         assertThat(snapshot.players()).containsExactly(
-                new GetRunningSnapshotResult.Player(USER_A, "완두콩", null, 0, null, LiveRunningStatus.RUNNING),
+                new GetRunningSnapshotResult.Player(USER_A, "완두콩", "https://signed.example/profiles/301.png", 0, null,
+                        LiveRunningStatus.RUNNING),
                 new GetRunningSnapshotResult.Player(USER_B, "상대", null, 0, null, LiveRunningStatus.DISCONNECTED));
     }
 
@@ -102,6 +107,11 @@ class GetRunningSnapshotHandlerTest {
         // when & then
         assertThatThrownBy(() -> handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID)))
                 .isInstanceOf(RunningSessionUnavailableException.class);
+    }
+
+    private static PlayerDraft withoutPhoto(PlayerDraft draft) {
+        return new PlayerDraft(draft.runningPlayerId(), draft.userId(), draft.status(), draft.nickname(), null,
+                draft.weightKg(), draft.endReason(), draft.cooldownUntil(), draft.deletedAt());
     }
 
     private static PlayerDraft active(long id, UUID userId, RunningPlayerStatus status, String nickname) {
