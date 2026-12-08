@@ -40,9 +40,11 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
     // 늦은 끊김이 오지 않는지 지켜보는 시간
     private static final Duration QUIET_WINDOW = Duration.ofSeconds(3);
+    // compose localstack이 만드는 사용자 자산 버킷 — .env.test의 S3_USER_ASSET_BUCKET과 같다
+    private static final String USER_ASSET_BUCKET = "runiverse-e2e-user-asset";
 
     @Test
-    @DisplayName("[같은 인스턴스] 상대가 시작하면 RUNNING, 끊기면 DISCONNECTED, 다시 붙으면 RUNNING을 받는다 — 스냅샷도 상대 상태를 싣는다")
+    @DisplayName("[같은 인스턴스] 상대가 시작하면 RUNNING, 끊기면 DISCONNECTED, 다시 붙으면 RUNNING을 받는다 — 스냅샷은 상대 상태 · 사진 서명 주소를 싣는다")
     void statusFollowsConnection() {
         // given
         TestUser chulsu = signUpAndOnboard();
@@ -51,7 +53,12 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
 
         try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken())) {
             // 영희는 아직 한 번도 붙지 않았다 — 상태가 없으면 DISCONNECTED다
-            assertThat(statusOf(start(chulsuSocket, room), younghee)).isEqualTo("DISCONNECTED");
+            Map<String, Object> chulsuStarted = start(chulsuSocket, room);
+            assertThat(statusOf(chulsuStarted, younghee)).isEqualTo("DISCONNECTED");
+            // 사진은 사용자 자산 버킷의 서명 주소, 사진이 없으면 주소도 없다
+            assertThat((String) playerOf(chulsuStarted, chulsu).get("profileImageUrl"))
+                    .contains(USER_ASSET_BUCKET, profileImageKeyOf(chulsu), "X-Amz-Signature=");
+            assertThat(playerOf(chulsuStarted, younghee).get("profileImageUrl")).isNull();
 
             // when - 영희가 붙어 시작한다
             try (RunningWebSocket youngheeSocket = connectSessionRunningWebSocket(younghee.accessToken())) {
@@ -161,7 +168,7 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
     }
 
     // 메인 매칭으로 두 사람을 한 방에 묶고, 그 방 번호 · 참가 번호로 방 확정을 세션에 넣는다.
-    // 시작 시각은 이미 지난 것으로 실어 바로 RUNNING_START가 통과하게 한다
+    // 시작 시각은 이미 지난 것으로 실어 바로 RUNNING_START가 통과하게 한다. 사진은 첫 사람만 있다
     private long openPairRoomOnSession(TestUser first, TestUser second, LocalDateTime slot) {
         long room = apply(first, slot);
         assertThat(apply(second, slot)).as("같은 슬롯 · 거리의 두 신청은 한 방에 묶인다").isEqualTo(room);
@@ -174,7 +181,11 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
             player.put("weight_kg", 68.5);
             ObjectNode profile = player.putObject("profile");
             profile.put("nickname", user.nickname());
-            profile.putNull("profile_image_key");
+            if (user == first) {
+                profile.put("profile_image_key", profileImageKeyOf(user));
+            } else {
+                profile.putNull("profile_image_key");
+            }
         }
         OffsetDateTime startAt = OffsetDateTime.now(ZoneOffset.ofHours(9)).minusMinutes(1).truncatedTo(ChronoUnit.SECONDS);
         ObjectNode body = contractValue(MATCH_FIXTURE);
@@ -214,12 +225,20 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
     }
 
     private static String statusOf(Map<String, Object> started, TestUser user) {
+        return (String) playerOf(started, user).get("status");
+    }
+
+    private static Map<?, ?> playerOf(Map<String, Object> started, TestUser user) {
         return ((List<?>) started.get("players")).stream()
                 .map(player -> (Map<?, ?>) player)
                 .filter(player -> user.userId().equals(player.get("userId")))
-                .map(player -> (String) player.get("status"))
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("스냅샷에 참가자가 없습니다: " + user.userId()));
+    }
+
+    // 서명만 보므로 버킷에 실제 파일은 없어도 된다
+    private static String profileImageKeyOf(TestUser user) {
+        return "profiles/" + user.userId() + ".png";
     }
 
     // 그 사람의 그 상태 통지가 올 때까지 다른 진행 통지는 흘려보낸다
