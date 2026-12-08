@@ -31,6 +31,8 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
     private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(9);
+    // 결과 반영 테스트 — 시작 시각은 18 ~ 22시만 열려 있어 날짜를 하나 더 쓴다
+    private static final LocalDate RESULT_SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(10);
     private static final int DISTANCE = 3000;
     private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
     // 5m × 60구간 = 300m · 120초 — 기록 최소 기준(100m · 60초, running-finish.*)은 넘고 3km 목표의 80%에는 한참 못 미친다
@@ -178,6 +180,43 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("[같은 인스턴스] 끝낸 결과가 아웃박스 → CDC로 메인에 반영된다 — 참가 상태 · 쿨다운 · 같은 번호의 기록 사본, 마지막 결과로 방이 닫힌다")
+    void resultReachesMain() {
+        // given
+        TestUser chulsu = signUpAndOnboard();
+        TestUser younghee = signUpAndOnboard();
+        long room = openPairRoomOnSession(chulsu, younghee, RESULT_SLOT_DATE.atTime(18, 0), DISTANCE, startedMinuteAgo());
+
+        try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken());
+             RunningWebSocket youngheeSocket = connectSessionRunningWebSocket(younghee.accessToken())) {
+            start(chulsuSocket, room);
+            start(youngheeSocket, room);
+            sendBatch(chulsuSocket);
+
+            // when - 철수가 조기 종료한다
+            chulsuSocket.send("RUNNING_FINISH", Map.of("forced", true));
+            chulsuSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+
+            // then - 메인 참가 행이 페널티 이탈로 끝나고, 기록은 러닝 DB와 같은 번호 · 거리 · 구간 수로 들어간다
+            assertThat(awaitMainDb(mainPlayerState(room, chulsu), rows -> rows.equals(List.of("RUNNING_LEFT_PENALTY|true"))))
+                    .as("결과가 메인에 반영되지 않았다 — 메인 보관 표(inbox_archived_events)에 거절 까닭이 있는지 본다")
+                    .containsExactly("RUNNING_LEFT_PENALTY|true");
+            assertThat(querySql(recordSummary(room, chulsu))).isEqualTo(queryRunningDbSql(recordSummary(room, chulsu)));
+            // 쿨다운은 세션이 정한 절대 시각으로 메인 매칭 Redis에 걸린다
+            assertThat(Long.parseLong(redisCommand("PTTL", "match:cooldown:" + chulsu.userId()).trim())).isPositive();
+
+            // when - 영희가 마지막으로 끝낸다
+            youngheeSocket.send("RUNNING_FINISH", Map.of("forced", true));
+            youngheeSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+
+            // then - 방은 그 결과에 실린 상태로 닫힌다
+            assertThat(awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + room,
+                    rows -> rows.equals(List.of("FINISHED")))).containsExactly("FINISHED");
+            assertThat(querySql(mainPlayerState(room, younghee))).containsExactly("RUNNING_LEFT_PENALTY|true");
+        }
+    }
+
     @Nested
     @EnabledIfEnvironmentVariable(named = "E2E_SECOND_SESSION_DIRECT_URL", matches = ".+")
     @DisplayName("다른 세션 인스턴스")
@@ -248,6 +287,28 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     private List<String> recordRows(long room, TestUser user) {
         return queryRunningDbSql("SELECT count(*) || '|' || bool_and(gps_track_key <> '') FROM running_records "
                 + "WHERE running_room_id = " + room + " AND user_id = '" + user.userId() + "'");
+    }
+
+    // 메인 참가 행은 방 번호가 없다 — 방 · 사용자의 참가 번호를 세션 표(running_room_sessions)로 찾는다
+    private static String mainPlayerState(long room, TestUser user) {
+        return """
+                SELECT player.status || '|' || (player.deleted_at IS NOT NULL)
+                FROM running_players player
+                JOIN running_room_sessions session ON session.running_player_id = player.running_player_id
+                WHERE session.running_room_id = %d AND session.user_id = '%s'
+                """.formatted(room, user.userId());
+    }
+
+    // 기록 번호 · 거리 · 구간 수 — 메인 사본과 러닝 DB 정본에 같은 SQL을 돌린다(두 DB의 표 모양이 같다)
+    private static String recordSummary(long room, TestUser user) {
+        return """
+                SELECT record.running_record_id || '|' || record.total_distance || '|' || count(split.*)
+                FROM running_records record
+                JOIN running_segments segment ON segment.running_record_id = record.running_record_id
+                JOIN running_splits split ON split.running_segment_id = segment.running_segment_id
+                WHERE record.running_room_id = %d AND record.user_id = '%s'
+                GROUP BY record.running_record_id, record.total_distance
+                """.formatted(room, user.userId());
     }
 
     private String roomStatus(long room) {
