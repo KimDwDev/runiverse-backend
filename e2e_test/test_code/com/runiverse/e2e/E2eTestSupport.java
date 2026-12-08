@@ -213,6 +213,15 @@ public abstract class E2eTestSupport {
                 accessToken, SUPPORTED_APP_VERSION);
     }
 
+    /**
+     * 세션의 러닝 WebSocket에 직접 붙는다 — 경로 프록시의 러닝 WS는 엔진 스위치와 함께 M3에 세션으로 돌린다.
+     * 세션 핸드셰이크는 최소 버전을 보지 않는다(D-117)
+     */
+    protected RunningWebSocket connectSessionRunningWebSocket(String accessToken) {
+        return RunningWebSocket.connect(HTTP_CLIENT, SESSION_DIRECT_URL.replaceFirst("^http", "ws") + "/ws/running",
+                accessToken, Map.of());
+    }
+
     /** 러닝 WebSocket에 붙는다. 토큰이 null이면 핸드셰이크가 401로 막히는지 확인하는 용도다. */
     protected RunningWebSocket connectRunningWebSocket(String accessToken) {
         return RunningWebSocket.connect(HTTP_CLIENT, RUNNING_WEBSOCKET_URL, accessToken, SUPPORTED_APP_VERSION);
