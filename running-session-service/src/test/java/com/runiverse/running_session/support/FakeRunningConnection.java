@@ -1,14 +1,18 @@
 package com.runiverse.running_session.support;
 
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
+import com.runiverse.running_session.application.running.port.out.RunningProgress;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
-// 연결표 · 갈아타기 테스트용 연결 — 닫힌 횟수만 센다
+// 연결표 · 갈아타기 테스트용 연결 — 닫힌 횟수와 받은 진행을 남긴다
 public final class FakeRunningConnection implements RunningConnection {
 
     private final String id;
     private final Instant registeredAt;
+    private final List<RunningProgress> progresses = new ArrayList<>();
     private int supersededCloses;
 
     public FakeRunningConnection(String id, Instant registeredAt) {
@@ -29,6 +33,15 @@ public final class FakeRunningConnection implements RunningConnection {
     @Override
     public void closeSuperseded() {
         supersededCloses++;
+    }
+
+    @Override
+    public void sendProgress(RunningProgress progress) {
+        progresses.add(progress);
+    }
+
+    public List<RunningProgress> progresses() {
+        return progresses;
     }
 
     public int supersededCloses() {

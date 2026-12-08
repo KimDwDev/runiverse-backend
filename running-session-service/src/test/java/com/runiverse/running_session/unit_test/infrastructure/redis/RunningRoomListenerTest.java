@@ -1,8 +1,13 @@
 package com.runiverse.running_session.unit_test.infrastructure.redis;
 
 import ch.qos.logback.classic.Level;
+import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.RunningProgress;
+import com.runiverse.running_session.infrastructure.redis.running.ProgressMessage;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomListener;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomMessage;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomMessageType;
@@ -13,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.connection.DefaultMessage;
@@ -46,13 +52,79 @@ class RunningRoomListenerTest {
 
     @Mock
     private CloseSupersededSessionUsecase closeSupersededSessionUsecase;
+    @Mock
+    private BroadcastRunningProgressUsecase broadcastRunningProgressUsecase;
 
+    // 두 줄을 따로 기록한다 — 넣은 일은 바로 돌려 왕복 검증이 그대로 통한다
+    private final RecordingLane replaceable = new RecordingLane(true);
     private final RecordingLane control = new RecordingLane(true);
     private RunningRoomListener listener;
 
     @BeforeEach
     void setUp() {
-        listener = new RunningRoomListener(jsonMapper, closeSupersededSessionUsecase, control);
+        listener = listenerWith(replaceable, control);
+    }
+
+    private RunningRoomListener listenerWith(Executor replaceableLane, Executor controlLane) {
+        return new RunningRoomListener(jsonMapper, closeSupersededSessionUsecase, broadcastRunningProgressUsecase,
+                replaceableLane, controlLane);
+    }
+
+    @Test
+    @DisplayName("진행 통지는 같은 봉투로 되살아난다")
+    void progressRoundTrips() {
+        // given -> 상태는 enum이라 이름으로 직렬화된다 — 가장 흔한 RUNNING이 아닌 값으로 왕복을 본다
+        RunningProgress progress = new RunningProgress(USER, 0, 5_000, null, LiveRunningStatus.DISCONNECTED);
+
+        // when
+        listener.onMessage(published(RunningRoomMessageType.PROGRESS, ProgressMessage.of(ROOM_ID, progress)), null);
+
+        // then
+        ArgumentCaptor<BroadcastRunningProgressCommand> captor =
+                ArgumentCaptor.forClass(BroadcastRunningProgressCommand.class);
+        verify(broadcastRunningProgressUsecase).handle(captor.capture());
+        assertThat(captor.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(captor.getValue().progress()).isEqualTo(progress);
+    }
+
+    @Test
+    @DisplayName("다음 배치가 덮어쓰는 진행 · 끊김은 큰 줄에, 다시 오지 않는 FINISHED · SUPERSEDE는 작은 줄에 선다")
+    void routesByWhetherNextBatchReplaces() {
+        // when
+        for (LiveRunningStatus status : List.of(LiveRunningStatus.RUNNING, LiveRunningStatus.PAUSED,
+                LiveRunningStatus.DISCONNECTED)) {
+            listener.onMessage(published(RunningRoomMessageType.PROGRESS,
+                    ProgressMessage.of(ROOM_ID, new RunningProgress(USER, 0, 5_000, null, status))), null);
+        }
+        listener.onMessage(published(RunningRoomMessageType.PROGRESS, ProgressMessage.of(ROOM_ID,
+                new RunningProgress(USER, 5_000, 5_000, 345, LiveRunningStatus.FINISHED))), null);
+        listener.onMessage(published(new RunningSupersedeMessage(USER, "winner", REGISTERED_AT)), null);
+
+        // then
+        assertThat(replaceable.events()).containsExactly("progress", "progress", "progress");
+        assertThat(control.events()).containsExactly("finished", "supersede");
+    }
+
+    @Test
+    @DisplayName("큰 줄이 꽉 차 버리는 중에도 FINISHED와 SUPERSEDE는 처리된다")
+    void deliversControlMessagesWhileReplaceableLaneDrops() {
+        // given -> 큰 줄은 넣는 족족 버린다
+        RunningRoomListener saturated = listenerWith(new RecordingLane(false), control);
+
+        // when
+        saturated.onMessage(published(RunningRoomMessageType.PROGRESS, ProgressMessage.of(ROOM_ID,
+                new RunningProgress(USER, 1_200, 5_000, 345, LiveRunningStatus.RUNNING))), null);
+        saturated.onMessage(published(RunningRoomMessageType.PROGRESS, ProgressMessage.of(ROOM_ID,
+                new RunningProgress(USER, 5_000, 5_000, 345, LiveRunningStatus.FINISHED))), null);
+        saturated.onMessage(published(new RunningSupersedeMessage(USER, "winner", REGISTERED_AT)), null);
+
+        // then
+        ArgumentCaptor<BroadcastRunningProgressCommand> progress =
+                ArgumentCaptor.forClass(BroadcastRunningProgressCommand.class);
+        verify(broadcastRunningProgressUsecase).handle(progress.capture());
+        assertThat(progress.getValue().progress().status()).isEqualTo(LiveRunningStatus.FINISHED);
+        verify(closeSupersededSessionUsecase)
+                .handle(new CloseSupersededSessionCommand(USER, "winner", REGISTERED_AT));
     }
 
     @Test
@@ -74,7 +146,8 @@ class RunningRoomListenerTest {
         // when & then
         assertThatCode(() -> listener.onMessage(broken(), null)).doesNotThrowAnyException();
         assertThat(control.tasks).isEmpty();
-        verifyNoInteractions(closeSupersededSessionUsecase);
+        assertThat(replaceable.tasks).isEmpty();
+        verifyNoInteractions(closeSupersededSessionUsecase, broadcastRunningProgressUsecase);
     }
 
     @Test
@@ -99,7 +172,7 @@ class RunningRoomListenerTest {
     void logsUnknownTypeAsError() {
         LogCapture log = LogCapture.of(RunningRoomListener.class);
         Message unknown = new DefaultMessage(CHANNEL.getBytes(StandardCharsets.UTF_8),
-                "{\"type\":\"PROGRESS\",\"data\":{}}".getBytes(StandardCharsets.UTF_8));
+                "{\"type\":\"COMBO\",\"data\":{}}".getBytes(StandardCharsets.UTF_8));
         try {
             // when & then
             assertThatCode(() -> listener.onMessage(unknown, null)).doesNotThrowAnyException();
@@ -132,7 +205,11 @@ class RunningRoomListenerTest {
 
     // 발행 어댑터가 채널에 실어 보내는 것과 같은 형태의 메시지
     private Message published(RunningSupersedeMessage payload) {
-        String body = jsonMapper.writeValueAsString(new RunningRoomMessage(RunningRoomMessageType.SUPERSEDE, payload));
+        return published(RunningRoomMessageType.SUPERSEDE, payload);
+    }
+
+    private Message published(RunningRoomMessageType type, Object payload) {
+        String body = jsonMapper.writeValueAsString(new RunningRoomMessage(type, payload));
         return new DefaultMessage(CHANNEL.getBytes(StandardCharsets.UTF_8), body.getBytes(StandardCharsets.UTF_8));
     }
 

@@ -7,11 +7,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.RunningProgress;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.handler.SessionLimitExceededException;
 import org.springframework.web.socket.WebSocketSession;
+
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -24,6 +31,7 @@ import static org.mockito.Mockito.verify;
 @DisplayName("러닝 WebSocket 연결 단위 테스트")
 class WebSocketRunningConnectionTest {
 
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private static final Instant REGISTERED_AT = Instant.parse("2026-12-08T10:00:00Z");
 
     @Mock
@@ -34,7 +42,7 @@ class WebSocketRunningConnectionTest {
     void exposesIdAndRegisteredAt() {
         // given
         given(session.getId()).willReturn("session-1");
-        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, REGISTERED_AT);
+        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT);
 
         // when & then
         assertThat(connection.id()).isEqualTo("session-1");
@@ -45,7 +53,7 @@ class WebSocketRunningConnectionTest {
     @DisplayName("밀려나면 4001로 닫는다 — 앱은 이 코드면 다시 붙지 않는다")
     void closesWith4001() throws Exception {
         // when
-        new WebSocketRunningConnection(session, REGISTERED_AT).closeSuperseded();
+        new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT).closeSuperseded();
 
         // then
         ArgumentCaptor<CloseStatus> status = ArgumentCaptor.forClass(CloseStatus.class);
@@ -61,7 +69,42 @@ class WebSocketRunningConnectionTest {
         willThrow(new IOException("broken pipe")).given(session).close(any(CloseStatus.class));
 
         // when & then
-        assertThatCode(() -> new WebSocketRunningConnection(session, REGISTERED_AT).closeSuperseded())
+        assertThatCode(() -> new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT).closeSuperseded())
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("진행은 RUNNING_PROGRESS_UPDATED로 보낸다 — 상태는 이름으로 싣는다")
+    void sendsProgress() throws Exception {
+        // given
+        UUID userId = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
+
+        // when
+        new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT)
+                .sendProgress(new RunningProgress(userId, 0, 5000, null, LiveRunningStatus.DISCONNECTED));
+
+        // then
+        ArgumentCaptor<TextMessage> sent = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session).sendMessage(sent.capture());
+        assertThat(JSON_MAPPER.readTree(sent.getValue().getPayload()).toString()).isEqualTo(
+                "{\"event\":\"RUNNING_PROGRESS_UPDATED\",\"data\":{\"userId\":\"" + userId
+                        + "\",\"distanceMeters\":0,\"targetDistanceMeters\":5000,"
+                        + "\"currentPaceSecondsPerKm\":null,\"status\":\"DISCONNECTED\"}}");
+    }
+
+    @Test
+    @DisplayName("보내기 한도를 넘기면 그 상태로 닫아 앱이 다시 붙게 한다")
+    void closesWhenSendLimitExceeded() throws Exception {
+        // given
+        CloseStatus limit = CloseStatus.SESSION_NOT_RELIABLE;
+        given(session.getId()).willReturn("session-1");
+        willThrow(new SessionLimitExceededException("full", limit)).given(session).sendMessage(any());
+
+        // when
+        new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT).sendProgress(new RunningProgress(
+                UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009"), 0, null, null, LiveRunningStatus.RUNNING));
+
+        // then
+        verify(session).close(limit);
     }
 }
