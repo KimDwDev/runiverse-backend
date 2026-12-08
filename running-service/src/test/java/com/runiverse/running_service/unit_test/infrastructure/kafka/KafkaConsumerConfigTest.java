@@ -3,6 +3,8 @@ package com.runiverse.running_service.unit_test.infrastructure.kafka;
 import com.runiverse.running_service.application.recordcard.exception.RunningRecordNotFoundException;
 import com.runiverse.running_service.domain.recordcard.exception.InvalidMusicResultException;
 import com.runiverse.running_service.infrastructure.kafka.KafkaConsumerConfig;
+import com.runiverse.running_service.infrastructure.kafka.KafkaNamingProperties;
+import com.runiverse.running_service.infrastructure.kafka.inbox.InboxArchivedEventAdapter;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import jakarta.persistence.PessimisticLockException;
@@ -42,8 +44,12 @@ class KafkaConsumerConfigTest {
     private static final String JAAS = "org.apache.kafka.common.security.scram.ScramLoginModule required "
             + "username=\"%s\" password=\"%s\";";
 
+    private static final KafkaNamingProperties NAMING = new KafkaNamingProperties(KafkaNamingProperties.Env.DEV);
+
     @TempDir
     Path tempDir;
+
+    private final InboxArchivedEventAdapter archiveAdapter = mock(InboxArchivedEventAdapter.class);
 
     @Test
     @DisplayName("접속 값이 모두 있고 CA 파일을 읽을 수 있으면 만들어진다")
@@ -52,7 +58,7 @@ class KafkaConsumerConfigTest {
         KafkaProperties properties = properties("12.16.16.198:9092", "dev.running-service", "secret", caFile());
 
         // when & then
-        assertThatCode(() -> new KafkaConsumerConfig(properties)).doesNotThrowAnyException();
+        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter)).doesNotThrowAnyException();
     }
 
     @Test
@@ -62,7 +68,7 @@ class KafkaConsumerConfigTest {
         KafkaProperties properties = properties("", "", "", "");
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_BOOTSTRAP_SERVERS")
                 .hasMessageContaining("KAFKA_SASL_USERNAME")
@@ -78,7 +84,7 @@ class KafkaConsumerConfigTest {
                 tempDir.resolve("missing-ca.pem").toString());
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_SSL_CA_LOCATION")
                 .hasMessageNotContaining("KAFKA_BOOTSTRAP_SERVERS")
@@ -156,7 +162,7 @@ class KafkaConsumerConfigTest {
 
     private DefaultErrorHandler handler() throws IOException {
         KafkaConsumerConfig config = new KafkaConsumerConfig(
-                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()));
+                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()), NAMING, archiveAdapter);
         return (DefaultErrorHandler) config.kafkaErrorHandler();
     }
 
