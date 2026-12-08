@@ -4537,6 +4537,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **이벤트 ID는 Kafka 헤더 `id`** — 아웃박스 `outbox_event_id`(UUIDv7). 받는 쪽 inbox가 `(topic, id)`로 거른다. 탈퇴 정리는 `saga_id`가 본문에 따로 있다(14-5).
 - **같은 키 안에서만 순서가 지켜진다** — 토픽이 다르면 순서가 없다(예: 14-1과 14-2). 받는 쪽 규칙이 이것을 전제로 한다.
 - **계약은 더하기만 한다** — 저장소를 나눈 뒤(M6)에는 계약 픽스처를 양쪽 테스트가 함께 쓴다(D-47).
+- **정본은 저장소 루트 `contracts/kafka/{토픽}/` 픽스처다** — 보내는 쪽 · 받는 쪽 테스트가 같은 파일을 읽는다. 아래 예시는 읽기용이라 어긋나면 픽스처가 맞고, 픽스처를 고칠 때 예시도 맞춘다. 결과 토픽(14-3 · 14-4) 픽스처는 메인 결과 받기와 함께 만든다.
 - 이름 · 계정 · 컨슈머 그룹 · 파티션 수는 [msa/platform.md](msa/platform.md) 「새 이름」, 접속 · 토픽 설정은 [msa/kafka.md](msa/kafka.md).
 
 ### 14-1. 방 확정 — `{env}.running-room.confirmed` (메인 → 세션)
@@ -4663,7 +4664,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
       "elevation_change": [null],
       "calories": [1],
       "route_start_index": [0],
-      "route_end_index": [3],
+      "route_end_index": [1],
       "start_at": ["2026-12-01T21:00:03+09:00"],
       "end_at": ["2026-12-01T21:00:07+09:00"]
     }
@@ -4688,7 +4689,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `record.gps_track_key` | String | O | 원본 트랙 S3 key — 메인은 읽지 않고 그대로 둔다 |
 | `record.segments[]` | Array | O | 경로 조각 — 번호(1,000,000 이상) · 순번 · encoded polyline |
 | `record.splits` | Object | O | 10 m 구간을 **필드별 배열**로 싣는다 — 같은 순서의 i번째가 구간 하나다. 메인은 번호를 새로 매겨 넣는다(D-92) |
-| `record.splits.running_segment_id` · `split_number` · `distance` · `duration` · `avg_pace` · `calories` · `route_start_index` · `route_end_index` · `start_at` · `end_at` | Array | O | erd `running_splits`의 NOT NULL 칼럼 — 같은 뜻 · 단위 |
+| `record.splits.running_segment_id` · `split_number` · `distance` · `duration` · `avg_pace` · `calories` · `route_start_index` · `route_end_index` · `start_at` · `end_at` | Array | O | erd `running_splits`의 NOT NULL 칼럼 — 같은 뜻 · 단위. `route_start_index` · `route_end_index`는 그 조각 polyline의 좌표 번호(0부터)라 점 수보다 작다 |
 | `record.splits.avg_cadence` · `elevation_change` | Array | O | 원소는 null일 수 있다(erd에서 nullable) |
 | `room.status` | String | O | 이 결과 뒤 방 상태 — `IN_PROGRESS` · `FINISHED` · `CANCELLED` |
 | `room.closed_at` | String | X | 방이 닫힌 시각. 진행 중이면 null |
@@ -4718,9 +4719,9 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
       "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
       "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
       "segment_number": 1,
-      "combo_count": 12,
-      "first_route_polyline": "_p~iF~ps|U",
-      "second_route_polyline": "_p~iF~ps|V",
+      "combo_count": 3,
+      "first_route_polyline": "sehdFok_fWg@{@g@{@",
+      "second_route_polyline": "sehdFcl_fWg@{@g@{@",
       "start_at": "2026-12-01T21:05:00+09:00",
       "end_at": "2026-12-01T21:11:00+09:00"
     }
@@ -4734,7 +4735,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `combos[].first_user_id` · `second_user_id` | String | O | 쌍을 정렬한 앞 · 뒤 |
 | `combos[].segment_number` | Integer | O | 이 방에서 이 쌍의 몇 번째 콤보(1부터) |
 | `combos[].combo_count` | Integer | O | 이 구간의 유지 횟수 |
-| `combos[].first_route_polyline` · `second_route_polyline` | String | X | 콤보 달성 위치(encoded polyline) |
+| `combos[].first_route_polyline` · `second_route_polyline` | String | X | 콤보 달성 위치(encoded polyline) — 있으면 점 수가 `combo_count`와 같다(D-111) |
 | `combos[].start_at` · `end_at` | String | O | 붙은 시각 · 쌓인 시각 |
 
 - 메인은 자연키(방 · 앞 사용자 · 뒤 사용자 · 순번)로 없을 때만 넣고 번호는 새로 매긴다(D-92). 도메인 모델을 거치지 않고 받은 값을 그대로 쓴다(D-111).
