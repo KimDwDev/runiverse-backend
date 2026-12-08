@@ -1,5 +1,6 @@
 package com.runiverse.running_session.unit_test.infrastructure.persistence.running;
 
+import com.runiverse.running_session.application.running.port.out.CreatedRunningRecord;
 import com.runiverse.running_session.domain.running.record.RunningRecord;
 import com.runiverse.running_session.domain.running.record.RunningRecord.SegmentDraft;
 import com.runiverse.running_session.domain.running.record.RunningRecord.SplitDraft;
@@ -26,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -170,6 +172,23 @@ class RunningRecordPersistenceAdapterTest {
             InOrder order = inOrder(entityManager);
             order.verify(entityManager).getReference(RunningSegmentJpaEntity.class, 1_000_001L);
             order.verify(entityManager, times(2)).getReference(RunningSegmentJpaEntity.class, 1_000_002L);
+        }
+
+        @Test
+        @DisplayName("매겨진 기록 번호와 조각 순번별 번호를 돌려준다 — 참가자 결과가 그대로 싣는다")
+        void returnsAssignedIds() {
+            // given
+            given(entityManager.getReference(RunningRoomJpaEntity.class, ROOM_ID))
+                    .willReturn(mock(RunningRoomJpaEntity.class));
+            given(entityManager.getReference(eq(RunningSegmentJpaEntity.class), any()))
+                    .willAnswer(invocation -> mock(RunningSegmentJpaEntity.class));
+            assignIdsOnPersist();
+
+            // when
+            CreatedRunningRecord created = adapter.create(record(3));
+
+            // then
+            assertThat(created).isEqualTo(new CreatedRunningRecord(1_000_000L, Map.of(1, 1_000_001L, 2, 1_000_002L)));
         }
 
         @Test
