@@ -1,19 +1,25 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
+import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
+import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
+import com.runiverse.running_session.application.running.exception.PauseSegmentDecreasedException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
+import com.runiverse.running_session.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
+import com.runiverse.running_session.application.running.port.in.UpdateRunningLocationUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.TrackPoint;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
 import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingQuery;
@@ -65,6 +71,8 @@ class RunningWebSocketHandlerTest {
 
     private static final UUID USER_ID = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
     private static final long ROOM_ID = 125L;
+    // TrackPoint.MAX_SEQUENCE와 같은 값 — 구현이 바뀌면 이 상수도 같이 옮긴다
+    private static final long MAX_SEQUENCE = 100_000L;
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
@@ -82,6 +90,8 @@ class RunningWebSocketHandlerTest {
     private RemoveRunningSessionUsecase removeRunningSessionUsecase;
     @Mock
     private ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
+    @Mock
+    private UpdateRunningLocationUsecase updateRunningLocationUsecase;
 
     private Map<String, Object> attributes;
     private RunningWebSocketHandler handler;
@@ -90,6 +100,7 @@ class RunningWebSocketHandlerTest {
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
                 getRunningWaitingUsecase, registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
+                updateRunningLocationUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -140,7 +151,7 @@ class RunningWebSocketHandlerTest {
     @Test
     @DisplayName("모르는 event와 아직 받지 않는 러닝 메시지는 UNSUPPORTED_MESSAGE_TYPE이고 받은 event를 돌려준다")
     void unsupportedMessageType() throws Exception {
-        for (String event : List.of("NOPE", "RUNNING_LOCATION_UPDATE", "RUNNING_STARTED")) {
+        for (String event : List.of("NOPE", "RUNNING_PAUSE", "RUNNING_FINISH", "RUNNING_STARTED")) {
             // given
             clearInvocations(session);
 
@@ -503,6 +514,177 @@ class RunningWebSocketHandlerTest {
         assertThatError(captureSent(), "UNSUPPORTED_MESSAGE_TYPE", "RUNNING_WAITING");
     }
 
+    @Test
+    @DisplayName("시작한 소켓의 좌표 배치는 세션이 기억한 방 · 목표로 넘기고, 끝나지 않았으면 응답하지 않는다")
+    void forwardsLocationsToStartedRoom() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        given(updateRunningLocationUsecase.handle(any())).willReturn(UpdateRunningLocationResult.ofRunning());
+        clearInvocations(session);
+
+        // when -> 클라가 runningRoomId를 실어 보내도 무시한다 — 남의 방에 트랙이 쌓이지 않게
+        handler.handleMessage(session, locationUpdate("""
+                {"runningRoomId":999999,"locations":[%s,%s]}""".formatted(point(0), point(1))));
+
+        // then
+        ArgumentCaptor<UpdateRunningLocationCommand> command =
+                ArgumentCaptor.forClass(UpdateRunningLocationCommand.class);
+        verify(updateRunningLocationUsecase).handle(command.capture());
+        assertThat(command.getValue().userId()).isEqualTo(USER_ID);
+        assertThat(command.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(command.getValue().targetDistanceMeters()).isEqualTo(5000);
+        assertThat(command.getValue().points()).extracting(TrackPoint::sequence).containsExactly(0L, 1L);
+        verify(session, never()).sendMessage(any());
+    }
+
+    @Test
+    @DisplayName("좌표의 필수 · 선택 값과 일시정지 구간 번호를 그대로 옮기고, 못 잰 선택 값은 null로 둔다")
+    void mapsLocationFields() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        given(updateRunningLocationUsecase.handle(any())).willReturn(UpdateRunningLocationResult.ofRunning());
+
+        // when
+        handler.handleMessage(session, locationUpdate("""
+                {"locations":[%s,%s]}""".formatted(pointWithPauseSegment(0, "1"), pointWithoutOptionalFields(1))));
+
+        // then
+        ArgumentCaptor<UpdateRunningLocationCommand> command =
+                ArgumentCaptor.forClass(UpdateRunningLocationCommand.class);
+        verify(updateRunningLocationUsecase).handle(command.capture());
+        assertThat(command.getValue().points()).containsExactly(
+                new TrackPoint(0, 35.1795543, 129.0756416, 18.4, 6.2, 2.8, 85.3, 165, 345,
+                        LocalDateTime.of(2026, 7, 25, 19, 10, 30), 1),
+                new TrackPoint(1, 35.1795543, 129.0756416, null, 6.2, null, null, null, null,
+                        LocalDateTime.of(2026, 7, 25, 19, 10, 30), 0));
+    }
+
+    @Test
+    @DisplayName("대기 입장만 한 소켓의 좌표는 RUNNING_NOT_STARTED이고 유스케이스를 부르지 않는다")
+    void waitOnlySocketCannotSendLocations() throws Exception {
+        // given
+        givenWaitSucceeds();
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+        clearInvocations(session);
+
+        // when
+        handler.handleMessage(session, locationUpdate("""
+                {"locations":[%s]}""".formatted(point(0))));
+
+        // then
+        assertThatError(captureSent(), "RUNNING_NOT_STARTED", "RUNNING_LOCATION_UPDATE");
+        verifyNoInteractions(updateRunningLocationUsecase);
+    }
+
+    @Test
+    @DisplayName("RUNNING_START 전의 좌표도 RUNNING_NOT_STARTED다")
+    void locationsBeforeStart() throws Exception {
+        // when
+        handler.handleMessage(session, locationUpdate("""
+                {"locations":[%s]}""".formatted(point(0))));
+
+        // then
+        assertThatError(captureSent(), "RUNNING_NOT_STARTED", "RUNNING_LOCATION_UPDATE");
+        verifyNoInteractions(updateRunningLocationUsecase);
+    }
+
+    @Test
+    @DisplayName("빈 배치 · 순번 상한 초과 · 일시정지 구간 번호가 없거나 null인 좌표는 INVALID_REQUEST이고 유스케이스를 부르지 않는다")
+    void invalidLocationRequest() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        for (String data : List.of(
+                "{\"locations\":[]}",
+                "{}",
+                "null",
+                "{\"locations\":\"abc\"}",
+                "{\"locations\":[%s]}".formatted(point(MAX_SEQUENCE + 1)),
+                "{\"locations\":[%s]}".formatted(point(Long.MAX_VALUE)),
+                "{\"locations\":[%s]}".formatted(pointWithoutPauseSegment(0)),
+                "{\"locations\":[%s]}".formatted(pointWithPauseSegment(0, "null")))) {
+            clearInvocations(session);
+
+            // when
+            handler.handleMessage(session, locationUpdate(data));
+
+            // then
+            assertThatError(captureSent(), "INVALID_REQUEST", "RUNNING_LOCATION_UPDATE");
+        }
+        verifyNoInteractions(updateRunningLocationUsecase);
+    }
+
+    @Test
+    @DisplayName("순번 상한 값 자체는 정상 좌표로 받는다")
+    void acceptsSequenceAtUpperBound() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        given(updateRunningLocationUsecase.handle(any())).willReturn(UpdateRunningLocationResult.ofRunning());
+
+        // when
+        handler.handleMessage(session, locationUpdate("""
+                {"locations":[%s]}""".formatted(point(MAX_SEQUENCE))));
+
+        // then
+        ArgumentCaptor<UpdateRunningLocationCommand> command =
+                ArgumentCaptor.forClass(UpdateRunningLocationCommand.class);
+        verify(updateRunningLocationUsecase).handle(command.capture());
+        assertThat(command.getValue().points()).extracting(TrackPoint::sequence).containsExactly(MAX_SEQUENCE);
+    }
+
+    @Test
+    @DisplayName("유스케이스가 튕겨낸 코드는 RUNNING_LOCATION_UPDATE 출처의 ERROR다 — 거리 Redis 실패 · 일시정지 구간 감소")
+    void locationBusinessErrors() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        given(updateRunningLocationUsecase.handle(any()))
+                .willThrow(new RunningTrackUnavailableException(), new PauseSegmentDecreasedException());
+
+        for (String code : List.of("RUNNING_TRACK_UNAVAILABLE", "PAUSE_SEGMENT_DECREASED")) {
+            clearInvocations(session);
+
+            // when
+            handler.handleMessage(session, locationUpdate("""
+                    {"locations":[%s]}""".formatted(point(0))));
+
+            // then
+            assertThatError(captureSent(), code, "RUNNING_LOCATION_UPDATE");
+        }
+    }
+
+    @Test
+    @DisplayName("끝난 참가자의 늦은 배치면 RUNNING_FINISHED를 다시 보낸다 — 앱이 로컬 트랙을 지운다")
+    void resendsFinishedForLateBatch() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        given(updateRunningLocationUsecase.handle(any())).willReturn(UpdateRunningLocationResult.ofFinished());
+        clearInvocations(session);
+
+        // when
+        handler.handleMessage(session, locationUpdate("""
+                {"locations":[%s]}""".formatted(point(0))));
+
+        // then
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("RUNNING_FINISHED");
+    }
+
+    @Test
+    @DisplayName("S→C 전용인 RUNNING_FINISHED를 클라가 보내면 UNSUPPORTED_MESSAGE_TYPE이다")
+    void clientCannotSendFinished() throws Exception {
+        // when
+        handler.handleMessage(session, new TextMessage("""
+                {"event":"RUNNING_FINISHED","data":{}}"""));
+
+        // then
+        assertThatError(captureSent(), "UNSUPPORTED_MESSAGE_TYPE", "RUNNING_FINISHED");
+    }
+
     private void givenWaitSucceeds() {
         given(getRunningWaitingUsecase.handle(new GetRunningWaitingQuery(USER_ID, ROOM_ID)))
                 .willReturn(new GetRunningWaitingResult(ROOM_ID, LocalDateTime.of(2026, 12, 8, 20, 0), 5000,
@@ -518,6 +700,41 @@ class RunningWebSocketHandlerTest {
     private static TextMessage runningStart(String data) {
         return new TextMessage("""
                 {"event":"RUNNING_START","data":%s}""".formatted(data));
+    }
+
+    private static TextMessage locationUpdate(String data) {
+        return new TextMessage("""
+                {"event":"RUNNING_LOCATION_UPDATE","data":%s}""".formatted(data));
+    }
+
+    // 단말이 모두 잰 정상 좌표
+    private static String point(long sequence) {
+        return pointWithPauseSegment(sequence, "0");
+    }
+
+    // 일시정지 구간 번호만 바꾼 좌표 — JSON 조각을 그대로 받아 null도 재현한다
+    private static String pointWithPauseSegment(long sequence, String pauseSegment) {
+        return """
+                {"sequence":%d,"latitude":35.1795543,"longitude":129.0756416,\
+                "altitudeMeters":18.4,"accuracyMeters":6.2,"speedMetersPerSecond":2.8,\
+                "headingDegrees":85.3,"cadenceSpm":165,"currentPaceSecondsPerKm":345,\
+                "recordedAt":"2026-07-25T19:10:30","pauseSegment":%s}"""
+                .formatted(sequence, pauseSegment);
+    }
+
+    // 단말이 못 잰 값을 뺀 좌표 — 거리 계산에 필요한 값만 담았다
+    private static String pointWithoutOptionalFields(long sequence) {
+        return """
+                {"sequence":%d,"latitude":35.1795543,"longitude":129.0756416,\
+                "accuracyMeters":6.2,"recordedAt":"2026-07-25T19:10:30","pauseSegment":0}"""
+                .formatted(sequence);
+    }
+
+    // pauseSegment 칸이 아예 없는 좌표 — 일시정지 번호를 모르는 클라가 보내는 모양이다
+    private static String pointWithoutPauseSegment(long sequence) {
+        return """
+                {"sequence":%d,"latitude":35.1795543,"longitude":129.0756416,\
+                "accuracyMeters":6.2,"recordedAt":"2026-07-25T19:10:30"}""".formatted(sequence);
     }
 
     private WebSocketEnvelope captureSent() throws Exception {

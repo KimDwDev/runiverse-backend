@@ -4,7 +4,9 @@ import com.runiverse.running_session.application.running.exception.RunningSessio
 import com.runiverse.running_session.application.running.port.out.GenerateViewUrlPort;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadLiveRunningStatusPort;
+import com.runiverse.running_session.application.running.port.out.LoadRunningDistancePort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
+import com.runiverse.running_session.application.running.port.out.RunningDistance;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotHandler;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
@@ -32,6 +34,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("러닝 스냅샷 핸들러 단위 테스트")
@@ -49,12 +53,14 @@ class GetRunningSnapshotHandlerTest {
     private LoadLiveRunningStatusPort loadLiveRunningStatusPort;
     @Mock
     private GenerateViewUrlPort generateViewUrlPort;
+    @Mock
+    private LoadRunningDistancePort loadRunningDistancePort;
 
     @InjectMocks
     private GetRunningSnapshotHandler handler;
 
     @Test
-    @DisplayName("방 시작 시각 · 목표와 끝나지 않은 참가자를 싣는다 — 화면 상태는 세션 Redis 값(없으면 DISCONNECTED), 사진은 key가 있을 때만 서명 주소")
+    @DisplayName("방 시작 시각 · 목표와 끝나지 않은 참가자를 싣는다 — 화면 상태는 세션 Redis 값(없으면 DISCONNECTED), 거리 · 페이스는 누적 거리, 사진은 key가 있을 때만 서명 주소")
     void buildsSnapshotFromRoom() {
         // given -> C는 이미 나가 참가가 끝났다
         PlayerDraft left = new PlayerDraft(303L, USER_C, RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, null,
@@ -67,6 +73,10 @@ class GetRunningSnapshotHandlerTest {
         given(generateViewUrlPort.generate("profiles/301.png")).willReturn("https://signed.example/profiles/301.png");
         // B는 한 번도 붙지 않아 상태가 없다 — 시작 시각에 앱을 안 켠 매칭 참가자
         given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_B))).willReturn(Optional.empty());
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_A)))
+                .willReturn(new RunningDistance(1234.6, 41, 2, 37.5, 127.0, 330, null, null));
+        // B는 좌표를 보내지 않았다
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_B))).willReturn(RunningDistance.empty());
 
         // when
         GetRunningSnapshotResult snapshot = handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID));
@@ -76,18 +86,44 @@ class GetRunningSnapshotHandlerTest {
         assertThat(snapshot.startedAt()).isEqualTo(START_AT);
         assertThat(snapshot.targetDistanceMeters()).isEqualTo(5000);
         assertThat(snapshot.players()).containsExactly(
-                new GetRunningSnapshotResult.Player(USER_A, "완두콩", "https://signed.example/profiles/301.png", 0, null,
+                new GetRunningSnapshotResult.Player(USER_A, "완두콩", "https://signed.example/profiles/301.png", 1235, 330,
                         LiveRunningStatus.RUNNING),
                 new GetRunningSnapshotResult.Player(USER_B, "상대", null, 0, null, LiveRunningStatus.DISCONNECTED));
+        // 본인 거리는 이어 쓸 번호를 구할 때 읽은 값을 다시 쓴다
+        verify(loadRunningDistancePort, times(1)).loadDistance(ROOM_ID, new UserId(USER_A));
     }
 
     @Test
-    @DisplayName("좌표 · 콤보가 들어오기 전이라 받은 좌표가 없는 첫 진입 값이고 콤보는 비어 있다")
-    void emptyProgressUntilRedis() {
+    @DisplayName("이어 쓸 번호는 본인의 마지막 순번 + 1, 일시정지 구간은 본인의 마지막 구간이다")
+    void continuesFromRequesterDistance() {
+        // given
+        given(loadRunningRoomPort.loadById(new RunningRoomId(ROOM_ID))).willReturn(Optional.of(room(
+                active(301, USER_A, RunningPlayerStatus.RUNNING, "완두콩"),
+                active(302, USER_B, RunningPlayerStatus.RUNNING, "상대"))));
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_A))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_B))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_A)))
+                .willReturn(new RunningDistance(500.0, 41, 2, 37.5, 127.0, null, null, null));
+        // 상대 값은 번호에 섞이지 않는다
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_B)))
+                .willReturn(new RunningDistance(900.0, 99, 5, 37.5, 127.0, 300, null, null));
+
+        // when
+        GetRunningSnapshotResult snapshot = handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID));
+
+        // then
+        assertThat(snapshot.nextSequence()).isEqualTo(42L);
+        assertThat(snapshot.pauseSegment()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("받은 좌표가 없으면 첫 진입 값(번호 0 · 구간 0)이고, 콤보는 들어오기 전이라 비어 있다")
+    void emptyProgressBeforeLocations() {
         // given
         given(loadRunningRoomPort.loadById(new RunningRoomId(ROOM_ID))).willReturn(Optional.of(room(
                 active(301, USER_A, RunningPlayerStatus.RUNNING, "완두콩"))));
         given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_A))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_A))).willReturn(RunningDistance.empty());
 
         // when
         GetRunningSnapshotResult snapshot = handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID));
