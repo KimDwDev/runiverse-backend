@@ -309,6 +309,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 확정 뒤 이탈 — 이탈 메시지 형식 · 오류 코드 · 대기 멤버 변화 메시지(D-73). 대기 화면의 팀 평균 페이스를 누가 고칠지 함께 정한다 — 세션에는 평균 페이스가 없고(D-97), 메인은 확정된 방 갱신을 보내지 않는다(D-119 대가)
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
+  - 12-08 6단계 첫째 기록 표 — 러닝 DB에 `running_records` · `running_segments` · `running_splits`를 메인 엔티티와 같은 모양으로 두었다(메인의 내 기록 · 홈 공지 띠 인덱스는 빼고 방 · 사용자 유일 제약만). 기록 · 조각 번호는 `running-db-extra.sql`이 아직 그 아래일 때만 1,000,000으로 올린다(D-90, 몇 번 돌려도 같다) — E2E 러닝 DB에서 `BY DEFAULT` · 1,000,000 확인. 끝내기 순서(임대 → 판정 → 봉인 → 확정) · 결과 이벤트 · 목표 도달 자동 종료 · 콤보 마무리는 다음 단계다. `RUNNING_FINISHED`는 M3에서는 메인처럼 빈 data로 두고 내 결과는 M4 계약 변경 때 싣는다. 다중 인스턴스 E2E 218개 중 217 통과 — 실패 1건은 메인 엔진 `pingPongReconnectKeepsOnlyLatest`가 늦은 본인 DISCONNECTED를 먼저 받은 것(전부터 있던 흔들림), 그 클래스만 다시 돌려 16개 통과
 - [ ] 러닝 DB 예약 작업(행 점유 — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29 · D-99)
 - [ ] 대기방 채팅을 시작 시각에 닫는다 — 메인 사본은 `STARTED`를 모르므로 `MATCHED`이고 지금 ≥ 시작 시각이면 닫힌 것으로 본다(「채팅」). 지금 `RoomChatAccessPolicy`는 상태만 본다(D-112 범위 밖)
 - [ ] 메인 예약 옮기기(D-99) — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`를 방 만들 때(`MatchRoomAssigner` · `OpenInviteRoomHandler`)에서 마감 트랜잭션으로 옮기고 엔진 스위치를 한 번만 본다. 마감 누락 점검 · 'MATCHING인데 마감 + 30초' 알람(D-71)을 같이 넣는다
