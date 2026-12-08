@@ -51,6 +51,10 @@ dependencies {
 	// 세션 Redis — 연결 갈아타기(SUPERSEDE) · 화면 상태 · 방 채널(D-117). 메인 Redis와 따로 둔다(D-49)
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 
+	// S3 — 참가자 프로필 사진의 보기 주소 서명(D-97 · D-117). 버전은 메인과 같은 BOM으로 맞춘다
+	implementation platform('software.amazon.awssdk:bom:2.31.+')
+	implementation 'software.amazon.awssdk:s3'
+
 	// 메시지 — 메인 이벤트(방 확정 · 사용자 변경) 받기. 보내기는 아웃박스 + Debezium이라 앱이 Kafka에 쓰지 않는다
 	implementation 'org.springframework.boot:spring-boot-starter-kafka'
 
