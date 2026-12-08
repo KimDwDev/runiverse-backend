@@ -10,7 +10,9 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,6 +41,10 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     private static final int POINTS_PER_BATCH = 61;
     // 기록 최소 기준에 못 미치는 트랙 — 5m × 10구간 = 50m · 20초
     private static final int SHORT_POINTS = 11;
+    // 목표(3km)를 넘는 트랙 — 5m × 620구간 = 3,100m · 약 20분. 걸러지는 거리가 있어도 확정 거리가 목표에 닿게 넉넉히
+    private static final int GOAL_POINTS = 621;
+    // 한 배치 — 좌표 하나가 약 200바이트라 WS 메시지 한도(64KB) 안에 든다
+    private static final int GOAL_BATCH = 150;
     private static final int SECONDS_PER_STEP = 2;
     private static final double METERS_PER_STEP = 5.0;
     private static final double METERS_PER_LATITUDE_DEGREE = 111_320.0;
@@ -217,6 +223,34 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("[같은 인스턴스] 좌표만 보내도 확정 거리가 목표에 닿으면 서버가 GOAL_REACHED로 끝내고 RUNNING_FINISHED를 보낸다")
+    void goalReachedFinishesWithoutRequest() {
+        // given - 약 20분 분량 트랙이라 방 시작을 30분 전으로 둔다
+        TestUser chulsu = signUpAndOnboard();
+        TestUser younghee = signUpAndOnboard();
+        long room = openPairRoomOnSession(chulsu, younghee, RESULT_SLOT_DATE.atTime(19, 0), DISTANCE,
+                OffsetDateTime.now(ZoneOffset.ofHours(9)).minusMinutes(30));
+
+        try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken());
+             RunningWebSocket youngheeSocket = connectSessionRunningWebSocket(younghee.accessToken())) {
+            start(chulsuSocket, room);
+            start(youngheeSocket, room);
+
+            // when - 3km를 넘는 트랙을 메시지 한도(64KB) 안의 배치로 나눠 보낸다. RUNNING_FINISH는 보내지 않는다
+            LocalDateTime goalTrackStartAt = LocalDateTime.now(APP_ZONE).minusMinutes(25);
+            for (int from = 0; from < GOAL_POINTS; from += GOAL_BATCH) {
+                sendBatch(chulsuSocket, goalTrackStartAt, from, Math.min(from + GOAL_BATCH, GOAL_POINTS));
+            }
+
+            // then - 목표를 넘은 배치의 응답으로 끝났다고 받고, 상대도 FINISHED를 본다
+            chulsuSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+            awaitProgressStatus(youngheeSocket, chulsu, "FINISHED");
+            assertThat(playerRow(room, chulsu)).isEqualTo("COMPLETED|GOAL_REACHED|false");
+            assertThat(recordRows(room, chulsu)).isEqualTo(List.of("1|true"));
+        }
+    }
+
     @Nested
     @EnabledIfEnvironmentVariable(named = "E2E_SECOND_SESSION_DIRECT_URL", matches = ".+")
     @DisplayName("다른 세션 인스턴스")
@@ -258,8 +292,13 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     }
 
     private void sendBatch(RunningWebSocket socket, int points) {
+        sendBatch(socket, trackStartAt, 0, points);
+    }
+
+    // [from, to) 순번 — 북쪽으로 5m씩, 2초 간격
+    private void sendBatch(RunningWebSocket socket, LocalDateTime startAt, int from, int to) {
         List<Map<String, Object>> batch = new ArrayList<>();
-        for (int sequence = 0; sequence < points; sequence++) {
+        for (int sequence = from; sequence < to; sequence++) {
             Map<String, Object> point = new HashMap<>();
             point.put("sequence", sequence);
             point.put("latitude", START_LATITUDE + sequence * METERS_PER_STEP / METERS_PER_LATITUDE_DEGREE);
@@ -267,7 +306,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
             point.put("accuracyMeters", 5.0);
             point.put("currentPaceSecondsPerKm", 400);
             point.put("pauseSegment", 0);
-            point.put("recordedAt", trackStartAt.plusSeconds((long) sequence * SECONDS_PER_STEP)
+            point.put("recordedAt", startAt.plusSeconds((long) sequence * SECONDS_PER_STEP)
                     .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
             batch.add(point);
         }
