@@ -399,6 +399,20 @@ public abstract class E2eTestSupport {
         return rows;
     }
 
+    /**
+     * 메인 DB를 조건을 만족할 때까지 다시 읽는다 — Kafka로 받은 결과가 반영됐는지 본다(끝까지 못 만나면 마지막 결과).
+     * 컨슈머 그룹이 처음 붙는 재조정까지 덮도록 러닝 DB 기다리기와 같은 60초를 쓴다
+     */
+    protected List<String> awaitMainDb(String sql, Predicate<List<String>> condition) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        List<String> rows = querySql(sql);
+        while (!condition.test(rows) && System.nanoTime() < deadline) {
+            sleepQuietly(Duration.ofMillis(500));
+            rows = querySql(sql);
+        }
+        return rows;
+    }
+
     private String runPsql(String sql, String... options) {
         List<String> command = new ArrayList<>(List.of("docker", "exec", "-i", POSTGRES_CONTAINER,
                 "psql", "--quiet", "--username=runiverse", "--dbname=runiverse_e2e",
