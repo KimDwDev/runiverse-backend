@@ -1,0 +1,242 @@
+package com.runiverse.running_session.unit_test.running.presentation;
+
+import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
+import com.runiverse.running_session.application.running.command.start.StartRunningResult;
+import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
+import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
+import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
+import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
+import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
+import com.runiverse.running_session.domain.common.vo.UserId;
+import com.runiverse.running_session.presentation.common.security.JwtHandshakeInterceptor;
+import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
+import com.runiverse.running_session.presentation.running.websocket.RunningWebSocketHandler;
+import com.runiverse.running_session.presentation.running.websocket.RunningWebSocketProperties;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.util.unit.DataSize;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+@ExtendWith(MockitoExtension.class)
+// 로그가 userId를 항상 읽지만 분기마다 호출 횟수가 달라 stubbing 검사는 끈다
+@MockitoSettings(strictness = Strictness.LENIENT)
+@DisplayName("러닝 WebSocket 핸들러 단위 테스트")
+class RunningWebSocketHandlerTest {
+
+    private static final UUID USER_ID = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
+    private static final long ROOM_ID = 125L;
+
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+    @Mock
+    private WebSocketSession session;
+    @Mock
+    private StartRunningUsecase startRunningUsecase;
+    @Mock
+    private GetRunningSnapshotUsecase getRunningSnapshotUsecase;
+
+    private Map<String, Object> attributes;
+    private RunningWebSocketHandler handler;
+
+    @BeforeEach
+    void setUp() {
+        handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
+                new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
+        // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
+        attributes = new ConcurrentHashMap<>();
+        attributes.put(JwtHandshakeInterceptor.USER_ID, new UserId(USER_ID));
+        given(session.getId()).willReturn("session-1");
+        given(session.getAttributes()).willReturn(attributes);
+        given(session.isOpen()).willReturn(true);
+    }
+
+    @Test
+    @DisplayName("HEALTH_CHECK를 보내면 HEALTH_CHECKED로 응답한다")
+    void respondsHealthChecked() throws Exception {
+        // when
+        handler.handleMessage(session, new TextMessage("""
+                {"event":"HEALTH_CHECK","data":{}}"""));
+
+        // then
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("HEALTH_CHECKED");
+        assertThat((Map<?, ?>) sent.data()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("JSON이 깨져 봉투를 읽지 못하면 MALFORMED_MESSAGE다")
+    void malformedMessage() throws Exception {
+        // when
+        handler.handleMessage(session, new TextMessage("this is not json"));
+
+        // then
+        assertThatError(captureSent(), "MALFORMED_MESSAGE", null);
+    }
+
+    @Test
+    @DisplayName("event가 없거나 비었거나 본문이 null이면 MISSING_MESSAGE_TYPE이다")
+    void missingMessageType() throws Exception {
+        for (String payload : List.of("{\"data\":{}}", "{\"event\":\"  \",\"data\":{}}", "null")) {
+            // given
+            clearInvocations(session);
+
+            // when
+            handler.handleMessage(session, new TextMessage(payload));
+
+            // then
+            assertThatError(captureSent(), "MISSING_MESSAGE_TYPE", null);
+        }
+    }
+
+    @Test
+    @DisplayName("모르는 event와 아직 받지 않는 러닝 메시지는 UNSUPPORTED_MESSAGE_TYPE이고 받은 event를 돌려준다")
+    void unsupportedMessageType() throws Exception {
+        for (String event : List.of("NOPE", "RUNNING_LOCATION_UPDATE", "RUNNING_STARTED")) {
+            // given
+            clearInvocations(session);
+
+            // when
+            handler.handleMessage(session, new TextMessage("""
+                    {"event":"%s","data":{}}""".formatted(event)));
+
+            // then
+            assertThatError(captureSent(), "UNSUPPORTED_MESSAGE_TYPE", event);
+        }
+    }
+
+    @Test
+    @DisplayName("RUNNING_START의 방 번호가 없거나 0 이하이거나 타입이 틀리면 INVALID_REQUEST이고 유스케이스를 부르지 않는다")
+    void invalidStartRequest() throws Exception {
+        for (String data : List.of("{}", "{\"runningRoomId\":0}", "{\"runningRoomId\":\"abc\"}", "null")) {
+            // given
+            clearInvocations(session);
+
+            // when
+            handler.handleMessage(session, runningStart(data));
+
+            // then
+            assertThatError(captureSent(), "INVALID_REQUEST", "RUNNING_START");
+        }
+        verifyNoInteractions(startRunningUsecase, getRunningSnapshotUsecase);
+    }
+
+    @Test
+    @DisplayName("시작하면 스냅샷을 RUNNING_STARTED로 돌려주고 방 번호를 연결에 새긴다")
+    void startsAndAcks() throws Exception {
+        // given
+        given(startRunningUsecase.handle(new StartRunningCommand(USER_ID, ROOM_ID)))
+                .willReturn(new StartRunningResult(ROOM_ID, 5000));
+        given(getRunningSnapshotUsecase.handle(new GetRunningSnapshotQuery(USER_ID, ROOM_ID)))
+                .willReturn(new GetRunningSnapshotResult(ROOM_ID, LocalDateTime.of(2026, 12, 8, 20, 0), 5000,
+                        0L, 0,
+                        List.of(new GetRunningSnapshotResult.Player(USER_ID, "완두콩", null, 0, null,
+                                LiveRunningStatus.RUNNING)),
+                        List.of()));
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("RUNNING_STARTED");
+        Map<?, ?> data = (Map<?, ?>) sent.data();
+        assertThat(((Number) data.get("runningRoomId")).longValue()).isEqualTo(ROOM_ID);
+        assertThat(data.get("targetDistanceMeters")).isEqualTo(5000);
+        assertThat(((Number) data.get("nextSequence")).longValue()).isZero();
+        assertThat(data.get("comboPeers")).isEqualTo(List.of());
+        Map<?, ?> player = (Map<?, ?>) ((List<?>) data.get("players")).getFirst();
+        assertThat(player.get("userId")).isEqualTo(USER_ID.toString());
+        assertThat(player.get("nickname")).isEqualTo("완두콩");
+        assertThat(player.get("status")).isEqualTo("RUNNING");
+        assertThat(attributes.get(RunningWebSocketHandler.RUNNING_ROOM_ID)).isEqualTo(ROOM_ID);
+    }
+
+    @Test
+    @DisplayName("세션이 모르는 방이면 RUNNING_SESSION_UNAVAILABLE을 그대로 내보내고 방을 새기지 않는다")
+    void unknownRoom() throws Exception {
+        // given
+        given(startRunningUsecase.handle(any())).willThrow(new RunningSessionUnavailableException());
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then -> 앱은 잠시 뒤 다시 보낸다(D-98)
+        assertThatError(captureSent(), "RUNNING_SESSION_UNAVAILABLE", "RUNNING_START");
+        verify(getRunningSnapshotUsecase, never()).handle(any());
+        assertThat(attributes).doesNotContainKey(RunningWebSocketHandler.RUNNING_ROOM_ID);
+    }
+
+    @Test
+    @DisplayName("유스케이스가 거절한 코드는 api-spec 문자열 그대로 나간다")
+    void businessErrorCode() throws Exception {
+        // given
+        given(startRunningUsecase.handle(any())).willThrow(new NotRoomPlayerException());
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then
+        WebSocketEnvelope sent = captureSent();
+        assertThatError(sent, "NOT_ROOM_PLAYER", "RUNNING_START");
+        assertThat(((Map<?, ?>) sent.data()).get("message")).isEqualTo("이 방의 참가자가 아닙니다.");
+    }
+
+    @Test
+    @DisplayName("계약에 없는 예외는 INTERNAL_SERVER_ERROR 고정 문구로 가린다")
+    void masksUnexpectedError() throws Exception {
+        // given
+        given(startRunningUsecase.handle(any())).willThrow(new IllegalStateException("db password=secret"));
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then
+        WebSocketEnvelope sent = captureSent();
+        assertThatError(sent, "INTERNAL_SERVER_ERROR", "RUNNING_START");
+        assertThat(((Map<?, ?>) sent.data()).get("message")).isEqualTo("서버 오류가 발생했습니다.");
+    }
+
+    private static TextMessage runningStart(String data) {
+        return new TextMessage("""
+                {"event":"RUNNING_START","data":%s}""".formatted(data));
+    }
+
+    private WebSocketEnvelope captureSent() throws Exception {
+        ArgumentCaptor<TextMessage> captor = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session).sendMessage(captor.capture());
+        return jsonMapper.readValue(captor.getValue().getPayload(), WebSocketEnvelope.class);
+    }
+
+    private void assertThatError(WebSocketEnvelope sent, String code, String sourceType) {
+        assertThat(sent.event()).isEqualTo("ERROR");
+        Map<?, ?> data = (Map<?, ?>) sent.data();
+        assertThat(data.get("code")).isEqualTo(code);
+        assertThat(data.get("sourceType")).isEqualTo(sourceType);
+    }
+}
