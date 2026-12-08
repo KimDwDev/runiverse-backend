@@ -43,7 +43,6 @@ public class LiveRunningStatusRedisAdapter implements ChangeLiveRunningStatusPor
             """, String.class);
     // 스크립트와 약속한 '상태 없음' 표기 — Lua에는 null을 넘길 수 없다
     private static final String NONE = "";
-    private static final String KEY_PREFIX = "running-session:track:";
 
     private final StringRedisTemplate redisTemplate;
     private final RunningTrackProperties properties;
@@ -89,6 +88,6 @@ public class LiveRunningStatusRedisAdapter implements ChangeLiveRunningStatusPor
 
     // 한 참가자의 러닝 데이터가 한곳에 모인다 — 거리 · 좌표도 위치 단계에서 같은 접두어 아래 둔다
     private static String statusKey(Long runningRoomId, UserId userId) {
-        return KEY_PREFIX + runningRoomId + ":" + userId.value() + ":status";
+        return RunningTrackKeys.of(runningRoomId, userId, "status");
     }
 }
