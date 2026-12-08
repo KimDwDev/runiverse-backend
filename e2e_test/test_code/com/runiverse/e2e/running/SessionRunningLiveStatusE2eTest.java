@@ -27,7 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 세션 러닝 화면 상태(M3 3-3) — 시작은 RUNNING, 연결이 끊기면 상대에게 DISCONNECTED, 다시 붙으면 RUNNING.
 // 갈아타기로 닫힌 연결은 끊김을 퍼뜨리지 않는다(D-118 2).
-// 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다 — 메인의 확정은 모집 마감 예약(메모리 타이머)에서만 나간다
+// 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession).
+// 시작 시각은 이미 지난 것으로 실어 바로 RUNNING_START가 통과하게 한다
 @DisplayName("배포 이미지 대상 세션 러닝 화면 상태 E2E 테스트")
 class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
 
@@ -35,7 +36,6 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
     private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(4);
     private static final int DISTANCE = 3000;
-    private static final String MATCH_FIXTURE = "running-room.confirmed/match";
     private static final Duration PROGRESS_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
     // 늦은 끊김이 오지 않는지 지켜보는 시간
@@ -49,7 +49,7 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
         // given
         TestUser chulsu = signUpAndOnboard();
         TestUser younghee = signUpAndOnboard();
-        long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(18, 0));
+        long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(18, 0), DISTANCE, startedMinuteAgo());
 
         try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken())) {
             // 영희는 아직 한 번도 붙지 않았다 — 상태가 없으면 DISCONNECTED다
@@ -89,7 +89,7 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
         // given
         TestUser chulsu = signUpAndOnboard();
         TestUser younghee = signUpAndOnboard();
-        long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(19, 0));
+        long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(19, 0), DISTANCE, startedMinuteAgo());
 
         try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken());
              RunningWebSocket oldSocket = connectSessionRunningWebSocket(younghee.accessToken())) {
@@ -119,7 +119,7 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
             // given
             TestUser chulsu = signUpAndOnboard();
             TestUser younghee = signUpAndOnboard();
-            long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(20, 0));
+            long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(20, 0), DISTANCE, startedMinuteAgo());
 
             try (RunningWebSocket chulsuSocket = connectOn(sessionDirectUrl(), chulsu)) {
                 start(chulsuSocket, room);
@@ -143,7 +143,7 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
             // given
             TestUser chulsu = signUpAndOnboard();
             TestUser younghee = signUpAndOnboard();
-            long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(21, 0));
+            long room = openPairRoomOnSession(chulsu, younghee, SLOT_DATE.atTime(21, 0), DISTANCE, startedMinuteAgo());
 
             try (RunningWebSocket chulsuSocket = connectOn(sessionDirectUrl(), chulsu);
                  RunningWebSocket oldSocket = connectOn(sessionDirectUrl(), younghee)) {
@@ -167,57 +167,6 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
         }
     }
 
-    // 메인 매칭으로 두 사람을 한 방에 묶고, 그 방 번호 · 참가 번호로 방 확정을 세션에 넣는다.
-    // 시작 시각은 이미 지난 것으로 실어 바로 RUNNING_START가 통과하게 한다. 사진은 첫 사람만 있다
-    private long openPairRoomOnSession(TestUser first, TestUser second, LocalDateTime slot) {
-        long room = apply(first, slot);
-        assertThat(apply(second, slot)).as("같은 슬롯 · 거리의 두 신청은 한 방에 묶인다").isEqualTo(room);
-
-        ArrayNode players = JsonNodeFactory.instance.arrayNode();
-        for (TestUser user : List.of(first, second)) {
-            ObjectNode player = players.addObject();
-            player.put("user_id", user.userId());
-            player.put("running_player_id", runningPlayerIdOf(room, user));
-            player.put("weight_kg", 68.5);
-            ObjectNode profile = player.putObject("profile");
-            profile.put("nickname", user.nickname());
-            if (user == first) {
-                profile.put("profile_image_key", profileImageKeyOf(user));
-            } else {
-                profile.putNull("profile_image_key");
-            }
-        }
-        OffsetDateTime startAt = OffsetDateTime.now(ZoneOffset.ofHours(9)).minusMinutes(1).truncatedTo(ChronoUnit.SECONDS);
-        ObjectNode body = contractValue(MATCH_FIXTURE);
-        body.put("running_room_id", room);
-        body.put("start_at", startAt.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
-        body.put("matching_closed_at", startAt.minusMinutes(10).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
-        body.put("force_finish_at", startAt.plusHours(6).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
-        body.put("target_distance", DISTANCE);
-        body.set("players", players);
-
-        produceToKafka(contractTopic(MATCH_FIXTURE), String.valueOf(room), uuidV7().toString(), body);
-        awaitRunningDb("SELECT count(*) FROM running_players WHERE running_room_id = " + room,
-                rows -> rows.equals(List.of("2")));
-        return room;
-    }
-
-    private long apply(TestUser user, LocalDateTime slot) {
-        Response response = post("/match-rooms", Map.of(
-                "scheduledStartAt", slot.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                "targetDistanceMeters", DISTANCE), user.accessToken());
-        assertThat(response.status()).as("매칭 신청 %s", response.body()).isEqualTo(201);
-        return response.number("runningRoomId");
-    }
-
-    private long runningPlayerIdOf(long room, TestUser user) {
-        List<String> rows = querySql("SELECT p.running_player_id FROM running_room_sessions s "
-                + "JOIN running_players p ON p.running_player_id = s.running_player_id "
-                + "WHERE s.running_room_id = " + room + " AND s.user_id = '" + user.userId() + "'");
-        assertThat(rows).as("메인 참가 행").hasSize(1);
-        return Long.parseLong(rows.getFirst().trim());
-    }
-
     // RUNNING_STARTED의 data를 돌려준다
     private static Map<String, Object> start(RunningWebSocket socket, long room) {
         socket.send("RUNNING_START", Map.of("runningRoomId", room));
@@ -236,10 +185,6 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
                 .orElseThrow(() -> new IllegalStateException("스냅샷에 참가자가 없습니다: " + user.userId()));
     }
 
-    // 서명만 보므로 버킷에 실제 파일은 없어도 된다
-    private static String profileImageKeyOf(TestUser user) {
-        return "profiles/" + user.userId() + ".png";
-    }
 
     // 그 사람의 그 상태 통지가 올 때까지 다른 진행 통지는 흘려보낸다
     private static void awaitProgress(RunningWebSocket socket, TestUser user, String status) {
@@ -269,13 +214,5 @@ class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> data(Map<String, Object> envelope) {
         return (Map<String, Object>) envelope.get("data");
-    }
-
-    // 세션은 이벤트 id도 보내는 쪽 아웃박스처럼 v7로 받는다
-    private static UUID uuidV7() {
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        long msb = (System.currentTimeMillis() << 16) | 0x7000L | (random.nextLong() & 0x0FFFL);
-        long lsb = (random.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
-        return new UUID(msb, lsb);
     }
 }

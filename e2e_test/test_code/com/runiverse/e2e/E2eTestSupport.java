@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
@@ -17,10 +19,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -57,6 +65,8 @@ public abstract class E2eTestSupport {
     private static final String SESSION_DIRECT_URL =
             System.getenv().getOrDefault("E2E_SESSION_DIRECT_URL", "http://localhost:8090/api/v1");
     private static final String PROMETHEUS_PATH = "/actuator/prometheus";
+    // 매칭 방 확정 계약 픽스처 — 두 사람 방을 세션에 넣을 때 쓴다(openPairRoomOnSession)
+    private static final String MATCH_CONFIRMED_FIXTURE = "running-room.confirmed/match";
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
     private static final String SECOND_APP_CONTAINER =
             System.getenv().getOrDefault("E2E_SECOND_APP_CONTAINER", "runiverse-e2e-app2");
@@ -234,6 +244,84 @@ public abstract class E2eTestSupport {
     // 두 번째 세션 — E2E_MULTI_INSTANCE=true일 때만 뜬다
     protected static String secondSessionDirectUrl() {
         return System.getenv("E2E_SECOND_SESSION_DIRECT_URL");
+    }
+
+    /**
+     * 메인 매칭으로 두 사람을 한 방에 묶고, 그 방 번호 · 참가 번호로 방 확정을 세션에 직접 넣는다 — 메인의 확정은
+     * 모집 마감 예약(메모리 타이머)에서만 나간다. 시작 시각은 확정에 실을 값이다(지난 시각이면 바로 RUNNING_START가 통과한다).
+     * 사진은 첫 사람만 있다({@link #profileImageKeyOf}). 슬롯이 같으면 남의 신청자가 방에 섞이니 테스트마다 다른 슬롯을 쓴다.
+     */
+    protected long openPairRoomOnSession(TestUser first, TestUser second, LocalDateTime slot, int distanceMeters,
+                                         OffsetDateTime startAt) {
+        long room = applyMatch(first, slot, distanceMeters);
+        if (applyMatch(second, slot, distanceMeters) != room) {
+            throw new IllegalStateException("같은 슬롯 · 거리의 두 신청이 한 방에 묶이지 않았습니다: " + slot);
+        }
+        ArrayNode players = JsonNodeFactory.instance.arrayNode();
+        for (TestUser user : List.of(first, second)) {
+            ObjectNode player = players.addObject();
+            player.put("user_id", user.userId());
+            player.put("running_player_id", runningPlayerIdOf(room, user));
+            player.put("weight_kg", 68.5);
+            ObjectNode profile = player.putObject("profile");
+            profile.put("nickname", user.nickname());
+            if (user == first) {
+                profile.put("profile_image_key", profileImageKeyOf(user));
+            } else {
+                profile.putNull("profile_image_key");
+            }
+        }
+        OffsetDateTime start = startAt.truncatedTo(ChronoUnit.SECONDS);
+        ObjectNode body = contractValue(MATCH_CONFIRMED_FIXTURE);
+        body.put("running_room_id", room);
+        body.put("start_at", start.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+        body.put("matching_closed_at", start.minusMinutes(10).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+        body.put("force_finish_at", start.plusHours(6).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+        body.put("target_distance", distanceMeters);
+        body.set("players", players);
+
+        produceToKafka(contractTopic(MATCH_CONFIRMED_FIXTURE), String.valueOf(room), uuidV7().toString(), body);
+        awaitRunningDb("SELECT count(*) FROM running_players WHERE running_room_id = " + room,
+                rows -> rows.equals(List.of("2")));
+        return room;
+    }
+
+    /** 1분 전 시작한 방 — 확정에 실으면 바로 RUNNING_START가 통과한다. */
+    protected static OffsetDateTime startedMinuteAgo() {
+        return OffsetDateTime.now(ZoneOffset.ofHours(9)).minusMinutes(1);
+    }
+
+    /** 사진 key — 서명만 보므로 버킷에 실제 파일은 없어도 된다. */
+    protected static String profileImageKeyOf(TestUser user) {
+        return "profiles/" + user.userId() + ".png";
+    }
+
+    private long applyMatch(TestUser user, LocalDateTime slot, int distanceMeters) {
+        Response response = post("/match-rooms", Map.of(
+                "scheduledStartAt", slot.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                "targetDistanceMeters", distanceMeters), user.accessToken());
+        if (response.status() != 201) {
+            throw new IllegalStateException("매칭 신청 실패: status=" + response.status() + ", body=" + response.body());
+        }
+        return response.number("runningRoomId");
+    }
+
+    private long runningPlayerIdOf(long room, TestUser user) {
+        List<String> rows = querySql("SELECT p.running_player_id FROM running_room_sessions s "
+                + "JOIN running_players p ON p.running_player_id = s.running_player_id "
+                + "WHERE s.running_room_id = " + room + " AND s.user_id = '" + user.userId() + "'");
+        if (rows.size() != 1) {
+            throw new IllegalStateException("메인 참가 행이 하나가 아닙니다: " + rows);
+        }
+        return Long.parseLong(rows.getFirst().trim());
+    }
+
+    // 세션은 이벤트 id도 보내는 쪽 아웃박스처럼 v7로 받는다
+    private static UUID uuidV7() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        long msb = (System.currentTimeMillis() << 16) | 0x7000L | (random.nextLong() & 0x0FFFL);
+        long lsb = (random.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
+        return new UUID(msb, lsb);
     }
 
     /** 혼자 달리기 방을 열고 그 방이 CDC로 세션(러닝 DB)에 닿을 때까지 기다린다. */
