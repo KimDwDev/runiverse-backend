@@ -155,7 +155,7 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 ### 정하지 않은 것
 
 1. ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **세션 받는 쪽은 정했다 → D-105** (러닝 DB 보관 표 `inbox_archived_events`, 위 「처리할 수 없는 메시지」). 메인이 받는 결과도 정했다 → D-110 (메인 DB 같은 모양 보관 표). **정했다 → D-51** ([decisions.md](decisions.md) — 러닝 결과 이벤트를 받기 전에 만든다): 처리하지 못한 메시지를 따로 모은다. DLT 토픽으로 정하면 앱이 DLT에 쓰는 것이 「보내는 쪽 — 아웃박스」 '앱은 Kafka로 직접 보내지 않는다'의 하나뿐인 예외가 된다(보관 테이블이면 예외가 없다). 보관 테이블로 정했다(D-105 · D-110) — DLT 토픽은 쓰지 않는다. 음악 완료 토픽은 위 「처리할 수 없는 메시지」대로 건너뛴다.
-2. ~~계약 위반·건너뜀 알람~~ — **정했다 → D-51** (러닝 결과 이벤트를 받기 전에 만든다): 건너뛰거나 따로 모은 메시지를 메트릭으로 세어 알람을 걸고([metrics-convention.md](../metrics-convention.md) `runiverse.kafka.messages`), 러닝 DB와 메인 사본의 대조를 함께 만든다([running-session-service/consistency.md](running-session-service/consistency.md) 「대조」).
+2. ~~계약 위반·건너뜀 알람~~ — **정했다 → D-51 · 만들었다 → D-114 (12-08)**: 건너뛰거나 따로 모은 메시지를 메트릭으로 세어 알람을 건다([metrics-convention.md](../metrics-convention.md) `runiverse.kafka.messages` · 「알람」 — 메인 · 세션 모두). 러닝 DB와 메인 사본의 대조는 M3로 옮겼다([running-session-service/consistency.md](running-session-service/consistency.md) 「대조」).
 3. **inbox 행 보관 기간·지난 행 정리** — 아웃박스와 함께 정한다.
 
 ## 지금 있는 이벤트
