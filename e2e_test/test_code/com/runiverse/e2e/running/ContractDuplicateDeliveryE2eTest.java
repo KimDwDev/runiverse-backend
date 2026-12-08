@@ -20,7 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("배포 이미지 대상 계약 메시지 중복 전달 E2E 테스트")
 class ContractDuplicateDeliveryE2eTest extends E2eTestSupport {
 
-    private static final String ROOM_CONFIRMED_TOPIC = "test.running-room.confirmed";
+    private static final String SOLO_FIXTURE = "running-room.confirmed/solo";
+    private static final String ROOM_CONFIRMED_TOPIC = contractTopic(SOLO_FIXTURE);
 
     @Test
     @DisplayName("같은 방 확정을 같은 id로 두 번 받으면 inbox · 방 · 참가가 한 줄씩이다")
@@ -33,7 +34,9 @@ class ContractDuplicateDeliveryE2eTest extends E2eTestSupport {
         String eventId = uuidV7().toString();
 
         produceToKafka(ROOM_CONFIRMED_TOPIC, key, eventId, body);
-        awaitRunningDb(inboxCount(eventId), rows -> rows.equals(List.of("1")));
+        assertThat(awaitRunningDb(inboxCount(eventId), rows -> rows.equals(List.of("1"))))
+                .as("첫 전달이 반영되지 않았다 — 픽스처가 세션에서 거절돼 보관됐는지 본다")
+                .containsExactly("1");
 
         // when - 같은 이벤트를 다시 보낸다. 이어서 같은 방(같은 key → 같은 파티션)에 새 id로 다른 값을 보낸다
         produceToKafka(ROOM_CONFIRMED_TOPIC, key, eventId, body);
@@ -44,6 +47,10 @@ class ContractDuplicateDeliveryE2eTest extends E2eTestSupport {
         assertThat(awaitRunningDb(inboxCount(laterEventId), rows -> rows.equals(List.of("1"))))
                 .containsExactly("1");
         assertThat(queryRunningDbSql(inboxCount(eventId))).containsExactly("1");
+        // 중복이 inbox에서 걸러졌다 — 키 충돌 예외로 보관 표에 넘어간 것이 아니다(행 수만으로는 둘을 못 가른다)
+        assertThat(queryRunningDbSql("""
+                SELECT count(*) FROM inbox_archived_events WHERE topic = '%s' AND message_key = '%s'
+                """.formatted(ROOM_CONFIRMED_TOPIC, key))).containsExactly("0");
 
         // 방이 이미 있으면 아무것도 바꾸지 않는다 — 처음 넣은 값이 남는다
         assertThat(queryRunningDbSql(
@@ -56,7 +63,7 @@ class ContractDuplicateDeliveryE2eTest extends E2eTestSupport {
 
     // 계약 픽스처의 혼자 달리기 확정 — 혼자 달리기는 시작 · 강제 종료 예약을 걸지 않아 다른 테스트에 닿지 않는다
     private static ObjectNode soloRoom(long runningRoomId, UUID userId, String nickname) {
-        ObjectNode body = contractValue("running-room.confirmed/solo");
+        ObjectNode body = contractValue(SOLO_FIXTURE);
         body.put("running_room_id", runningRoomId);
         body.put("start_at", OffsetDateTime.now(ZoneOffset.ofHours(9)).plusHours(1)
                 .truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));

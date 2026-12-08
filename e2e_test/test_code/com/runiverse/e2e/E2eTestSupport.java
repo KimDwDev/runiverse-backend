@@ -408,23 +408,7 @@ public abstract class E2eTestSupport {
     }
 
     private String execPsql(List<String> command, String sql) {
-        try {
-            Process process = new ProcessBuilder(command)
-                    .redirectErrorStream(true)
-                    .start();
-            process.getOutputStream().write(sql.getBytes(StandardCharsets.UTF_8));
-            process.getOutputStream().close();
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (process.waitFor() != 0) {
-                throw new IllegalStateException("SQL 실행에 실패했습니다: " + output);
-            }
-            return output;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("SQL 실행이 중단되었습니다", e);
-        }
+        return runWithInput(command, sql, "SQL 실행");
     }
 
     /**
@@ -432,13 +416,26 @@ public abstract class E2eTestSupport {
      * 방 번호 · 시각처럼 실행마다 달라야 하는 값은 테스트가 바꿔 넣는다
      */
     protected static ObjectNode contractValue(String name) {
+        JsonNode value = contract(name).get("value");
+        if (value == null || !value.isObject()) {
+            throw new IllegalStateException("계약 픽스처에 value가 없습니다: " + name);
+        }
+        return (ObjectNode) value.deepCopy();
+    }
+
+    /** 계약 픽스처의 토픽에 E2E 환경 접두어(test.)를 붙인다 — 토픽 이름도 픽스처가 정본이다. */
+    protected static String contractTopic(String name) {
+        JsonNode topic = contract(name).get("topic");
+        if (topic == null || !topic.isTextual()) {
+            throw new IllegalStateException("계약 픽스처에 topic이 없습니다: " + name);
+        }
+        return "test." + topic.asText();
+    }
+
+    private static JsonNode contract(String name) {
         Path path = CONTRACTS_DIR.resolve("kafka").resolve(name + ".json");
         try {
-            JsonNode value = OBJECT_MAPPER.readTree(Files.readString(path)).get("value");
-            if (value == null || !value.isObject()) {
-                throw new IllegalStateException("계약 픽스처에 value가 없습니다: " + path);
-            }
-            return (ObjectNode) value.deepCopy();
+            return OBJECT_MAPPER.readTree(Files.readString(path));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -527,7 +524,7 @@ public abstract class E2eTestSupport {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException(what + "가 중단되었습니다", e);
+            throw new IllegalStateException(what + " 중 중단되었습니다", e);
         }
     }
 
