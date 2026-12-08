@@ -9,6 +9,7 @@ import com.runiverse.running_session.application.running.command.start.StartRunn
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
+import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
@@ -16,6 +17,8 @@ import com.runiverse.running_session.application.running.port.out.LiveRunningSta
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingQuery;
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingResult;
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.presentation.common.security.JwtHandshakeInterceptor;
 import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
@@ -23,6 +26,8 @@ import com.runiverse.running_session.presentation.running.websocket.message.Erro
 import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningStartRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningStartedPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningWaitRequest;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningWaitingPayload;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningWebSocketErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,14 +44,15 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.time.Instant;
 
-// 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK와 RUNNING_START만 받는다.
-// 위치 · 일시정지 · 콤보 · 끝내기는 그 기능과 함께 더한다
+// 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK · RUNNING_WAIT · RUNNING_START만 받는다.
+// RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119). 위치 · 일시정지 · 콤보 · 끝내기는 그 기능과 함께 더한다
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class RunningWebSocketHandler extends TextWebSocketHandler {
 
-    // RUNNING_START가 정한 방 — 끊길 때 알릴 방이고, 다음 단계의 러닝 중 메시지가 이 값으로 방을 안다
+    // RUNNING_START가 정한 방 — 끊길 때 알릴 방이고, 다음 단계의 러닝 중 메시지가 이 값으로 방을 안다.
+    // 시작했다는 표시이기도 하다 — 대기 입장은 새기지 않는다(D-119 3)
     public static final String RUNNING_ROOM_ID = "runningRoomId";
     // 그 방의 목표 거리 — 끊김 통지에 싣는다. 목표 없는 솔로 방은 키가 없다(속성 맵이 null을 받지 않는다)
     public static final String TARGET_DISTANCE_METERS = "targetDistanceMeters";
@@ -58,6 +64,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     private final JsonMapper jsonMapper;
     private final StartRunningUsecase startRunningUsecase;
     private final GetRunningSnapshotUsecase getRunningSnapshotUsecase;
+    private final GetRunningWaitingUsecase getRunningWaitingUsecase;
     private final RegisterRunningSessionUsecase registerRunningSessionUsecase;
     private final RemoveRunningSessionUsecase removeRunningSessionUsecase;
     private final ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
@@ -65,7 +72,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        // 연결만으로는 아무것도 등록하지 않는다 — 어느 방인지는 RUNNING_START가 정한다
+        // 연결만으로는 아무것도 등록하지 않는다 — 어느 방인지는 RUNNING_WAIT · RUNNING_START가 정한다
         log.info("[러닝] WebSocket 연결 - userId={}, sessionId={}", userId(session), session.getId());
     }
 
@@ -93,8 +100,9 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         try {
             switch (type) {
                 case HEALTH_CHECK -> send(session, RunningMessageType.HEALTH_CHECKED.message());
+                case RUNNING_WAIT -> handleRunningWait(session, envelope);
                 case RUNNING_START -> handleRunningStart(session, envelope);
-                // HEALTH_CHECKED · RUNNING_STARTED · ERROR는 S→C 전용이다
+                // HEALTH_CHECKED · RUNNING_WAITING · RUNNING_STARTED · ERROR는 S→C 전용이다
                 default -> sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
             }
         } catch (RuntimeException e) {
@@ -103,6 +111,38 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
             log.error("[러닝] WebSocket 처리 실패 - userId={}, event={}", userId(session), event, e);
             sendError(session, RunningWebSocketErrorCode.INTERNAL_SERVER_ERROR, event);
         }
+    }
+
+    // 확정 뒤 대기 입장 — 상태는 바꾸지 않고 연결만 방에 올려 대기 중 알림을 받게 한다(D-119).
+    // 방 번호를 새기지 않으므로 이 연결은 RUNNING_START 전까지 러닝 중 메시지를 보낼 수 없고, 끊겨도 끊김을 알리지 않는다
+    private void handleRunningWait(WebSocketSession session, WebSocketEnvelope envelope) throws IOException {
+        RunningWaitRequest request;
+        try {
+            request = jsonMapper.convertValue(envelope.data(), RunningWaitRequest.class);
+        } catch (JacksonException | IllegalArgumentException e) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        if (request == null || !request.isValid()) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        UserId userId = userId(session);
+        GetRunningWaitingResult waiting;
+        try {
+            waiting = getRunningWaitingUsecase.handle(new GetRunningWaitingQuery(userId.value(), request.runningRoomId()));
+            // 통과한 연결만 올린다 — 모르는 방 · 참가자 아님이면 다른 연결을 밀어내지 않는다.
+            // 이어서 같은 소켓으로 RUNNING_START를 보내면 같은 연결이라 자기를 닫지 않는다.
+            // 등록에서 Redis가 닿지 않으면 시작과 같이 RUNNING_SESSION_UNAVAILABLE로 다시 보내게 한다
+            registerRunningSessionUsecase.handle(new RegisterRunningSessionCommand(
+                    userId.value(), request.runningRoomId(), connection(session)));
+        } catch (BusinessException e) {
+            log.info("[러닝] 대기 입장 거절 - userId={}, runningRoomId={}, code={}",
+                    userId, request.runningRoomId(), e.getErrorCode().getCode());
+            sendError(session, e.getErrorCode(), envelope.event());
+            return;
+        }
+        send(session, RunningMessageType.RUNNING_WAITING.message(RunningWaitingPayload.from(waiting)));
     }
 
     // 방 시작 · 참가자 시작을 하고 스냅샷을 ack로 돌려준다 — 첫 진입과 다시 붙기가 같다
@@ -196,7 +236,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         session.getAttributes().put(TARGET_DISTANCE_METERS, result.targetDistanceMeters());
     }
 
-    // 등록 시각은 이 소켓이 처음 RUNNING_START를 통과한 때다 — 다른 인스턴스의 늦은 통지와 견준다(D-118 3)
+    // 등록 시각은 이 소켓이 처음 RUNNING_WAIT · RUNNING_START를 통과한 때다 — 다른 인스턴스의 늦은 통지와 견준다(D-118 3)
     private RunningConnection connection(WebSocketSession session) {
         return (RunningConnection) session.getAttributes().computeIfAbsent(CONNECTION,
                 key -> new WebSocketRunningConnection(outbound(session), jsonMapper, Instant.now()));

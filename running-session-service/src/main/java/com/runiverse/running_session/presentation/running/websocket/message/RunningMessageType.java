@@ -11,10 +11,13 @@ import java.util.Optional;
 public enum RunningMessageType {
     // C -> S
     HEALTH_CHECK,
+    // 확정 뒤 대기 입장 — 세션에만 있다(D-119). 옛 엔진은 UNSUPPORTED_MESSAGE_TYPE으로 답한다
+    RUNNING_WAIT,
     RUNNING_START,
 
     // S -> C
     HEALTH_CHECKED,
+    RUNNING_WAITING,
     RUNNING_STARTED,
     RUNNING_PROGRESS_UPDATED,
     ERROR;
