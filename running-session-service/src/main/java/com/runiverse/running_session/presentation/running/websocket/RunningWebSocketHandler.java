@@ -6,6 +6,8 @@ import com.runiverse.running_session.application.running.command.session.Registe
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
+import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
+import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
@@ -13,8 +15,10 @@ import com.runiverse.running_session.application.running.port.in.GetRunningWaiti
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
+import com.runiverse.running_session.application.running.port.in.UpdateRunningLocationUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
+import com.runiverse.running_session.application.running.port.out.TrackPoint;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
 import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingQuery;
@@ -23,6 +27,7 @@ import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.presentation.common.security.JwtHandshakeInterceptor;
 import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
 import com.runiverse.running_session.presentation.running.websocket.message.ErrorPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningLocationUpdateRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningStartRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningStartedPayload;
@@ -43,9 +48,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.List;
 
-// 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK · RUNNING_WAIT · RUNNING_START만 받는다.
-// RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119). 위치 · 일시정지 · 콤보 · 끝내기는 그 기능과 함께 더한다
+// 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK · RUNNING_WAIT · RUNNING_START ·
+// RUNNING_LOCATION_UPDATE를 받는다. RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119).
+// 일시정지 · 콤보 · 끝내기는 그 기능과 함께 더한다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -68,6 +75,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     private final RegisterRunningSessionUsecase registerRunningSessionUsecase;
     private final RemoveRunningSessionUsecase removeRunningSessionUsecase;
     private final ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
+    private final UpdateRunningLocationUsecase updateRunningLocationUsecase;
     private final RunningWebSocketProperties properties;
 
     @Override
@@ -102,6 +110,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
                 case HEALTH_CHECK -> send(session, RunningMessageType.HEALTH_CHECKED.message());
                 case RUNNING_WAIT -> handleRunningWait(session, envelope);
                 case RUNNING_START -> handleRunningStart(session, envelope);
+                case RUNNING_LOCATION_UPDATE -> handleLocationUpdate(session, envelope);
                 // HEALTH_CHECKED · RUNNING_WAITING · RUNNING_STARTED · ERROR는 S→C 전용이다
                 default -> sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
             }
@@ -182,6 +191,57 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         send(session, RunningMessageType.RUNNING_STARTED.message(RunningStartedPayload.from(snapshot)));
+    }
+
+    // ack 없음 — 진행은 방 채널로 나간다. 끝난 참가자의 늦은 배치에만 RUNNING_FINISHED를 다시 보낸다
+    private void handleLocationUpdate(WebSocketSession session, WebSocketEnvelope envelope) throws IOException {
+        RunningLocationUpdateRequest request;
+        try {
+            request = jsonMapper.convertValue(envelope.data(), RunningLocationUpdateRequest.class);
+        } catch (JacksonException | IllegalArgumentException e) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        if (request == null || !request.isValid()) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        Long startedRoomId = (Long) session.getAttributes().get(RUNNING_ROOM_ID);
+        // RUNNING_START를 통과하지 않은 연결은 정해진 방이 없다 — 대기 입장만 한 연결도 같다(D-119 3)
+        if (startedRoomId == null) {
+            sendError(session, RunningWebSocketErrorCode.RUNNING_NOT_STARTED, envelope.event());
+            return;
+        }
+        UpdateRunningLocationResult result;
+        try {
+            result = updateRunningLocationUsecase.handle(new UpdateRunningLocationCommand(
+                    userId(session).value(), startedRoomId,
+                    (Integer) session.getAttributes().get(TARGET_DISTANCE_METERS),
+                    toTrackPoints(request)));
+        } catch (BusinessException e) {
+            sendError(session, e.getErrorCode(), envelope.event());
+            return;
+        }
+        if (result.finished()) {
+            send(session, RunningMessageType.RUNNING_FINISHED.message());
+        }
+    }
+
+    private static List<TrackPoint> toTrackPoints(RunningLocationUpdateRequest request) {
+        return request.locations().stream()
+                .map(location -> new TrackPoint(
+                        location.sequence(),
+                        location.latitude(),
+                        location.longitude(),
+                        location.altitudeMeters(),
+                        location.accuracyMeters(),
+                        location.speedMetersPerSecond(),
+                        location.headingDegrees(),
+                        location.cadenceSpm(),
+                        location.currentPaceSecondsPerKm(),
+                        location.recordedAt(),
+                        location.pauseSegment()))
+                .toList();
     }
 
     private void sendError(WebSocketSession session, RunningWebSocketErrorCode errorCode, String sourceType)
