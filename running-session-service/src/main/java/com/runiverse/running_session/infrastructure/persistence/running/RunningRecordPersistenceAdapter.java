@@ -1,6 +1,7 @@
 package com.runiverse.running_session.infrastructure.persistence.running;
 
 import com.runiverse.running_session.application.running.port.out.CreateRunningRecordPort;
+import com.runiverse.running_session.application.running.port.out.CreatedRunningRecord;
 import com.runiverse.running_session.application.running.port.out.ExistsRunningRecordPort;
 import com.runiverse.running_session.domain.running.record.RunningRecord;
 import com.runiverse.running_session.domain.running.record.RunningSegment;
@@ -24,7 +25,7 @@ public class RunningRecordPersistenceAdapter implements CreateRunningRecordPort,
     private final EntityManager entityManager;
 
     @Override
-    public void create(RunningRecord record) {
+    public CreatedRunningRecord create(RunningRecord record) {
         if (!record.isNew()) {
             throw new IllegalStateException("이미 저장된 기록이다 — 기록은 write-once다");
         }
@@ -69,6 +70,7 @@ public class RunningRecordPersistenceAdapter implements CreateRunningRecordPort,
                 entityManager.clear();
             }
         }
+        return new CreatedRunningRecord(recordEntity.getRunningRecordId(), segmentIds);
     }
 
     @Override
