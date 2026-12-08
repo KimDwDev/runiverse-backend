@@ -1,5 +1,6 @@
 package com.runiverse.running_session.infrastructure.websocket;
 
+import com.runiverse.running_session.application.running.port.out.LoadRunningRoomMembersPort;
 import com.runiverse.running_session.domain.common.vo.UserId;
 import org.springframework.stereotype.Component;
 
@@ -9,15 +10,16 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-// 이 인스턴스가 어느 방의 참가자를 들고 있는지만 담는다(메인과 같다). 진행 보내기 포트는 3-3에서 붙인다.
+// 이 인스턴스가 어느 방의 참가자를 들고 있는지만 담는다(메인과 같다).
 // 구독 제어와 명부 조회가 같은 빈을 거치면 서로를 요구해 순환이 된다 — 데이터만 여기에 둔다
 @Component
-public class RunningRoomMemberRegistry {
+public class RunningRoomMemberRegistry implements LoadRunningRoomMembersPort {
 
     private final Map<Long, Set<UserId>> usersByRoom = new ConcurrentHashMap<>();
     private final Map<UserId, Long> roomByUser = new ConcurrentHashMap<>();
 
-    // 이 인스턴스가 들고 있는 그 방의 참가자 — 원본을 그대로 주면 호출자가 명부를 바꿀 수 있어 복사본을 준다
+    // 원본을 그대로 주면 호출자가 명부를 바꿀 수 있다 — 복사본을 준다
+    @Override
     public Set<UserId> usersIn(Long runningRoomId) {
         return Set.copyOf(usersByRoom.getOrDefault(runningRoomId, Set.of()));
     }

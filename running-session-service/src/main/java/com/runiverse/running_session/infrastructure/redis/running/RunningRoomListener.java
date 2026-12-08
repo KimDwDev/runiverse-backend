@@ -1,7 +1,10 @@
 package com.runiverse.running_session.infrastructure.redis.running;
 
+import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
@@ -14,7 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executor;
 
-// 러닝 방 채널 메시지를 종류에 따라 줄에 넣는다(D-87, 메인과 같다).
+// 러닝 방 채널 메시지를 종류에 따라 두 줄로 나눠 처리한다(D-87, 메인과 같다).
 // 컨테이너가 받은 스레드(Lettuce 이벤트 루프)에서 부른다 — 여기서는 읽고 줄에 넣기만 한다.
 // 넣기는 줄이 꽉 차도 기다리지 않고 버림 처리로 끝나 받기를 막지 않는다
 @Slf4j
@@ -23,6 +26,8 @@ public class RunningRoomListener implements MessageListener {
 
     private final JsonMapper jsonMapper;
     private final CloseSupersededSessionUsecase closeSupersededSessionUsecase;
+    private final BroadcastRunningProgressUsecase broadcastRunningProgressUsecase;
+    private final Executor replaceableExecutor;
     private final Executor controlExecutor;
 
     // Lombok 생성자는 필드의 @Qualifier를 옮기지 않는다 — 실행기는 기본 후보가 아니라 이름으로만 받는다.
@@ -30,9 +35,13 @@ public class RunningRoomListener implements MessageListener {
     // 유스케이스 → 명부 → 구독기 → 이 리스너 → 유스케이스로 고리가 진다. 첫 메시지 때 실제 빈을 찾는다
     public RunningRoomListener(JsonMapper jsonMapper,
                                @Lazy CloseSupersededSessionUsecase closeSupersededSessionUsecase,
+                               BroadcastRunningProgressUsecase broadcastRunningProgressUsecase,
+                               @Qualifier("runningRoomListenerExecutor") Executor replaceableExecutor,
                                @Qualifier("runningRoomControlExecutor") Executor controlExecutor) {
         this.jsonMapper = jsonMapper;
         this.closeSupersededSessionUsecase = closeSupersededSessionUsecase;
+        this.broadcastRunningProgressUsecase = broadcastRunningProgressUsecase;
+        this.replaceableExecutor = replaceableExecutor;
         this.controlExecutor = controlExecutor;
     }
 
@@ -49,6 +58,7 @@ public class RunningRoomListener implements MessageListener {
             }
             switch (envelope.type()) {
                 case SUPERSEDE -> routeSupersede(roomId, envelope.data());
+                case PROGRESS -> routeProgress(roomId, envelope.data());
             }
         } catch (JacksonException | IllegalArgumentException e) {
             // 깨진 메시지 한 건 때문에 이후 수신이 막히면 안 된다
@@ -62,5 +72,19 @@ public class RunningRoomListener implements MessageListener {
         controlExecutor.execute(new RunningRoomTask("supersede", roomId, () -> closeSupersededSessionUsecase.handle(
                 new CloseSupersededSessionCommand(
                         payload.userId(), payload.winnerSessionId(), payload.winnerRegisteredAt()))));
+    }
+
+    // 진행 — FINISHED만 다시 오지 않는다(끝난 사람은 배치를 보내지 않는다).
+    // 일시정지 · 끊김도 한 번이지만 재개 · 다시 붙기 뒤 첫 배치가 덮어쓴다
+    private void routeProgress(Long roomId, Object data) {
+        ProgressMessage payload = jsonMapper.convertValue(data, ProgressMessage.class);
+        boolean finished = payload.status() == LiveRunningStatus.FINISHED;
+        Runnable work = () -> broadcastRunningProgressUsecase.handle(
+                new BroadcastRunningProgressCommand(payload.runningRoomId(), payload.toProgress()));
+        if (finished) {
+            controlExecutor.execute(new RunningRoomTask("finished", roomId, work));
+            return;
+        }
+        replaceableExecutor.execute(new RunningRoomTask("progress", roomId, work));
     }
 }

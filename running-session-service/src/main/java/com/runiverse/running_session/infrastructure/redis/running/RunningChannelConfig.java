@@ -26,9 +26,17 @@ public class RunningChannelConfig {
         return container;
     }
 
-    // 작은 줄 — 다시 오지 않는 메시지(SUPERSEDE). 평소엔 비어 있다.
-    // 여기마저 차면 버리고 ERROR — 받는 스레드가 대신 돌면 구독이 끊긴다.
+    // 큰 줄 — 다음 배치가 덮어쓰는 메시지(진행 · 일시정지 · 재개 · 끊김). 꽉 차면 버리고 WARN.
     // 이름으로만 쓰이게 둔다 — 실행기를 모두 주입받는 설정이 이 풀에 매이지 않게(메인과 같다)
+    @Bean(defaultCandidate = false)
+    public ThreadPoolTaskExecutor runningRoomListenerExecutor(RunningRoomListenerProperties properties,
+                                                             MeterRegistry meterRegistry) {
+        return executor(RunningRoomLane.REPLACEABLE, properties.threads(), properties.queueCapacity(),
+                meterRegistry);
+    }
+
+    // 작은 줄 — 다시 오지 않는 메시지(FINISHED · SUPERSEDE). 평소엔 비어 있다.
+    // 여기마저 차면 버리고 ERROR — 받는 스레드가 대신 돌면 구독이 끊긴다.
     @Bean(defaultCandidate = false)
     public ThreadPoolTaskExecutor runningRoomControlExecutor(RunningRoomListenerProperties properties,
                                                             MeterRegistry meterRegistry) {

@@ -175,7 +175,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     // 등록 시각은 이 소켓이 처음 RUNNING_START를 통과한 때다 — 다른 인스턴스의 늦은 통지와 견준다(D-118 3)
     private RunningConnection connection(WebSocketSession session) {
         return (RunningConnection) session.getAttributes().computeIfAbsent(CONNECTION,
-                key -> new WebSocketRunningConnection(outbound(session), Instant.now()));
+                key -> new WebSocketRunningConnection(outbound(session), jsonMapper, Instant.now()));
     }
 
     private UserId userId(WebSocketSession session) {

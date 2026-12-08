@@ -2,7 +2,7 @@ package com.runiverse.running_session.application.running.port.out;
 
 import java.time.Instant;
 
-// 이 인스턴스에 붙은 러닝 연결 하나 — 보내기는 다음 단계(진행 · 콤보)에서 더한다
+// 이 인스턴스에 붙은 러닝 연결 하나 — 콤보 보내기는 콤보 단계에서 더한다
 public interface RunningConnection {
 
     // 같은 사용자의 다른 연결과 구분하는 식별자
@@ -14,4 +14,8 @@ public interface RunningConnection {
 
     // 마지막 연결이 이긴다 — 밀려난 쪽을 닫는다. 앱은 이 종료 코드면 다시 붙지 않는다
     void closeSuperseded();
+
+    // 진행 정보를 밀어 넣는다. 실패해도 던지지 않는다 —
+    // 한 명에게 못 보냈다고 나머지 참가자의 브로드캐스트가 멈추면 안 된다
+    void sendProgress(RunningProgress progress);
 }
