@@ -151,7 +151,7 @@ class RunningWebSocketHandlerTest {
     @Test
     @DisplayName("모르는 event와 아직 받지 않는 러닝 메시지는 UNSUPPORTED_MESSAGE_TYPE이고 받은 event를 돌려준다")
     void unsupportedMessageType() throws Exception {
-        for (String event : List.of("NOPE", "RUNNING_PAUSE", "RUNNING_FINISH", "RUNNING_STARTED")) {
+        for (String event : List.of("NOPE", "RUNNING_FINISH", "RUNNING_STARTED")) {
             // given
             clearInvocations(session);
 
@@ -685,6 +685,77 @@ class RunningWebSocketHandlerTest {
         assertThatError(captureSent(), "UNSUPPORTED_MESSAGE_TYPE", "RUNNING_FINISHED");
     }
 
+    @Test
+    @DisplayName("RUNNING_PAUSE · RUNNING_RESUME은 세션이 기억한 방 · 목표로 PAUSED · RUNNING으로 바꾸고 ack를 보내지 않는다")
+    void pauseAndResumeChangeStatus() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        clearInvocations(session, changeLiveRunningStatusUsecase);
+
+        // when
+        handler.handleMessage(session, liveStatus("RUNNING_PAUSE", "{}"));
+        handler.handleMessage(session, liveStatus("RUNNING_RESUME", "{}"));
+
+        // then
+        InOrder order = inOrder(changeLiveRunningStatusUsecase);
+        order.verify(changeLiveRunningStatusUsecase).handle(
+                new ChangeLiveRunningStatusCommand(USER_ID, ROOM_ID, 5000, LiveRunningStatus.PAUSED));
+        order.verify(changeLiveRunningStatusUsecase).handle(
+                new ChangeLiveRunningStatusCommand(USER_ID, ROOM_ID, 5000, LiveRunningStatus.RUNNING));
+        verify(session, never()).sendMessage(any());
+    }
+
+    @Test
+    @DisplayName("일시정지는 data를 보지 않는다 — 없거나 null이어도 처리한다")
+    void pauseIgnoresData() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        clearInvocations(session, changeLiveRunningStatusUsecase);
+
+        // when
+        handler.handleMessage(session, new TextMessage("{\"event\":\"RUNNING_PAUSE\"}"));
+        handler.handleMessage(session, liveStatus("RUNNING_PAUSE", "null"));
+
+        // then
+        verify(changeLiveRunningStatusUsecase, times(2)).handle(
+                new ChangeLiveRunningStatusCommand(USER_ID, ROOM_ID, 5000, LiveRunningStatus.PAUSED));
+        verify(session, never()).sendMessage(any());
+    }
+
+    @Test
+    @DisplayName("RUNNING_START 전의 일시정지 · 재개는 RUNNING_NOT_STARTED이고 상태를 바꾸지 않는다")
+    void liveStatusBeforeStart() throws Exception {
+        for (String event : List.of("RUNNING_PAUSE", "RUNNING_RESUME")) {
+            // given
+            clearInvocations(session);
+
+            // when
+            handler.handleMessage(session, liveStatus(event, "{}"));
+
+            // then
+            assertThatError(captureSent(), "RUNNING_NOT_STARTED", event);
+        }
+        verifyNoInteractions(changeLiveRunningStatusUsecase);
+    }
+
+    @Test
+    @DisplayName("대기 입장만 한 소켓의 일시정지도 RUNNING_NOT_STARTED다")
+    void waitOnlySocketCannotPause() throws Exception {
+        // given
+        givenWaitSucceeds();
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+        clearInvocations(session);
+
+        // when
+        handler.handleMessage(session, liveStatus("RUNNING_PAUSE", "{}"));
+
+        // then
+        assertThatError(captureSent(), "RUNNING_NOT_STARTED", "RUNNING_PAUSE");
+        verifyNoInteractions(changeLiveRunningStatusUsecase);
+    }
+
     private void givenWaitSucceeds() {
         given(getRunningWaitingUsecase.handle(new GetRunningWaitingQuery(USER_ID, ROOM_ID)))
                 .willReturn(new GetRunningWaitingResult(ROOM_ID, LocalDateTime.of(2026, 12, 8, 20, 0), 5000,
@@ -700,6 +771,11 @@ class RunningWebSocketHandlerTest {
     private static TextMessage runningStart(String data) {
         return new TextMessage("""
                 {"event":"RUNNING_START","data":%s}""".formatted(data));
+    }
+
+    private static TextMessage liveStatus(String event, String data) {
+        return new TextMessage("""
+                {"event":"%s","data":%s}""".formatted(event, data));
     }
 
     private static TextMessage locationUpdate(String data) {
