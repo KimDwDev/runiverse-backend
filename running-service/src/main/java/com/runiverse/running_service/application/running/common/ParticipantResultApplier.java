@@ -99,6 +99,9 @@ public class ParticipantResultApplier {
         }
         // 9.
         closeRoom(room, result, now);
+        log.info("[러닝] 결과 반영 성공 - roomId={}, userId={}, endReason={}, finalStatus={}, runningRecordId={}",
+                roomId.value(), userId.value(), result.endReason(), result.finalStatus(),
+                result.findRecord().map(RunningRecordReplica::runningRecordId).orElse(null));
     }
 
     // 기록 · 조각은 받은 번호, 구간은 기록을 새로 넣었을 때만 — 다시 받으면 구간이 두 번 들어간다
