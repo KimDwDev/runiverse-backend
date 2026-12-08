@@ -51,6 +51,7 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.infrastructure.sse.MatchRoomMemberRegistry;
 import com.runiverse.running_service.infrastructure.sse.MatchStreamRegistryAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchStore;
@@ -176,7 +177,7 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
         cancelHandler = new CancelMatchHandler(
                 runningStore, matchStore, runningStore, matchStore, runningStore, runningStore,
                 new InMemoryMatchCooldownStore(), MATCH_PROPERTIES, roomInfoAssembler, roomChatPresenceWriter,
-                eventPublisher);
+                eventPublisher, new FakeRunningEngineSwitch());
         // 모집 마감 예약이 깨워 부르는 핸들러 — 테스트는 시각을 기다리지 않고 바로 부른다
         closeHandler = new CloseMatchingHandler(
                 runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher,

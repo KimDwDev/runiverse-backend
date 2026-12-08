@@ -41,6 +41,7 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.infrastructure.sse.MatchRoomMemberRegistry;
 import com.runiverse.running_service.infrastructure.sse.MatchStreamRegistryAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchStore;
@@ -163,7 +164,8 @@ public class CancelMatchIntegrationTest extends IntegrationTestSupport {
                 MATCH_PROPERTIES,
                 roomInfoAssembler,
                 roomChatPresenceWriter,
-                eventPublisher
+                eventPublisher,
+                new FakeRunningEngineSwitch()   // LoadRunningEnginePort — 옛 엔진(세션 방 막기는 단위 테스트가 본다)
         );
     }
 
