@@ -299,6 +299,217 @@ public class RunningRoomTest {
         }
     }
 
+    @Nested
+    @DisplayName("끝내기 테스트")
+    class FinishTest {
+
+        private static final LocalDateTime FINISHED_AT = START_AT.plusMinutes(40);
+
+        private RunningRoom runningRoom(RunningRoomType type, Integer targetDistance, int playerCount) {
+            List<PlayerDraft> players = playerCount == 1
+                    ? List.of(activeDraft(301, USER_A, RunningPlayerStatus.RUNNING))
+                    : List.of(activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.RUNNING));
+            boolean solo = type == RunningRoomType.SOLO;
+            return RunningRoom.builder()
+                    .runningRoomId(125L)
+                    .type(type)
+                    .status(RunningRoomStatus.STARTED)
+                    .startAt(START_AT)
+                    .matchingClosedAt(solo ? null : START_AT.minusMinutes(10))
+                    .forceFinishAt(solo ? null : START_AT.plusHours(6))
+                    .targetDistance(targetDistance)
+                    .currentPlayerCount(playerCount)
+                    .maxPlayerCount(4)
+                    .leaveCooldownSeconds(600)
+                    .earlyFinishCooldownSeconds(1200)
+                    .players(players)
+                    .build();
+        }
+
+        @Test
+        @DisplayName("목표를 채우면 COMPLETED · 끝난 이유 COMPLETED이고 프로필 · 몸무게 사본을 지운다")
+        void reachingTargetCompletes() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.MATCH, 5000, 2);
+
+            // when
+            RoomPlayer finished = room.finish(new UserId(USER_A), 5000, false, 0.8, FINISHED_AT);
+
+            // then -> 끝난 참가는 프로필을 남기지 않는다(D-97). 인원은 줄지 않는다
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.COMPLETED);
+            assertThat(finished.getDeletedAt()).contains(FINISHED_AT);
+            assertThat(finished.getCooldownUntil()).isEmpty();
+            assertThat(finished.getProfile()).isEmpty();
+            assertThat(finished.getWeight()).isEmpty();
+            assertThat(finished.isActive()).isFalse();
+            assertThat(room.getPlayerCount().current()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("목표 도달 자동 종료면 끝난 이유가 GOAL_REACHED다")
+        void goalReachedOnAutoFinish() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.MATCH, 5000, 2);
+
+            // when
+            RoomPlayer finished = room.finish(new UserId(USER_A), 5000, true, 0.8, FINISHED_AT);
+
+            // then -> 최종 상태는 확정 거리로만 정하고, 어느 길로 끝났는지는 끝난 이유만 가른다
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.GOAL_REACHED);
+        }
+
+        @Test
+        @DisplayName("목표 없는 솔로는 거리와 무관하게 완주다")
+        void soloWithoutTargetCompletes() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.SOLO, null, 1);
+
+            // when
+            RoomPlayer finished = room.finish(new UserId(USER_A), 0, false, 0.8, FINISHED_AT);
+
+            // then -> 비율을 잴 기준이 없다
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.COMPLETED);
+        }
+
+        @Test
+        @DisplayName("매칭 방에서 목표의 80% 미만으로 끝내면 페널티 · 방의 조기 종료 쿨다운으로 끝나는 시각을 남긴다")
+        void earlyFinishBelowRatioIsPenalized() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.MATCH, 5000, 2);
+
+            // when
+            RoomPlayer finished = room.finish(new UserId(USER_A), 3990, false, 0.8, FINISHED_AT);
+
+            // then -> 쿨다운 길이는 방 확정이 실어 온 값(1200초)이다 — 메인 설정이 아니다
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_PENALTY);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.EARLY_FINISH);
+            assertThat(finished.getCooldownUntil()).contains(FINISHED_AT.plusSeconds(1200));
+        }
+
+        @Test
+        @DisplayName("80% 이상이면 목표에 못 미쳐도 페널티가 없다")
+        void earlyFinishAtRatioIsNotPenalized() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.MATCH, 5000, 2);
+
+            // when
+            RoomPlayer finished = room.finish(new UserId(USER_A), 4000, false, 0.8, FINISHED_AT);
+
+            // then
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_NO_PENALTY);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.EARLY_FINISH);
+            assertThat(finished.getCooldownUntil()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("초대 방 · 혼자 남은 매칭 방은 비율이 낮아도 페널티가 없다")
+        void inviteOrSingleRoomIsNotPenalized() {
+            // given
+            RunningRoom invite = runningRoom(RunningRoomType.INVITE, 5000, 2);
+            RunningRoom single = runningRoom(RunningRoomType.MATCH, 5000, 1);
+
+            // when
+            RoomPlayer inInvite = invite.finish(new UserId(USER_A), 100, false, 0.8, FINISHED_AT);
+            RoomPlayer inSingle = single.finish(new UserId(USER_A), 100, false, 0.8, FINISHED_AT);
+
+            // then -> 친구끼리인 초대 방과 곤란해지는 상대가 없는 방은 제재하지 않는다(메인과 같은 기준)
+            assertThat(inInvite.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_NO_PENALTY);
+            assertThat(inSingle.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_NO_PENALTY);
+        }
+
+        @Test
+        @DisplayName("이미 끝난 참가는 끝낼 수 없다")
+        void finishingEndedPlayerFails() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.MATCH, 5000, 2);
+            room.finish(new UserId(USER_A), 5000, false, 0.8, FINISHED_AT);
+
+            // when & then -> 끝난 참가는 핸들러가 먼저 걸러 ack만 다시 보낸다 — 여기까지 오면 그 검사가 샌 것이다
+            assertThatThrownBy(() -> room.finish(new UserId(USER_A), 5000, false, 0.8, FINISHED_AT))
+                    .isInstanceOf(NotRoomPlayerException.class);
+        }
+
+        @Test
+        @DisplayName("시작하지 않은 참가(JOINED)는 끝낼 수 없다")
+        void finishingJoinedPlayerFails() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null,
+                    List.of(activeDraft(301, USER_A, RunningPlayerStatus.JOINED)));
+
+            // when & then
+            assertThatThrownBy(() -> room.finish(new UserId(USER_A), 5000, false, 0.8, FINISHED_AT))
+                    .isInstanceOf(InvalidPlayerStatusTransitionException.class);
+        }
+
+        @Test
+        @DisplayName("끝난 참가도 playerOf로 찾는다")
+        void playerOfFindsEndedPlayer() {
+            // given
+            RunningRoom room = runningRoom(RunningRoomType.MATCH, 5000, 2);
+            room.finish(new UserId(USER_A), 5000, false, 0.8, FINISHED_AT);
+
+            // when & then -> 끝내기를 다시 보내면 ack를 다시 보내야 하므로 끝난 참가도 찾아야 한다
+            assertThat(room.playerOf(new UserId(USER_A))).isPresent();
+            assertThat(room.activePlayerOf(new UserId(USER_A))).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("방 닫기 테스트")
+    class CloseTest {
+
+        private static final LocalDateTime CLOSED_AT = START_AT.plusMinutes(40);
+
+        @Test
+        @DisplayName("달리는 사람이 남아 있는지 본다 — 시작하지 않은 JOINED는 세지 않는다")
+        void hasRunningPlayerIgnoresJoined() {
+            // given
+            RunningRoom running = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+            RunningRoom onlyJoined = restored(RunningRoomStatus.STARTED, null, List.of(
+                    endedDraft(301, USER_A),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when & then -> 마지막 러너가 끝내면 JOINED가 남아도 방을 닫는다
+            assertThat(running.hasRunningPlayer()).isTrue();
+            assertThat(onlyJoined.hasRunningPlayer()).isFalse();
+        }
+
+        @Test
+        @DisplayName("유효 기록이 있으면 FINISHED, 없으면 CANCELLED로 닫고 닫힌 시각을 남긴다")
+        void closeByRecordExistence() {
+            // given
+            RunningRoom withRecord = restored(RunningRoomStatus.STARTED, null, List.of(endedDraft(301, USER_A)));
+            RunningRoom withoutRecord = restored(RunningRoomStatus.STARTED, null, List.of(endedDraft(301, USER_A)));
+
+            // when
+            withRecord.close(true, CLOSED_AT);
+            withoutRecord.close(false, CLOSED_AT);
+
+            // then -> 시작만 눌렀거나 몇십 미터 만에 그만둔 방을 완료로 남기지 않는다
+            assertThat(withRecord.getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+            assertThat(withRecord.getCloseAt()).contains(CLOSED_AT);
+            assertThat(withoutRecord.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
+            assertThat(withoutRecord.getCloseAt()).contains(CLOSED_AT);
+        }
+
+        @Test
+        @DisplayName("이미 닫힌 방은 다시 닫지 못한다")
+        void closingClosedRoomFails() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.FINISHED, CLOSED_AT, List.of(endedDraft(301, USER_A)));
+
+            // when & then
+            assertThatThrownBy(() -> room.close(true, CLOSED_AT.plusMinutes(1)))
+                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
+        }
+    }
+
     private static PlayerDraft activeDraft(long id, UUID userId, RunningPlayerStatus status) {
         return new PlayerDraft(id, userId, status, "완두콩", null, new BigDecimal("68.5"), null, null, null);
     }
