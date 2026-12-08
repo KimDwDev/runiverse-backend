@@ -3,6 +3,7 @@ package com.runiverse.running_session.unit_test.running.application;
 import ch.qos.logback.classic.Level;
 import com.runiverse.running_session.application.running.command.combo.RunningComboSignal;
 import com.runiverse.running_session.application.running.command.combo.UpdateRunningComboJudge;
+import com.runiverse.running_session.application.running.command.location.UpdateRunningFinishJudge;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationHandler;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
@@ -87,6 +88,10 @@ public class UpdateRunningLocationHandlerTest {
     @Mock
     private UpdateRunningComboJudge updateRunningComboJudge;
 
+    // 목표 도달 판정과 종료 확정은 판정기의 몫이다 — 여기서는 무엇을 넘기고 결과를 어떻게 돌려주는지만 본다
+    @Mock
+    private UpdateRunningFinishJudge updateRunningFinishJudge;
+
     private UpdateRunningLocationHandler updateRunningLocationHandler;
 
     @BeforeEach
@@ -100,11 +105,15 @@ public class UpdateRunningLocationHandlerTest {
                 loadLiveRunningStatusPort,
                 publishRunningProgressPort,
                 updateRunningComboJudge,
+                updateRunningFinishJudge,
                 DEFAULT_PROPERTIES);
         // 좌표를 한 번도 못 받은 상태가 기본이다 — 첫 배치도 같은 경로로 흐른다.
         // 적재 실패 테스트는 여기까지 오지도 않으므로 lenient로 둔다
         lenient().when(loadRunningDistancePort.loadDistance(anyLong(), any()))
                 .thenReturn(RunningDistance.empty());
+        // 판정기 mock의 기본값은 null이다 — 목표와 무관한 테스트는 "아직 뛰는 중"으로 둔다
+        lenient().when(updateRunningFinishJudge.judge(anyLong(), any(), any(), anyDouble()))
+                .thenReturn(UpdateRunningLocationResult.ofRunning());
     }
 
     private static TrackPoint trackPoint(long sequence) {
@@ -658,5 +667,81 @@ public class UpdateRunningLocationHandlerTest {
         assertThat(captor.getValue().observed()).isTrue();
         assertThat(captor.getValue().moved()).isTrue();
         assertThat(captor.getValue().meters()).isEqualTo(captureSaved().meters());
+    }
+
+    @Test
+    @DisplayName("갱신한 누적 거리와 방의 목표로 종료를 판정한다")
+    void judgesFinishWithUpdatedDistance() {
+        // given
+        List<TrackPoint> points = List.of(trackPoint(0L), trackPoint(1L));
+
+        // when
+        updateRunningLocationHandler.handle(command(points));
+
+        // then -> 저장한 값과 같은 누적으로 판정해야 화면의 거리와 종료 시점이 어긋나지 않는다
+        double saved = captureSaved().meters();
+        verify(updateRunningFinishJudge).judge(
+                ROOM_ID, new UserId(USER_ID), TARGET_DISTANCE_METERS, saved);
+    }
+
+    @Test
+    @DisplayName("판정기가 러닝을 끝내면 끝났다고 돌려준다")
+    void returnsFinishedWhenJudgeFinishes() {
+        // given
+        given(updateRunningFinishJudge.judge(anyLong(), any(), any(), anyDouble()))
+                .willReturn(UpdateRunningLocationResult.ofFinished());
+
+        // when
+        UpdateRunningLocationResult result =
+                updateRunningLocationHandler.handle(command(List.of(trackPoint(0L))));
+
+        // then -> 이걸 보고 presentation이 RUNNING_FINISHED를 보낸다
+        assertThat(result.finished()).isTrue();
+    }
+
+    @Test
+    @DisplayName("판정기가 끝내지 않으면 끝나지 않았다고 돌려준다")
+    void returnsNotFinishedWhenJudgeDoesNotFinish() {
+        // given
+        given(updateRunningFinishJudge.judge(anyLong(), any(), any(), anyDouble()))
+                .willReturn(UpdateRunningLocationResult.ofRunning());
+
+        // when
+        UpdateRunningLocationResult result =
+                updateRunningLocationHandler.handle(command(List.of(trackPoint(0L))));
+
+        // then
+        assertThat(result.finished()).isFalse();
+    }
+
+    @Test
+    @DisplayName("종료 판정은 진행 통지와 콤보 판정 뒤에 한다")
+    void judgesFinishLast() {
+        // given
+        List<TrackPoint> points = List.of(trackPoint(0L), trackPoint(1L));
+
+        // when
+        updateRunningLocationHandler.handle(command(points));
+
+        // then -> 목표를 넘은 배치의 진행이 먼저 나가야 방 사람들 화면에도 도달이 보인다
+        InOrder order = inOrder(appendRunningTrackPort, publishRunningProgressPort,
+                updateRunningComboJudge, updateRunningFinishJudge);
+        order.verify(appendRunningTrackPort).append(anyLong(), any(), anyList());
+        order.verify(publishRunningProgressPort).publish(anyLong(), any());
+        order.verify(updateRunningComboJudge).judge(anyLong(), any(), any());
+        order.verify(updateRunningFinishJudge).judge(anyLong(), any(), any(), anyDouble());
+    }
+
+    @Test
+    @DisplayName("누적 거리를 못 읽으면 종료를 판정하지 않고 저장 실패로 알린다")
+    void skipsFinishWhenDistanceLoadFails() {
+        // given -> 누적을 모르면 목표를 넘었는지도 모른다
+        given(loadRunningDistancePort.loadDistance(anyLong(), any()))
+                .willThrow(new RuntimeException("redis down"));
+
+        // when & then -> 끝났다고 답하지 않는다. 재연결로 다시 온 배치가 다시 판정한다
+        assertThatThrownBy(() -> updateRunningLocationHandler.handle(command(List.of(trackPoint(0L)))))
+                .isInstanceOf(RunningTrackUnavailableException.class);
+        verify(updateRunningFinishJudge, never()).judge(anyLong(), any(), any(), anyDouble());
     }
 }
