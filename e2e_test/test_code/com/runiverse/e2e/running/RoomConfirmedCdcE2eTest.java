@@ -41,6 +41,22 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
     }
 
     @Test
+    @DisplayName("세션이 맡은 혼자 달리기 방은 메인에서 나갈 수 없다 — 409 MATCH_LEAVE_UNAVAILABLE, 신청은 그대로다")
+    void sessionRoomCannotBeLeftOnMain() {
+        // given - E2E는 엔진 스위치가 세션이라 혼자 달리기는 만들자마자 세션이 맡는다(D-113)
+        TestUser user = signUpAndOnboard();
+        assertThat(post("/running-rooms/solo", Map.of(), user.accessToken()).status()).isEqualTo(201);
+
+        // when
+        Response leave = post("/match-rooms/leave", null, user.accessToken());
+
+        // then - 메인이 먼저 끝내면 세션이 보낼 결과가 반영되지 않는다
+        assertThat(leave.status()).isEqualTo(409);
+        assertThat(leave.text("code")).isEqualTo("MATCH_LEAVE_UNAVAILABLE");
+        assertThat(get("/users/me/status", user.accessToken()).text("status")).isEqualTo("READY");
+    }
+
+    @Test
     @DisplayName("확정된 방에 있는 동안 닉네임을 바꾸면 세션의 참가자 사본도 바뀐다")
     void nicknameChangeReachesSession() {
         // given - 방 확정이 세션에 닿은 뒤에 바꾼다. 두 토픽 사이에는 순서가 없다(D-97)

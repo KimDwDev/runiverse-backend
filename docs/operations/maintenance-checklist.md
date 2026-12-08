@@ -83,6 +83,10 @@
      WHERE table_name IN ('running_records', 'running_segments') AND is_identity = 'YES';
      ```
   5. 설정을 켠다 — `KAFKA_CONSUMER_RUNNING_RESULT_ENABLED=true`(`kafka.consumer.running-result.enabled`). `kafka.consumer.enabled`도 켜져 있어야 뜬다.
+- [ ] **엔진 스위치(`running_engine_switch.engine`)를 바꾸는 작업이면 열린 방이 0개일 때만 바꾼다**(D-113) — 메인은 방마다 엔진을 적지 않고 지금 스위치로 '세션이 맡은 방'을 판정한다. 열린 방이 있을 때 바꾸면 그 방들의 나가기를 반대로 판정한다(세션 방을 메인이 끝내거나, 옛 엔진 방에서 나가지 못한다).
+  ```sql
+  SELECT status, count(*) FROM running_rooms WHERE status IN ('MATCHING', 'MATCHED', 'STARTED') GROUP BY status;
+  ```
 - [ ] **뛰고 있는 방이 있는가**
   ```sql
   SELECT status, count(*) FROM running_rooms WHERE status IN ('STARTED', 'MATCHED') GROUP BY status;
