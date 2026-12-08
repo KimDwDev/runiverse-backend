@@ -47,6 +47,13 @@ public class ErrorExposurePolicyTest {
     }
 
     @Test
+    @DisplayName("세션이 맡은 방의 나가기 거절은 409 그대로 노출한다")
+    void matchLeaveUnavailableIsExposed() {
+        assertThat(ErrorExposurePolicy.isExposed(
+                HttpStatus.CONFLICT, MatchErrorCode.MATCH_LEAVE_UNAVAILABLE.getCode())).isTrue();
+    }
+
+    @Test
     @DisplayName("탈퇴 중 일시 장애는 503 그대로 노출한다")
     void accountDeletionUnavailableIsExposed() {
         assertThat(ErrorExposurePolicy.isExposed(
