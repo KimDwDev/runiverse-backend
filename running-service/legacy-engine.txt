@@ -32,7 +32,7 @@ com/runiverse/running_service/domain/running/combo/**
 com.runiverse.running_service.domain.common.exception.RunningComboErrorCode
 
 # ── 끝내기 파이프라인 · 트랙 분석 · 콤보 보관 (PolylineDecoder · RunningFinishProperties는 6-1 · 6-2 · 카드가 써서 뺌)
-# RunningFinishSteps 안의 평균 페이스 계산은 D-91 반영을 만들 때 목록 밖에 따로 둔다
+# 평균 페이스 계산은 목록 밖 RunningAvgPaceRecalculator로 옮겼다 — RunningFinishSteps와 결과 반영이 같이 쓴다
 com.runiverse.running_service.application.running.common.BoundaryPoint
 com.runiverse.running_service.application.running.common.CalorieCalculator
 com.runiverse.running_service.application.running.common.FilteredTrack

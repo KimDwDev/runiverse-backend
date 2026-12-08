@@ -1,6 +1,5 @@
 package com.runiverse.running_service.application.running.common;
 
-import com.runiverse.running_service.application.common.port.out.UpdateUserAvgPacePort;
 import com.runiverse.running_service.application.running.command.forcefinish.RunningForceFinishRequestedEvent;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningNotStartableException;
@@ -10,13 +9,11 @@ import com.runiverse.running_service.application.running.port.out.DeleteRunningT
 import com.runiverse.running_service.application.running.port.out.ExistsRunningPlayerPort;
 import com.runiverse.running_service.application.running.port.out.ExistsRunningRecordPort;
 import com.runiverse.running_service.application.running.port.out.LiveRunningStatus;
-import com.runiverse.running_service.application.running.port.out.LoadRecentRunningPacesPort;
 import com.runiverse.running_service.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_service.application.running.port.out.LoadUserWeightPort;
 import com.runiverse.running_service.application.running.port.out.LockRunningPlayerPort;
 import com.runiverse.running_service.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.MarkRunningComboFinishedPort;
-import com.runiverse.running_service.application.running.port.out.RecentRunningPace;
 import com.runiverse.running_service.application.running.port.out.RecordRunningMetricPort;
 import com.runiverse.running_service.application.running.port.out.RunningTrack;
 import com.runiverse.running_service.application.running.port.out.StartMatchCooldownPort;
@@ -34,7 +31,6 @@ import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
-import com.runiverse.running_service.domain.user.vo.AvgPace;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -69,8 +65,7 @@ public class RunningFinishSteps {
     private final UpdateRunningRoomPort updateRunningRoomPort;
     private final StartMatchCooldownPort startMatchCooldownPort;
     private final ExistsRunningRecordPort existsRunningRecordPort;
-    private final LoadRecentRunningPacesPort loadRecentRunningPacesPort;
-    private final UpdateUserAvgPacePort updateUserAvgPacePort;
+    private final RunningAvgPaceRecalculator runningAvgPaceRecalculator;
     private final LiveRunningStatusChanger liveRunningStatusChanger;
     private final RunningComboArchiver runningComboArchiver;
     private final MarkRunningComboFinishedPort markRunningComboFinishedPort;
@@ -82,9 +77,6 @@ public class RunningFinishSteps {
     // 시작 전 이탈(CancelMatchHandler)의 면제와 같은 기준이다.
     // 시작 후 인원은 확정 인원에서 취소·탈퇴한 미출석자만 뺀 값이다
     private static final int PENALTY_MIN_PLAYER_COUNT = 2;
-    // 이만큼 쌓여야 실측 평균으로 갈아탄다. 그전에는 온보딩 입력값을 쓴다.
-    // 늘리면 자기 신고값이 오래 남고, 줄이면 한 번의 회복 러닝에 매칭 페이스가 흔들린다
-    private static final int AVG_PACE_SAMPLE_SIZE = 5;
 
     // 판정 — 확정해도 되는지만 정하고 아무것도 바꾸지 않는다.
     // 목표 판정은 계산마다 잠금 안에서 한다(D-80). 분석은 이 스냅숏으로 봉인이 한다(D-82).
@@ -163,7 +155,7 @@ public class RunningFinishSteps {
         //    기록이 없으면 표본이 그대로라 평균 페이스도 다시 낼 것이 없다
         sealed.ifPresent(record -> {
             createRecord(runningRoomId, userIdValue, record);
-            updateAvgPace(userId);
+            runningAvgPaceRecalculator.recalculate(userId);
         });
 
         // 5. 상태를 확정한다
@@ -339,26 +331,6 @@ public class RunningFinishSteps {
             log.error("[러닝] 종료 참가자 콤보 끊기 실패: 처리하지 못한 예외 - roomId={}, userId={}",
                     runningRoomId, userId.value(), e);
         }
-    }
-
-    // 최근 N건의 거리 합·시간 합으로 다시 낸다. 기록별 avg_pace의 산술 평균은
-    // 300m 러닝과 10km 러닝을 같은 무게로 세서 짧은 기록이 값을 끌고 간다
-    private void updateAvgPace(UserId userId) {
-        List<RecentRunningPace> recent =
-                loadRecentRunningPacesPort.loadRecent(userId, AVG_PACE_SAMPLE_SIZE);
-        // 표본이 덜 찼으면 온보딩 입력값을 그대로 둔다 — 한두 번의 실측으로 갈아치우면
-        // 컨디션 나쁜 하루가 그대로 실력이 된다. 자기 신고값이라도 '평소'에는 더 가깝다
-        if (recent.size() < AVG_PACE_SAMPLE_SIZE) {
-            return;
-        }
-        long meters = 0;
-        long seconds = 0;
-        for (RecentRunningPace record : recent) {
-            meters += record.totalDistanceMeters();
-            seconds += record.totalDurationSeconds();
-        }
-        // total_distance는 1 이상이 보장돼(ck_running_record_total_distance) 0으로 나눌 일이 없다
-        updateUserAvgPacePort.updateAvgPace(userId, AvgPace.clamped((int) (seconds * 1000 / meters)));
     }
 
     // 10m 경계로 자르기 전의 거리로 잰다 — 자른 값으로 재면 남은 거리가 최대 10m 부풀려진다.
