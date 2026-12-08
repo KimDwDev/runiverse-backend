@@ -54,6 +54,7 @@
     SELECT has_table_privilege('<앱 DB 계정>', 'running_engine_switch', 'SELECT');
     ```
     되돌릴 때는 코드만 되돌린다 — 넓힌 CHECK와 스위치 표는 옛 코드에 영향이 없다.
+  - (같은 배포) **토픽 `{env}.user.changed`와 Debezium 쓰기 권한을 배포 전에 만든다**(D-116) — 메인은 엔진 스위치와 상관없이 닉네임 · 프로필 사진을 바꿀 때마다 이 토픽으로 아웃박스 행을 쓴다. 토픽 자동 생성이 꺼져 있고 Debezium 계정에 `CREATE`가 없어, 토픽이 없으면 커넥터가 그 행에서 멈추고 **같은 커넥터의 음악 요청까지 함께 멈춘다**(슬롯에 WAL이 쌓인다). E2E는 `kafka-init`이 미리 만들어 이 문제가 보이지 않는다. 파티션 3(E2E와 같음), 보관 7일, `delete`. 권한: `{env}.debezium`에 그 토픽 `WRITE` `DESCRIBE`([msa/platform.md](../msa/platform.md) 「새 이름」). 받는 세션은 M5부터라 그때까지는 토픽에 쌓였다가 지워진다. `{env}.running-room.confirmed`는 엔진 스위치를 `SESSION`으로 바꾸기 전에 같은 방식으로 만든다.
   - (결과 받기 코드가 들어가는 배포) 러닝 세션 분리 M2 — 메인 보관 표 `inbox_archived_events`. 결과 리스너를 켜기 전에만 있으면 되지만, 배포와 함께 넣어 둔다([erd.md](../erd.md) `inbox_archived_events (… — 메인)`, [msa/decisions.md](../msa/decisions.md) D-110).
     ```sql
     CREATE TABLE inbox_archived_events (

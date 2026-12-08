@@ -134,7 +134,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 - **받는 서비스는 용도마다 컨슈머 그룹 하나로 받는다** — 그룹은 `{env}.<서비스>.<용도>`다([kafka.md](kafka.md) 「이름 — 환경 접두어 `{env}`」). 이벤트 하나는 그 서비스의 한 인스턴스만 처리하고, 결과는 DB에만 쓴다. 앱 연결을 든 인스턴스에 알려야 하면 커밋한 뒤 그 서비스 안의 Redis pub/sub으로 넘긴다 — 기존 SSE 푸시와 같은 방식이다.
   - 지금 토픽은 파티션이 1이라 그룹마다 한 대만 읽는다([kafka.md](kafka.md) 「지금 설정 때문에 지켜야 할 것」). 새 토픽의 파티션 수는 [platform.md](platform.md) 「새 이름」에서 정한다.
 - **보내는 쪽은 잃지 않는 것을, 받는 쪽은 두 번 처리하지 않는 것을 맡는다** — 전달은 최소 한 번이다. 메인·세션은 아웃박스로 보내고(CDC가 발행) inbox로 받는다(D-06, [outbox-inbox.md](outbox-inbox.md)). AI 전용 서버의 발행 방식은 [ai-server/architecture.md](ai-server/architecture.md) 「완료 발행 — 지금과 그림」.
-  - **처리하지 못한 메시지를 따로 모은다** — 정함 (D-51), 러닝 결과 이벤트를 받기 전(M2)에 만든다. DLT 토픽으로 정하면 앱이 Kafka에 직접 쓰는 하나뿐인 예외가 되고, 보관 테이블이면 예외가 없다 — 어느 쪽인지는 정하지 않음([outbox-inbox.md](outbox-inbox.md) 「받는 쪽 — Inbox」 「정하지 않은 것」).
+  - **처리하지 못한 메시지를 따로 모은다** — 정함 (D-51). 받는 쪽 DB의 보관 표 `inbox_archived_events`로 정했다(세션 D-105, 메인 D-110) — DLT 토픽은 쓰지 않아 앱이 Kafka에 직접 쓰는 예외가 없다. 보관 · 건너뜀은 `runiverse.kafka.messages`로 세어 알람을 건다(D-114, [outbox-inbox.md](outbox-inbox.md) 「받는 쪽 — Inbox」).
 
 ## 이벤트 색인
 

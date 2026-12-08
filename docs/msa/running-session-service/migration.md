@@ -180,12 +180,12 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 | **JVM · 컨테이너** — JVM 옵션 `ExitOnOutOfMemoryError` · DNS 캐시 시간(힙 비율은 F8), Tomcat keep-alive(값은 [runtime.md](runtime.md) 「연결 시간 제한 사슬」), 기반 이미지 digest 고정 | `ENTRYPOINT`에는 `-XX:MaxRAMPercentage`만 있다(F8). Tomcat keep-alive 설정 없음, `eclipse-temurin:21-jre` 태그 | M0 |
 | **서버 쪽 빈틈 감지** — 배치의 첫 `sequence`가 저장된 마지막 + 1보다 크면 `RUNNING_TRACK_UNAVAILABLE`로 다시 보내게 한다. Redis 재시작 손실(AOF everysec)을 계약 변경 없이 덮는다 | 없다 | M0 |
 | **인스턴스를 넘는 수정** — 탈퇴 소켓 닫기를 모든 인스턴스로, 늦은 DISCONNECTED(`CloseSupersededSessionHandler`가 닫기 전에 표에서 빼고 나간다 — 범위는 정하지 않음, [runtime.md](runtime.md) 「다중 인스턴스」), `StartRunningHandler`가 지금 ≥ `start_at`이면 멱등 시작 | `RunningConnectionCloseListener`는 같은 인스턴스만 닫는다 | M0–M3 |
-| **끝내기에서 정책 빼기** — 페널티 · 쿨다운 · 평균 페이스를 끝내기 확정 밖의 반응으로. 옛 엔진 동결이 지켜지려면 필요하다 | `RunningFinishSteps.confirm` 트랜잭션 안 | M0–M2 |
+| **끝내기에서 정책 빼기** — 페널티 · 쿨다운 · 평균 페이스를 끝내기 확정 밖의 반응으로. 옛 엔진 동결이 지켜지려면 필요하다 | `RunningFinishSteps.confirm` 트랜잭션 안 | M3 — 결과 반영이 메인 쪽이 된 뒤(D-92) 옛 엔진 동결에 아직 필요한지 M3에서 다시 본다(D-116) |
 | **끝내기 칸막이** — 동시에 도는 끝내기 수에 상한 | 강제 종료 워커만 `forceFinishExecutor`(스레드 4)로 묶인다(F3). 사용자 종료 · 목표 도달 종료는 상한 없음 | M0 |
 | **지표** — WS 연결 게이지 · 닫기 코드별 수 · 끝내기 단계 타이머 · Tomcat 스레드. 이름은 [metrics-convention.md](../../metrics-convention.md) 예정 행을 코드보다 먼저 쓴다 | 게이지 없음 | M0 |
 | **로그** — k8s 프로필은 stdout ECS, 파일 appender 끔, WS · 컨슈머 경로 MDC | `logging.file.name`이 파일로 쓴다 | M0 (E1) |
 | **CI** — 경로 필터 · prod 빌드가 테스트를 돈다. `MultiInstanceE2eTest`는 CI에 넣지 않고 로컬 `E2E_MULTI_INSTANCE=true`로 돌린다(D-86) | 경로 필터 없음 · `backend-cd-prod.yml`이 `bootJar -x test` | M0 |
-| **CI (배포물 둘)** — `E2E_WS_BASE_URL`로 WS를 따로 가리킨다 · 계약 테스트 · Kafka를 낀 서비스 사이 E2E | `E2eTestSupport`가 `E2E_BASE_URL` + `/ws/running`으로 WS 주소를 만든다 | M1–M2 |
+| **CI (배포물 둘)** — `E2E_WS_BASE_URL`로 WS를 따로 가리킨다 · 계약 테스트 · Kafka를 낀 서비스 사이 E2E | `E2eTestSupport`가 `E2E_BASE_URL` + `/ws/running`으로 WS 주소를 만든다. 계약 테스트(공용 픽스처)와 Kafka를 낀 E2E는 M2에 들어갔다 | M3 — WS 주소 분리는 러닝 WS가 세션으로 가는 M3에(D-116) |
 
 ## 아웃박스 일반화
 
@@ -269,13 +269,13 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 ### M2 계약 (아웃박스 · CDC · inbox, DLT)
 
-메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 E2E compose의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78 · D-109), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다. 겹치는 EKS 단계: E5(데이터).
+메인 쪽 아웃박스 · inbox와 새 앱 쪽을 함께. dev는 E2E compose의 Kafka + Debezium으로 이벤트가 실제로 오가고(D-78 · D-109), 운영과 같은 CDC 절차(RDS · 슬롯 · 경보)는 test에서 본다 — test 확인은 세션을 test에 올리는 M5로 옮겼다(D-116). 겹치는 EKS 단계: E5(데이터).
 - [x] 확인했다 — 앱이 기록 목록에서 6-1 · 6-2를 다시 연다(12-01, `record_page.dart:121`). 6-1 · 6-2를 메인이 응답하므로 옛 방 복사는 필요 없다(D-92). 넘기기(D-71) · 사본 모양(D-68 · D-92)은 정했다
 - [x] 이벤트 본문을 api-spec 14장에 먼저 쓴다 — 방 확정 · 사용자 변경 · 참가자 결과 · 방 콤보 · 탈퇴 정리 요청 · 완료 (D-71, D-72, D-89, D-91, D-92) — 12-02 초안(`제안`, 14-1 ~ 14-6). 내부 API는 D-98로 쓸 것이 줄었다(당겨 오기 버림)
 - [x] 「아웃박스 일반화」 — 쓰는 길, CHECK, 손 DDL (12-03) — 메인 아웃박스 쓰기를 `OutboxEventWriter` 하나로 모으고 CHECK(집계 종류 · 토픽)를 방 확정 · 사용자 변경까지 넓혔다. test · 운영 CHECK 넓히기는 손 DDL(maintenance-checklist)
 - [x] 메인 보내기 — 방 확정(14-1) · 사용자 변경(14-2) 아웃박스 (12-03, D-108). 엔진 스위치 행(`running_engine_switch`)을 M2에 만들어 방 확정은 `SESSION`일 때만 쓴다 — test · 운영은 `LEGACY` 행. 모집 마감 · 혼자 달리기 방 생성 트랜잭션에서 쓰고, 못 읽은 참가자는 빼고 ERROR. 사용자 변경은 닉네임 · 사진 반영 · 사진 삭제 때 사용자 잠금 뒤 다시 읽어 쓴다. 탈퇴 끝(`deleted=true`)은 M3 saga
 - [x] 러닝 DB 스키마(D-100 · D-103) — 12-02: 방 · 참가 · 예약 · 아웃박스 · inbox · 보관 표(D-105)를 엔티티 `@Check`와 함께 넣고 E2E에서 표 · CHECK · publication이 생기는 것을 봤다. 기록 · 조각 표와 IDENTITY 1,000,000은 M3(엔진과 함께). test · 운영 손 SQL은 배포 전에 쓴다 — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
-- [x] 세션 inbox — 방 확정 · 사용자 변경 받기(12-02, D-104 – D-107). 방 확정은 건너뛰지 않고 보관 표에, 사용자 변경은 건너뛴다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」). 로컬 앱 + compose Kafka · 러닝 DB로 실제 메시지를 보내 확인했다 — 넣기 · 예약 셋 · 같은 이벤트 거름 · 같은 방 그대로 · 솔로 예약 없음 · 계약 위반과 모르는 방 종류 보관 · 프로필 사본 반영 · 러닝 DB를 내린 동안 보관하지 않고 다시 받아 처리. 남은 것: 탈퇴 정리 요청(14-5) 받기, test 서버에서 SASL_SSL로 받기, 보관 알람 지표
+- [x] 세션 inbox — 방 확정 · 사용자 변경 받기(12-02, D-104 – D-107). 방 확정은 건너뛰지 않고 보관 표에, 사용자 변경은 건너뛴다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」). 로컬 앱 + compose Kafka · 러닝 DB로 실제 메시지를 보내 확인했다 — 넣기 · 예약 셋 · 같은 이벤트 거름 · 같은 방 그대로 · 솔로 예약 없음 · 계약 위반과 모르는 방 종류 보관 · 프로필 사본 반영 · 러닝 DB를 내린 동안 보관하지 않고 다시 받아 처리. 남은 것: 탈퇴 정리 요청(14-5) 받기(M3 saga), test 서버에서 SASL_SSL로 받기(M5, D-116). 보관 알람 지표는 12-08에 넣었다(D-114)
 - [x] 메인 사본 전용 쓰기 — 받은 번호로 `INSERT … ON CONFLICT DO NOTHING`(D-90 · D-111 5, 12-08). 러닝 DB IDENTITY와 두 번째 커넥터 · 슬롯은 M3로 옮겼다
 - [x] DLT · 건너뜀 알람 (D-51) — 보관은 양쪽 DB 보관 표(D-105 · D-110), 알람 지표는 `runiverse.kafka.messages`(메인 · 세션, 12-08, D-114) — metrics-convention 「알람」. 대조는 M3로 옮겼다(D-114)
 - [x] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 중 메인 쪽 — Redis 오류 다시 받기(결과 받기 오류 처리기) · 명령 타임아웃 2초(`REDIS_COMMAND_TIMEOUT`), 구간 배치 INSERT(메인 시퀀스, D-111), 파티션 3 · 메인 리스너 인스턴스당 1(D-115, 12-08). 나머지는 M3로 옮겼다(D-115). 켜는 순서는 maintenance-checklist(토픽 · 권한 → 이 항목 · D-99 → 전용 설정 켜기, D-110)
@@ -288,13 +288,13 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 개발용 인프라 — 루트 compose 대신 E2E compose: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)
 - [x] 기본 E2E는 Kafka + Debezium으로 돈다(D-78 · D-109, 12-03) — Kafka · Connect를 기본으로 띄우고(세션 Redis만 `cdc` 프로필), `kafka-init`이 세션 구독 토픽을 미리 만든다. `run-e2e.sh`가 앱이 표를 만든 뒤 하트비트 표 · 스위치(`SESSION`)를 넣고 커넥터를 등록해 RUNNING까지 기다린다. `RoomConfirmedCdcE2eTest`가 혼자 달리기 방 생성 · 닉네임 변경이 러닝 DB에 닿는지 본다. 운영과 같은 CDC 절차는 test에서
 
-**나가는 조건** — 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 6-1 · 7-1 · 9-2 카드)이 통과한다. CDC 끝-끝 지연 지표가 나온다. 보관 · 건너뜀 0, 대조 누락 0(I5). SC6 1부(모놀리스 비교군)와 2부(지연 탐침 커넥터)를 돌려 `K-SC6-1`이 성립하고 `K-SC6-3`(크기 한도 초과)이 성립하지 않는다 — 2부 지연은 보고만 한다(3부는 B2라 M5).
+**나가는 조건** (D-116에서 다시 썼다) — 두 방향 계약이 E2E로 통과한다: 메인 보내기 → 진짜 CDC → 세션 받기(방 확정 · 사용자 변경), 계약 픽스처 → 결과 토픽 → 메인 반영(14-3 · 14-4) · 6-1 · 6-2 · 7-1. 같은 이벤트를 두 번 받아도 한 벌이고, 처리하지 못한 메시지는 보관되고 지표로 센다. 다중 인스턴스 E2E 통과(D-86). 경계 검사 3 · 5 위반 0. — 12-08 충족: 다중 인스턴스 E2E 187개 통과, 경계 검사 위반 0. 예전 조건 가운데 세션을 거친 전체 흐름 · CDC 끝-끝 지연 · 대조 누락 0(I5)은 M3, SC6 1부 · 2부(`K-SC6-1` · `K-SC6-3`)는 D-95대로 M5로 옮겼다(D-116).
 
 ### M3 새 엔진 + 동등성
 
 새 앱. compose에서 두 앱으로 시험한다. 겹치는 EKS 단계: E3.
 - [ ] 러닝 DB 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT` — 끝내기가 기록 · 조각 표를 만들 때 `running-db-extra.sql`에 넣는다(D-90)
-- [ ] 러닝 DB → Kafka 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 세션이 결과 아웃박스를 쓰기 시작할 때 붙인다
+- [ ] 러닝 DB → Kafka 두 번째 커넥터 · 슬롯을 test · 운영에 붙인다 — platform 「러닝 DB CDC」. dev · E2E에는 12-02부터 있다(`e2e_test/kafka/connectors/running-outbox.json`). 세션이 결과 아웃박스를 쓰기 시작하면 test부터
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 중 M3로 옮긴 것(D-115) — 결과 크기 상한(넘칠 때 동작 · 압축 · 토픽 `max.message.bytes` · 프로듀서 한도 · 세션이 쓰기 전 크기 검사, 42.195 km와 장거리 혼자 달리기 기준), 시간 기준 신선도 경보(러닝 DB heartbeat 나이), 버려진 WAL 구간의 결과를 다시 내는 도구, 몇 분마다 최근 창 대조(아래 대조와 함께)
 - [ ] 러닝 DB와 메인 사본의 대조 작업(D-51 · D-114) — consistency 「대조」. 돌릴 자리(「정하지 않은 것」 6)를 먼저 정한다. 세션이 기록을 쓰기 시작하는 끝내기와 함께, 결과 리스너를 운영에서 켜기 전에
 - [ ] 시작 — 방 확정으로 받은 행을 읽는다. 모르는 방이면 바로 `RUNNING_SESSION_UNAVAILABLE`(앱이 다시 보낸다, 당겨 오지 않는다 — D-98). 대기 입장도 같다
@@ -314,7 +314,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] E2E가 직접 보는 컨테이너 · 로그 · DB · Redis를 서비스별로 나눈다 — 지금 `E2eTestSupport`는 메인 컨테이너 로그(인증 메일 코드)와 메인 Postgres · Redis를 직접 본다. 러닝 쪽 확인은 세션의 것을 보게 바꾼다 (12-02, 사용자)
 - [ ] 경로 프록시의 러닝 WS(20번 규칙)를 세션으로 돌린다 — 메인 엔진 스위치와 함께
 
-**나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0. 다중 인스턴스 E2E에 확정 뒤 대기 두 건을 둔다 — '다른 인스턴스에서 대기 입장 → READY 한 번', '대기 중 다른 인스턴스로 다시 붙기 → 옛 소켓 닫힘 · 가짜 DISCONNECTED 0'(runtime 「다중 인스턴스」).
+**나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0. 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 결과 → 6-1 · 7-1 · 9-2 카드)이 통과하고, CDC 끝-끝 지연 지표(메인 → 세션 · 세션 → 메인)가 나오고, 대조 누락 0(I5) — M2에서 옮겼다(D-116). 다중 인스턴스 E2E에 확정 뒤 대기 두 건을 둔다 — '다른 인스턴스에서 대기 입장 → READY 한 번', '대기 중 다른 인스턴스로 다시 붙기 → 옛 소켓 닫힘 · 가짜 DISCONNECTED 0'(runtime 「다중 인스턴스」).
 
 ### M4 앱 변경 출시 + 최소 버전 (운영 카나리 없음, D-78)
 
@@ -452,7 +452,7 @@ test만. 겹치는 EKS 단계: E5.
 | M2 | api-spec 14장 `서비스 사이 계약 — 메인 ↔ 러닝 세션` (새로) | 이벤트 · 내부 API 본문. architecture 「이벤트 (후보)」 「동기 호출 허용 목록」에는 행과 링크만 남긴다 |
 | M2–M3 | [erd.md](../../erd.md) | `outbox_events` CHECK 값, 임시 「러닝 DB」 장, 메인 쪽 사본 표시(D-68 · D-92 — 구간 · 콤보 포함, FK 대상은 그대로), 번호 규칙(러닝 DB 1,000,000부터, 사본은 받은 번호, D-90), `saga_instances`(D-89) |
 | M2 | [../kafka.md](../kafka.md) 「이름 — 환경 접두어 `{env}`」 「토픽」, [../cdc.md](../cdc.md), [../outbox-inbox.md](../outbox-inbox.md) 「지금 있는 이벤트」 「받는 쪽 — Inbox」, [../README.md](../README.md) 「이벤트 색인」 「구성 — 지금」 | 만들고 검증한 PR에서 — 이름은 platform 「새 이름」에서 옮긴다 |
-| M3 (앱 작업 전) | [api-spec.md](../../api-spec.md) 5-A · 5-B · 5-C · 5-D, 2-3 | 확정 뒤 이탈 요청(형식 정하면), `POST /match-rooms/leave`의 확정된 방 409 코드, 확정 직후 WS 연결 · 대기 멤버 변화 · `RUNNING_READY`를 WS로(매칭 SSE에서 뺌), 최소 버전 — D-73 · D-74. 앱 출시 전에 계약을 먼저 적는다 |
+| M3 (앱 작업 전) | [api-spec.md](../../api-spec.md) 5-A · 5-B · 5-C · 5-D, 2-3 | 확정 뒤 이탈 요청(형식 정하면 — `POST /match-rooms/leave`의 확정된 방 409 `MATCH_LEAVE_UNAVAILABLE`은 M2에 적었다, D-113), 확정 직후 WS 연결 · 대기 멤버 변화 · `RUNNING_READY`를 WS로(매칭 SSE에서 뺌), 최소 버전 — D-73 · D-74. 앱 출시 전에 계약을 먼저 적는다 |
 | M5 | verification 「판정과 결과」, load_test/msa RESULTS, rationale 「근거 순위」 | 판정 |
 | M6 | [../README.md](../README.md) 「서비스 이름」, [README.md](README.md) 「저장소를 나눌 때」, CLAUDE.md · 루트 README | 실제 이름, runtime.md · erd 러닝 DB 장 옮기기, 문서 색인 |
 | M7 (전환 전) | api-spec 7-1 · 2-2 | 7-1은 반영된 뒤 보인다(D-92). `/users/me/status`는 반영 전 `RUNNING`일 수 있다(D-31) |
