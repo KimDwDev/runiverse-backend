@@ -204,7 +204,7 @@
 | 슬롯 · publication | `debezium_running_outbox_{env}` · `outbox_publication`(DB가 달라 이름이 같아도 겹치지 않는다) | 제안 |
 | `topic.prefix` → heartbeat 토픽 | `running-outbox` → `{env}.debezium-heartbeat.running-outbox` | 제안 |
 | Connect 시크릿 파일 · prod 슬롯 경보 | `debezium-{env}-running-db.properties` · `prod-cdc-running-replication-slot-lag` | 제안 |
-| 세션 Redis 키·채널 접두어 | `running-session:` — 옛 엔진의 `running:*`와 갈린다 | 제안 |
+| 세션 Redis 키·채널 접두어 | `running-session:` — 옛 엔진의 `running:*`와 갈린다(하이픈이라 `running:*` 검색에 걸리지 않는다) | 정함 (D-118) — 키를 만들면 「Redis」 표로 옮긴다 |
 | 러닝 DB 데이터베이스 · 앱 역할 · 파라미터 그룹 | `running_session` · `runiverse_session` · `runiverse-running-session-deploy-postgres18` | 제안 |
 | Parameter Store | `/runiverse/session/{test\|deploy}/*` | 제안 (「설정 · 비밀값」) |
 

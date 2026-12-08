@@ -179,7 +179,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 | **main-api SSE 종료** — 종료 때 열린 SSE(매칭 스트림 · 앱 스트림)를 먼저 완료해 앱이 지금 계약대로 다시 붙고 graceful이 대기 상한을 다 쓰지 않게 한다. 파드 값은 eks 「계획 종료」 main-api 열 | 없다. EC2에서는 등록 취소 지연 끝에 ALB가 끊고, 서버는 다음 keep-alive(15초) 안에 정리한다 | EKS (D-85) |
 | **JVM · 컨테이너** — JVM 옵션 `ExitOnOutOfMemoryError` · DNS 캐시 시간(힙 비율은 F8), Tomcat keep-alive(값은 [runtime.md](runtime.md) 「연결 시간 제한 사슬」), 기반 이미지 digest 고정 | `ENTRYPOINT`에는 `-XX:MaxRAMPercentage`만 있다(F8). Tomcat keep-alive 설정 없음, `eclipse-temurin:21-jre` 태그 | M0 |
 | **서버 쪽 빈틈 감지** — 배치의 첫 `sequence`가 저장된 마지막 + 1보다 크면 `RUNNING_TRACK_UNAVAILABLE`로 다시 보내게 한다. Redis 재시작 손실(AOF everysec)을 계약 변경 없이 덮는다 | 없다 | M0 |
-| **인스턴스를 넘는 수정** — 탈퇴 소켓 닫기를 모든 인스턴스로, 늦은 DISCONNECTED(`CloseSupersededSessionHandler`가 닫기 전에 표에서 빼고 나간다 — 범위는 정하지 않음, [runtime.md](runtime.md) 「다중 인스턴스」), `StartRunningHandler`가 지금 ≥ `start_at`이면 멱등 시작 | `RunningConnectionCloseListener`는 같은 인스턴스만 닫는다 | M0–M3 |
+| **인스턴스를 넘는 수정** — 탈퇴 소켓 닫기를 모든 인스턴스로, 늦은 DISCONNECTED(`CloseSupersededSessionHandler`가 닫기 전에 표에서 빼고 나간다 — 새 엔진에서만, 등록 시각 가드와 함께, D-118 · [runtime.md](runtime.md) 「다중 인스턴스」), `StartRunningHandler`가 지금 ≥ `start_at`이면 멱등 시작 | `RunningConnectionCloseListener`는 같은 인스턴스만 닫는다 | M0–M3 |
 | **끝내기에서 정책 빼기** — 페널티 · 쿨다운 · 평균 페이스를 끝내기 확정 밖의 반응으로. 옛 엔진 동결이 지켜지려면 필요하다 | `RunningFinishSteps.confirm` 트랜잭션 안 | M3 — 결과 반영이 메인 쪽이 된 뒤(D-92) 옛 엔진 동결에 아직 필요한지 M3에서 다시 본다(D-116) |
 | **끝내기 칸막이** — 동시에 도는 끝내기 수에 상한 | 강제 종료 워커만 `forceFinishExecutor`(스레드 4)로 묶인다(F3). 사용자 종료 · 목표 도달 종료는 상한 없음 | M0 |
 | **지표** — WS 연결 게이지 · 닫기 코드별 수 · 끝내기 단계 타이머 · Tomcat 스레드. 이름은 [metrics-convention.md](../../metrics-convention.md) 예정 행을 코드보다 먼저 쓴다 | 게이지 없음 | M0 |
@@ -341,6 +341,7 @@ test만. 겹치는 EKS 단계: E5.
 ### M6 별도 저장소로 옮기기
 
 `정함 (D-62, D-78)` — 별도 저장소는 `정함 (D-47)`.
+- [ ] 다시 붙기 빠른 길(runtime 「시작 · 재연결」) — 측정(M5) 뒤에 세션에 넣는다(D-118 4)
 - [ ] 새 저장소(이름 D-61), `git filter-repo --subdirectory-filter running-session-service`로 이력을 남겨 폴더를 옮긴다
 - [ ] 계약 픽스처를 버전 붙은 산출물(GitHub Packages)로 먼저 내고 양쪽 계약 테스트를 건다
 - [ ] 서비스별 이미지 · ECR · Parameter Store 경로 · CI(테스트 도는 prod 빌드)
