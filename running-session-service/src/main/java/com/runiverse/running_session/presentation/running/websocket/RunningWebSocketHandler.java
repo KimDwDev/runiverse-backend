@@ -1,0 +1,161 @@
+package com.runiverse.running_session.presentation.running.websocket;
+
+import com.runiverse.running_session.application.common.exception.BusinessException;
+import com.runiverse.running_session.application.common.exception.ErrorCode;
+import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
+import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
+import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
+import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
+import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
+import com.runiverse.running_session.domain.common.vo.UserId;
+import com.runiverse.running_session.presentation.common.security.JwtHandshakeInterceptor;
+import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
+import com.runiverse.running_session.presentation.running.websocket.message.ErrorPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningStartRequest;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningStartedPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningWebSocketErrorCode;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import org.springframework.web.socket.handler.SessionLimitExceededException;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+
+// 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK와 RUNNING_START만 받는다.
+// 연결표 · 갈아타기(SUPERSEDE) · 화면 상태 · 콤보는 3단계(세션 Redis), 위치 · 끝내기는 그 기능과 함께 더한다
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class RunningWebSocketHandler extends TextWebSocketHandler {
+
+    // RUNNING_START가 정한 방 — 다음 단계의 러닝 중 메시지가 이 값으로 방을 안다
+    public static final String RUNNING_ROOM_ID = "runningRoomId";
+    // 전송을 한 줄로 세우는 래퍼를 연결에 하나만 둔다
+    private static final String OUTBOUND = "outbound";
+
+    private final JsonMapper jsonMapper;
+    private final StartRunningUsecase startRunningUsecase;
+    private final GetRunningSnapshotUsecase getRunningSnapshotUsecase;
+    private final RunningWebSocketProperties properties;
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) {
+        // 연결만으로는 아무것도 등록하지 않는다 — 어느 방인지는 RUNNING_START가 정한다
+        log.info("[러닝] WebSocket 연결 - userId={}, sessionId={}", userId(session), session.getId());
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws IOException {
+        WebSocketEnvelope envelope;
+        try {
+            envelope = jsonMapper.readValue(message.getPayload(), WebSocketEnvelope.class);
+        } catch (JacksonException e) {
+            log.warn("[러닝] WebSocket 봉투 읽기 실패 - userId={}", userId(session));
+            sendError(session, RunningWebSocketErrorCode.MALFORMED_MESSAGE, null);
+            return;
+        }
+        // 본문이 JSON null이면 봉투 자체가 없다 — 알려진 형식 오류를 서버 오류로 잘못 가르지 않게 먼저 본다
+        if (envelope == null || envelope.event() == null || envelope.event().isBlank()) {
+            sendError(session, RunningWebSocketErrorCode.MISSING_MESSAGE_TYPE, null);
+            return;
+        }
+        String event = envelope.event();
+        RunningMessageType type = RunningMessageType.from(event).orElse(null);
+        if (type == null) {
+            sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
+            return;
+        }
+        try {
+            switch (type) {
+                case HEALTH_CHECK -> send(session, RunningMessageType.HEALTH_CHECKED.message());
+                case RUNNING_START -> handleRunningStart(session, envelope);
+                // HEALTH_CHECKED · RUNNING_STARTED · ERROR는 S→C 전용이다
+                default -> sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
+            }
+        } catch (RuntimeException e) {
+            // 마지막 그물 — 계약된 코드로 답한 예외는 여기 오지 않는다. 원인은 스택째 남기고 앱에는 고정 문구만 보낸다.
+            // 전송마저 실패하면 그대로 올려 컨테이너가 연결을 정리한다
+            log.error("[러닝] WebSocket 처리 실패 - userId={}, event={}", userId(session), event, e);
+            sendError(session, RunningWebSocketErrorCode.INTERNAL_SERVER_ERROR, event);
+        }
+    }
+
+    // 방 시작 · 참가자 시작을 하고 스냅샷을 ack로 돌려준다 — 첫 진입과 다시 붙기가 같다
+    private void handleRunningStart(WebSocketSession session, WebSocketEnvelope envelope) throws IOException {
+        RunningStartRequest request;
+        try {
+            request = jsonMapper.convertValue(envelope.data(), RunningStartRequest.class);
+        } catch (JacksonException | IllegalArgumentException e) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        if (request == null || !request.isValid()) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        UserId userId = userId(session);
+        GetRunningSnapshotResult snapshot;
+        try {
+            startRunningUsecase.handle(new StartRunningCommand(userId.value(), request.runningRoomId()));
+            snapshot = getRunningSnapshotUsecase.handle(
+                    new GetRunningSnapshotQuery(userId.value(), request.runningRoomId()));
+        } catch (BusinessException e) {
+            log.info("[러닝] 시작 거절 - userId={}, runningRoomId={}, code={}",
+                    userId, request.runningRoomId(), e.getErrorCode().getCode());
+            sendError(session, e.getErrorCode(), envelope.event());
+            return;
+        }
+        session.getAttributes().put(RUNNING_ROOM_ID, request.runningRoomId());
+        send(session, RunningMessageType.RUNNING_STARTED.message(RunningStartedPayload.from(snapshot)));
+    }
+
+    private void sendError(WebSocketSession session, RunningWebSocketErrorCode errorCode, String sourceType)
+            throws IOException {
+        send(session, RunningMessageType.ERROR.message(ErrorPayload.of(errorCode, sourceType)));
+    }
+
+    private void sendError(WebSocketSession session, ErrorCode errorCode, String sourceType) throws IOException {
+        send(session, RunningMessageType.ERROR.message(ErrorPayload.of(errorCode, sourceType)));
+    }
+
+    private void send(WebSocketSession session, WebSocketEnvelope envelope) throws IOException {
+        WebSocketSession outbound = outbound(session);
+        try {
+            outbound.sendMessage(new TextMessage(jsonMapper.writeValueAsString(envelope)));
+        } catch (SessionLimitExceededException e) {
+            // 한도를 넘기면 래퍼는 전송만 막고 소켓은 열어 둔다 — 닫아야 앱이 다시 붙어 복구한다
+            outbound.close(e.getStatus());
+        }
+    }
+
+    // 한 소켓에 쓰는 주체가 여럿이 된다(3단계의 방 채널 통지) — 모든 전송을 이 래퍼 하나로 모은다
+    private WebSocketSession outbound(WebSocketSession session) {
+        return (WebSocketSession) session.getAttributes().computeIfAbsent(OUTBOUND,
+                key -> new ConcurrentWebSocketSessionDecorator(session,
+                        (int) properties.sendTimeLimit().toMillis(),
+                        (int) properties.sendBufferSizeLimit().toBytes()));
+    }
+
+    @Override
+    public void handleTransportError(WebSocketSession session, Throwable exception) {
+        log.warn("[러닝] WebSocket 전송 오류 - userId={}", userId(session), exception);
+    }
+
+    // 연결 끊김은 방 나가기가 아니다 — 참가 행은 건드리지 않는다. 명부 정리는 3단계에서 붙는다
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        log.info("[러닝] WebSocket 종료 - userId={}, status={}", userId(session), status);
+    }
+
+    private UserId userId(WebSocketSession session) {
+        return (UserId) session.getAttributes().get(JwtHandshakeInterceptor.USER_ID);
+    }
+}

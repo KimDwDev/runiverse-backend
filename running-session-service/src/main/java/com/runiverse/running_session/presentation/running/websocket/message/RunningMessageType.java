@@ -1,0 +1,35 @@
+package com.runiverse.running_session.presentation.running.websocket.message;
+
+import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
+
+import java.util.Arrays;
+import java.util.Map;
+import java.util.Optional;
+
+// api-spec 5의 메시지 타입 — 위치 · 일시정지 · 끝내기는 세션 엔진에 그 기능이 들어올 때 더한다.
+// 그 전에 오면 모르는 타입과 같이 UNSUPPORTED_MESSAGE_TYPE이다
+public enum RunningMessageType {
+    // C -> S
+    HEALTH_CHECK,
+    RUNNING_START,
+
+    // S -> C
+    HEALTH_CHECKED,
+    RUNNING_STARTED,
+    ERROR;
+
+    // 모르는 타입은 예외가 아니라 빈 값이다 — 연결을 끊지 않고 ERROR로 돌려주기 위해서다
+    public static Optional<RunningMessageType> from(String raw) {
+        return Arrays.stream(values())
+                .filter(messageType -> messageType.name().equals(raw))
+                .findFirst();
+    }
+
+    public WebSocketEnvelope message() {
+        return new WebSocketEnvelope(name(), Map.of());
+    }
+
+    public WebSocketEnvelope message(Object data) {
+        return new WebSocketEnvelope(name(), data);
+    }
+}
