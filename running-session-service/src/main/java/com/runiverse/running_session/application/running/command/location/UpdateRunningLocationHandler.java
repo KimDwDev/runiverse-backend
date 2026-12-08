@@ -33,6 +33,7 @@ public class UpdateRunningLocationHandler implements UpdateRunningLocationUsecas
     private final LoadLiveRunningStatusPort loadLiveRunningStatusPort;
     private final PublishRunningProgressPort publishRunningProgressPort;
     private final UpdateRunningComboJudge updateRunningComboJudge;
+    private final UpdateRunningFinishJudge updateRunningFinishJudge;
     // 의심점 반경 · 관측 정확도 상한 — 트랙 필터의 정지 판정과 같은 값을 쓴다
     private final TrackFilterProperties trackFilterProperties;
 
@@ -79,7 +80,10 @@ public class UpdateRunningLocationHandler implements UpdateRunningLocationUsecas
                     updated.meters(), accumulation.observed(), accumulation.moved(),
                     accumulation.pauseCrossed()));
         }
-        return UpdateRunningLocationResult.ofRunning();
+        // 7. 목표 도달을 판정한다 — 맨 마지막이다. 목표를 넘은 이 배치까지 트랙에 저장되고
+        //    진행 통지도 나간 뒤여야 한다
+        return updateRunningFinishJudge.judge(
+                command.runningRoomId(), userId, command.targetDistanceMeters(), updated.meters());
     }
 
     // 처음 보는 좌표가 왔으면 지금 뛰고 있다 — RESUME이 유실됐거나 끊김이 반영된 것도 여기서 풀린다.
