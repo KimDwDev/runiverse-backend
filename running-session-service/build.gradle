@@ -57,6 +57,8 @@ dependencies {
 
 	// 메시지 — 메인 이벤트(방 확정 · 사용자 변경) 받기. 보내기는 아웃박스 + Debezium이라 앱이 Kafka에 쓰지 않는다
 	implementation 'org.springframework.boot:spring-boot-starter-kafka'
+	// 아웃박스 이벤트 id(UUIDv7) — 메인과 같은 라이브러리 · 버전
+	implementation "com.github.f4b6a3:uuid-creator:6.1.1"
 
 	// 운영 지표
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
