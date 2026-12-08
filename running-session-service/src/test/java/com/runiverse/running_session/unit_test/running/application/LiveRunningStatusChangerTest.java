@@ -8,6 +8,7 @@ import com.runiverse.running_session.application.running.port.out.ChangeLiveRunn
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatusChange;
 import com.runiverse.running_session.application.running.port.out.LoadRunningDistancePort;
+import com.runiverse.running_session.application.running.port.out.MarkRunningComboPausedPort;
 import com.runiverse.running_session.application.running.port.out.PublishRunningProgressPort;
 import com.runiverse.running_session.application.running.port.out.RunningDistance;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
@@ -43,6 +44,8 @@ class LiveRunningStatusChangerTest {
     private PublishRunningProgressPort publishRunningProgressPort;
     @Mock
     private LoadRunningDistancePort loadRunningDistancePort;
+    @Mock
+    private MarkRunningComboPausedPort markRunningComboPausedPort;
 
     private LiveRunningStatusChanger changer;
 
@@ -148,7 +151,7 @@ class LiveRunningStatusChangerTest {
         given(changeLiveRunningStatusPort.change(ROOM_ID, USER_ID, LiveRunningStatus.RUNNING))
                 .willReturn(new LiveRunningStatusChange(null, LiveRunningStatus.RUNNING));
         given(loadRunningDistancePort.loadDistance(ROOM_ID, USER_ID)).willReturn(RunningDistance.empty());
-        ChangeLiveRunningStatusHandler handler = new ChangeLiveRunningStatusHandler(changer);
+        ChangeLiveRunningStatusHandler handler = new ChangeLiveRunningStatusHandler(changer, markRunningComboPausedPort);
 
         // when
         handler.handle(new ChangeLiveRunningStatusCommand(USER, ROOM_ID, 5000, LiveRunningStatus.RUNNING));

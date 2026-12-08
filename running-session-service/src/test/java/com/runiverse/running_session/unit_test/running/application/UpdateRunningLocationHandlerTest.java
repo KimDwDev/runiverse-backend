@@ -1,6 +1,8 @@
 package com.runiverse.running_session.unit_test.running.application;
 
 import ch.qos.logback.classic.Level;
+import com.runiverse.running_session.application.running.command.combo.RunningComboSignal;
+import com.runiverse.running_session.application.running.command.combo.UpdateRunningComboJudge;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationHandler;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
@@ -82,6 +84,9 @@ public class UpdateRunningLocationHandlerTest {
     @Mock
     private LoadLiveRunningStatusPort loadLiveRunningStatusPort;
 
+    @Mock
+    private UpdateRunningComboJudge updateRunningComboJudge;
+
     private UpdateRunningLocationHandler updateRunningLocationHandler;
 
     @BeforeEach
@@ -94,6 +99,7 @@ public class UpdateRunningLocationHandlerTest {
                 changeLiveRunningStatusPort,
                 loadLiveRunningStatusPort,
                 publishRunningProgressPort,
+                updateRunningComboJudge,
                 DEFAULT_PROPERTIES);
         // 좌표를 한 번도 못 받은 상태가 기본이다 — 첫 배치도 같은 경로로 흐른다.
         // 적재 실패 테스트는 여기까지 오지도 않으므로 lenient로 둔다
@@ -324,6 +330,7 @@ public class UpdateRunningLocationHandlerTest {
         verify(appendRunningTrackPort, never()).append(anyLong(), any(), anyList());
         verify(saveRunningDistancePort, never()).saveDistance(anyLong(), any(), any());
         verify(publishRunningProgressPort, never()).publish(anyLong(), any());
+        verify(updateRunningComboJudge, never()).judge(anyLong(), any(), any());
         verify(changeLiveRunningStatusPort, never()).change(anyLong(), any(), any());
     }
 
@@ -572,5 +579,84 @@ public class UpdateRunningLocationHandlerTest {
         // 재연결 직후 화면이 지나간 구간의 속도로 되돌아간다
         assertThat(captureSaved().lastPaceSecondsPerKm()).isEqualTo(STORED_PACE);
         assertThat(capturePublished().currentPaceSecondsPerKm()).isEqualTo(STORED_PACE);
+    }
+
+    @Test
+    @DisplayName("콤보 판정은 진행 통지 뒤에 한다 — 곁가지라 판정이 느려져도 진행 표시가 늦지 않는다")
+    void judgesComboAfterProgress() {
+        // when
+        updateRunningLocationHandler.handle(command(List.of(trackPoint(0L), trackPoint(1L))));
+
+        // then
+        InOrder order = inOrder(appendRunningTrackPort, publishRunningProgressPort, updateRunningComboJudge);
+        order.verify(appendRunningTrackPort).append(anyLong(), any(), anyList());
+        order.verify(publishRunningProgressPort).publish(anyLong(), any());
+        order.verify(updateRunningComboJudge).judge(anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("콤보 판정에 누적 거리와 함께 관측·이동 여부를 넘긴다")
+    void passesObservationAndMovementToCombo() {
+        // given -> 첫 배치. 순번 0이 첫 의심점이 되고, 11m 떨어진 순번 1이 반경 밖이라 의심점이 옮겨진다
+
+        // when
+        updateRunningLocationHandler.handle(command(List.of(trackPoint(0L), trackPoint(1L))));
+
+        // then -> 누적기가 같은 좌표를 훑으며 낸 값을 그대로 넘긴다
+        ArgumentCaptor<RunningComboSignal> captor = ArgumentCaptor.forClass(RunningComboSignal.class);
+        verify(updateRunningComboJudge).judge(anyLong(), any(), captor.capture());
+        assertThat(captor.getValue().observed()).isTrue();
+        assertThat(captor.getValue().moved()).isTrue();
+        assertThat(captor.getValue().meters()).isEqualTo(captureSaved().meters());
+        assertThat(captor.getValue().pauseCrossed()).isFalse();
+    }
+
+    @Test
+    @DisplayName("일시정지 경계를 넘은 배치는 콤보 판정에 경계를 넘었다고 넘긴다")
+    void passesPauseCrossingToCombo() {
+        // when -> 두 좌표 사이에서 일시정지 버튼을 눌렀다
+        updateRunningLocationHandler.handle(command(List.of(pausedPoint(0L, 0), pausedPoint(1L, 1))));
+
+        // then -> 일시정지 신호가 유실돼도 이 판정에서 콤보를 끊는 근거다
+        ArgumentCaptor<RunningComboSignal> captor = ArgumentCaptor.forClass(RunningComboSignal.class);
+        verify(updateRunningComboJudge).judge(anyLong(), any(), captor.capture());
+        assertThat(captor.getValue().pauseCrossed()).isTrue();
+    }
+
+    @Test
+    @DisplayName("재전송분만 온 배치는 콤보를 판정하지 않는다")
+    void skipsComboForResentBatch() {
+        // given -> 순번 2까지 이미 반영했다
+        TrackPoint previous = trackPoint(2L);
+        given(loadRunningDistancePort.loadDistance(anyLong(), any())).willReturn(
+                new RunningDistance(100.0, 2L, 0, previous.latitude(), previous.longitude(),
+                        STORED_PACE, previous.latitude(), previous.longitude()));
+
+        // when
+        updateRunningLocationHandler.handle(command(List.of(trackPoint(1L), trackPoint(2L))));
+
+        // then -> 판정하면 속도가 0으로 덮여, 바로 뒤 배치의 밀린 거리가 수백 m/s로 계산된다
+        verify(updateRunningComboJudge, never()).judge(anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("재전송분에 새 좌표가 섞인 배치는 새 좌표만으로 관측·이동을 넘긴다")
+    void judgesComboWhenResentBatchHasFreshPoints() {
+        // given -> 순번 2까지 이미 반영했다
+        TrackPoint previous = trackPoint(2L);
+        given(loadRunningDistancePort.loadDistance(anyLong(), any())).willReturn(
+                new RunningDistance(100.0, 2L, 0, previous.latitude(), previous.longitude(),
+                        STORED_PACE, previous.latitude(), previous.longitude()));
+
+        // when -> 1·2는 재전송분, 3은 11m 떨어진 새 좌표다
+        updateRunningLocationHandler.handle(
+                command(List.of(trackPoint(1L), trackPoint(2L), trackPoint(3L))));
+
+        // then
+        ArgumentCaptor<RunningComboSignal> captor = ArgumentCaptor.forClass(RunningComboSignal.class);
+        verify(updateRunningComboJudge).judge(anyLong(), any(), captor.capture());
+        assertThat(captor.getValue().observed()).isTrue();
+        assertThat(captor.getValue().moved()).isTrue();
+        assertThat(captor.getValue().meters()).isEqualTo(captureSaved().meters());
     }
 }

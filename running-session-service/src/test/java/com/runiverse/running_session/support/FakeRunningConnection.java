@@ -1,5 +1,6 @@
 package com.runiverse.running_session.support;
 
+import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
 
@@ -7,12 +8,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-// 연결표 · 갈아타기 테스트용 연결 — 닫힌 횟수와 받은 진행을 남긴다
+// 연결표 · 갈아타기 테스트용 연결 — 닫힌 횟수와 받은 진행 · 콤보를 남긴다
 public final class FakeRunningConnection implements RunningConnection {
 
     private final String id;
     private final Instant registeredAt;
     private final List<RunningProgress> progresses = new ArrayList<>();
+    private final List<List<RunningComboPeer>> combos = new ArrayList<>();
     private int supersededCloses;
 
     public FakeRunningConnection(String id, Instant registeredAt) {
@@ -38,6 +40,15 @@ public final class FakeRunningConnection implements RunningConnection {
     @Override
     public void sendProgress(RunningProgress progress) {
         progresses.add(progress);
+    }
+
+    @Override
+    public void sendCombo(List<RunningComboPeer> peers) {
+        combos.add(peers);
+    }
+
+    public List<List<RunningComboPeer>> combos() {
+        return combos;
     }
 
     public List<RunningProgress> progresses() {

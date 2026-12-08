@@ -1,11 +1,13 @@
 package com.runiverse.running_session.unit_test.running.application;
 
+import com.runiverse.running_session.application.running.command.combo.RunningComboReader;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.port.out.GenerateViewUrlPort;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadLiveRunningStatusPort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningDistancePort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
+import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
 import com.runiverse.running_session.application.running.port.out.RunningDistance;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotHandler;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
@@ -55,6 +57,8 @@ class GetRunningSnapshotHandlerTest {
     private GenerateViewUrlPort generateViewUrlPort;
     @Mock
     private LoadRunningDistancePort loadRunningDistancePort;
+    @Mock
+    private RunningComboReader runningComboReader;
 
     @InjectMocks
     private GetRunningSnapshotHandler handler;
@@ -117,7 +121,7 @@ class GetRunningSnapshotHandlerTest {
     }
 
     @Test
-    @DisplayName("받은 좌표가 없으면 첫 진입 값(번호 0 · 구간 0)이고, 콤보는 들어오기 전이라 비어 있다")
+    @DisplayName("받은 좌표가 없으면 첫 진입 값(번호 0 · 구간 0)이고, 살아 있는 콤보가 없으면 콤보 상대도 비어 있다")
     void emptyProgressBeforeLocations() {
         // given
         given(loadRunningRoomPort.loadById(new RunningRoomId(ROOM_ID))).willReturn(Optional.of(room(
@@ -132,6 +136,31 @@ class GetRunningSnapshotHandlerTest {
         assertThat(snapshot.nextSequence()).isZero();
         assertThat(snapshot.pauseSegment()).isZero();
         assertThat(snapshot.comboPeers()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("콤보 상대는 요청자 기준으로 읽고, 끝난 참가자와의 콤보는 싣지 않는다")
+    void loadsComboPeersOfActivePlayers() {
+        // given -> C는 이미 나갔지만 그와의 콤보는 상대의 다음 배치가 끊을 때까지 남아 있다
+        PlayerDraft left = new PlayerDraft(303L, USER_C, RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, null,
+                RunningPlayerEndReason.LEFT_AFTER_CONFIRM, null, START_AT.minusMinutes(1));
+        given(loadRunningRoomPort.loadById(new RunningRoomId(ROOM_ID))).willReturn(Optional.of(room(
+                active(301, USER_A, RunningPlayerStatus.RUNNING, "완두콩"),
+                active(302, USER_B, RunningPlayerStatus.RUNNING, "상대"),
+                left)));
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_A))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_B))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_A))).willReturn(RunningDistance.empty());
+        given(loadRunningDistancePort.loadDistance(ROOM_ID, new UserId(USER_B))).willReturn(RunningDistance.empty());
+        given(runningComboReader.read(ROOM_ID, new UserId(USER_A))).willReturn(List.of(
+                new RunningComboPeer(USER_B, -12, 3, 5),
+                new RunningComboPeer(USER_C, 4, 1, 1)));
+
+        // when
+        GetRunningSnapshotResult snapshot = handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID));
+
+        // then
+        assertThat(snapshot.comboPeers()).containsExactly(new GetRunningSnapshotResult.ComboPeer(USER_B, -12, 3, 5));
     }
 
     @Test
