@@ -333,7 +333,8 @@ public abstract class E2eTestSupport {
     protected void uploadRecordCardPart(String key, String uploadId, int partNumber, int sizeBytes) {
         String script = "head -c \"$4\" /dev/zero > /tmp/e2e-record-card-part"
                 + " && awslocal s3api upload-part --bucket \"$E2E_RECORD_CARD_BUCKET\""
-                + " --key \"$1\" --upload-id \"$2\" --part-number \"$3\" --body /tmp/e2e-record-card-part > /dev/null";
+                // uploadId가 '-'로 시작하면 CLI가 옵션으로 읽는다 — '='로 붙여 값으로 넘긴다
+                + " --key \"$1\" --upload-id=\"$2\" --part-number \"$3\" --body /tmp/e2e-record-card-part > /dev/null";
         runInS3Container(script, key, uploadId, String.valueOf(partNumber), String.valueOf(sizeBytes));
     }
 
