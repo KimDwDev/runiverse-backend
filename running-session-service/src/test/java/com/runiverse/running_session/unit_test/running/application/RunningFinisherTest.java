@@ -13,6 +13,7 @@ import com.runiverse.running_session.application.running.exception.RunningNotSta
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_session.application.running.port.out.CreateRunningRecordPort;
+import com.runiverse.running_session.application.running.port.out.CreatedRunningRecord;
 import com.runiverse.running_session.application.running.port.out.DeleteRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.ExistsRunningRecordPort;
 import com.runiverse.running_session.application.running.port.out.FinishLeasePort;
@@ -21,6 +22,8 @@ import com.runiverse.running_session.application.running.port.out.GpsTrackUpload
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.LoadWeatherPort;
+import com.runiverse.running_session.application.running.port.out.ParticipantResult;
+import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.RecordRunningMetricPort;
 import com.runiverse.running_session.application.running.port.out.RunningTrack;
@@ -56,6 +59,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -108,6 +112,8 @@ public class RunningFinisherTest {
     // 운영 설정 그대로 — 페널티 경계는 목표의 80%다
     private static final RunningFinishProperties PROPERTIES = new RunningFinishProperties(
             0.8, 10, 100, 60, 3.0);
+    // 저장이 매긴 번호 — 결과 이벤트가 그대로 싣는다
+    private static final CreatedRunningRecord CREATED = new CreatedRunningRecord(1_000_001L, Map.of(1, 1_000_003L));
 
     @Mock
     private LockRunningRoomPort lockRunningRoomPort;
@@ -126,6 +132,10 @@ public class RunningFinisherTest {
 
     @Mock
     private FinishRunningPlayerPort finishRunningPlayerPort;
+
+    // 본문 · 크기 검사는 어댑터 테스트가 본다 — 여기서는 언제 무엇을 넘기는지만 본다
+    @Mock
+    private PublishParticipantResultPort publishParticipantResultPort;
 
     @Mock
     private DeleteRunningTrackPort deleteRunningTrackPort;
@@ -164,6 +174,7 @@ public class RunningFinisherTest {
                         createRunningRecordPort, // CreateRunningRecordPort
                         existsRunningRecordPort, // ExistsRunningRecordPort
                         finishRunningPlayerPort, // FinishRunningPlayerPort
+                        publishParticipantResultPort, // PublishParticipantResultPort
                         deleteRunningTrackPort, // DeleteRunningTrackPort
                         liveRunningStatusChanger, // LiveRunningStatusChanger
                         PROPERTIES, // RunningFinishProperties
@@ -178,6 +189,7 @@ public class RunningFinisherTest {
         lenient().when(existsRunningRecordPort.existsInRoom(new RunningRoomId(ROOM_ID)))
                 .thenReturn(true);
         lenient().when(finishLeasePort.tryAcquire(anyLong(), any())).thenReturn(Optional.of(LEASE_TOKEN));
+        lenient().when(createRunningRecordPort.create(any())).thenReturn(CREATED);
     }
 
     // 진행 중인 참가 행 — 몸무게 · 프로필 사본은 진행 중일 때만 있다(D-97)
@@ -760,6 +772,103 @@ public class RunningFinisherTest {
             order.verify(createRunningRecordPort).create(any());
             order.verify(existsRunningRecordPort).existsInRoom(new RunningRoomId(ROOM_ID));
             order.verify(finishRunningPlayerPort).finish(any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("참가자 결과 발행 테스트 (14-3)")
+    class ResultPublishTest {
+
+        @Captor
+        private ArgumentCaptor<ParticipantResult> resultCaptor;
+
+        private ParticipantResult published() {
+            verify(publishParticipantResultPort).publish(resultCaptor.capture());
+            return resultCaptor.getValue();
+        }
+
+        @Test
+        @DisplayName("기록을 남기면 끝난 참가자 · 방과 함께 저장한 기록 · 번호 · 확정 시각을 싣는다")
+        void publishesResultWithRecord() {
+            // given
+            RunningRoom room = room(RunningRoomType.MATCH, TARGET);
+            givenRoom(room);
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then -> 확정 시각은 참가자 종료 시각과 같다(메인 사본의 created_at)
+            ParticipantResult result = published();
+            assertThat(result.room()).isSameAs(room);
+            assertThat(result.player()).isSameAs(me(room));
+            assertThat(result.player().getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+            assertThat(result.record()).hasValueSatisfying(finalized -> {
+                assertThat(finalized.record()).isSameAs(savedRecord());
+                assertThat(finalized.ids()).isEqualTo(CREATED);
+                assertThat(finalized.finalizedAt()).isEqualTo(me(room).getDeletedAt().orElseThrow());
+            });
+        }
+
+        @Test
+        @DisplayName("기록 최소 기준에 못 미치면 기록 없이 상태만 싣는다")
+        void publishesResultWithoutRecord() {
+            // given -> 50m라 기록을 만들지 않는다 — 업로드 · 날씨도 타지 않는다
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            given(loadRunningTrackPort.load(ROOM_ID, new UserId(USER_ID))).willReturn(track(51, 1.0));
+
+            // when
+            finish();
+
+            // then
+            assertThat(published().record()).isEmpty();
+            verify(createRunningRecordPort, never()).create(any());
+        }
+
+        @Test
+        @DisplayName("마지막 러너면 닫힌 방을 싣는다 — 참가자 종료 · 방 닫기를 저장한 뒤에 쓴다")
+        void publishesAfterClosingRoom() {
+            // given
+            RunningRoom room = room(RunningRoomType.MATCH, TARGET);
+            givenRoom(room);
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then
+            InOrder order = inOrder(finishRunningPlayerPort, publishParticipantResultPort);
+            order.verify(finishRunningPlayerPort).finish(room, me(room));
+            order.verify(publishParticipantResultPort).publish(any());
+            assertThat(published().room().getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+        }
+
+        @Test
+        @DisplayName("이미 끝난 참가자가 다시 보내면 결과를 다시 쓰지 않는다 — 첫 확정의 결과가 이미 나갔다")
+        void skipsRepeatedFinish() {
+            // given
+            givenRoom(room(RunningRoomType.MATCH, TARGET, 2, finished(RunningPlayerStatus.COMPLETED,
+                    RunningPlayerEndReason.COMPLETED, PAST.plusMinutes(20))));
+
+            // when
+            finish();
+
+            // then
+            verifyNoInteractions(publishParticipantResultPort);
+        }
+
+        @Test
+        @DisplayName("목표 미달로 미루면 결과를 쓰지 않는다")
+        void skipsPendingFinish() {
+            // given -> 약 1,400m
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            given(loadRunningTrackPort.load(ROOM_ID, new UserId(USER_ID))).willReturn(track(501, 2.8));
+
+            // when
+            finisher.finish(ROOM_ID, USER_ID, false);
+
+            // then
+            verifyNoInteractions(publishParticipantResultPort);
         }
     }
 
