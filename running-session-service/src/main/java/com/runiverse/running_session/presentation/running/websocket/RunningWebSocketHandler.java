@@ -6,6 +6,7 @@ import com.runiverse.running_session.application.running.command.session.Registe
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
+import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
@@ -14,6 +15,7 @@ import com.runiverse.running_session.application.running.port.in.GetRunningSnaps
 import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
+import com.runiverse.running_session.application.running.port.in.StartRunningComboUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
 import com.runiverse.running_session.application.running.port.in.UpdateRunningLocationUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
@@ -52,7 +54,7 @@ import java.util.List;
 
 // 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK · RUNNING_WAIT · RUNNING_START ·
 // RUNNING_LOCATION_UPDATE · RUNNING_PAUSE · RUNNING_RESUME을 받는다. RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119).
-// 콤보 · 끝내기는 그 기능과 함께 더한다
+// 끝내기는 그 기능과 함께 더한다. 콤보는 RUNNING_START에서 세우고 알림(RUNNING_COMBO_UPDATED)은 방 채널로 나간다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -76,6 +78,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     private final RemoveRunningSessionUsecase removeRunningSessionUsecase;
     private final ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
     private final UpdateRunningLocationUsecase updateRunningLocationUsecase;
+    private final StartRunningComboUsecase startRunningComboUsecase;
     private final RunningWebSocketProperties properties;
 
     @Override
@@ -184,6 +187,10 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
             // 스냅샷 뒤면 본인이 상태 없음(DISCONNECTED)으로 실린다. 다시 붙기면 상대 화면의 끊김도 여기서 풀린다(메인과 같다)
             changeLiveRunningStatusUsecase.handle(new ChangeLiveRunningStatusCommand(userId.value(),
                     request.runningRoomId(), result.targetDistanceMeters(), LiveRunningStatus.RUNNING));
+            // 등록 뒤에 세운다 — 먼저 세우면 자기가 만든 콤보의 알림을 놓친다.
+            // 스냅샷 전이다 — 뒤집히면 방금 붙은 콤보가 ack에서 빠져 다음 좌표 배치까지 화면이 빈다(메인과 같다)
+            startRunningComboUsecase.handle(new StartRunningComboCommand(
+                    request.runningRoomId(), userId.value()));
             snapshot = getRunningSnapshotUsecase.handle(
                     new GetRunningSnapshotQuery(userId.value(), request.runningRoomId()));
         } catch (BusinessException e) {
