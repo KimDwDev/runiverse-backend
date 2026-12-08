@@ -1,10 +1,14 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
+import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
+import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
+import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
+import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
@@ -24,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,8 +43,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -60,6 +67,10 @@ class RunningWebSocketHandlerTest {
     private StartRunningUsecase startRunningUsecase;
     @Mock
     private GetRunningSnapshotUsecase getRunningSnapshotUsecase;
+    @Mock
+    private RegisterRunningSessionUsecase registerRunningSessionUsecase;
+    @Mock
+    private RemoveRunningSessionUsecase removeRunningSessionUsecase;
 
     private Map<String, Object> attributes;
     private RunningWebSocketHandler handler;
@@ -67,6 +78,7 @@ class RunningWebSocketHandlerTest {
     @BeforeEach
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
+                registerRunningSessionUsecase, removeRunningSessionUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -143,7 +155,7 @@ class RunningWebSocketHandlerTest {
             // then
             assertThatError(captureSent(), "INVALID_REQUEST", "RUNNING_START");
         }
-        verifyNoInteractions(startRunningUsecase, getRunningSnapshotUsecase);
+        verifyNoInteractions(startRunningUsecase, getRunningSnapshotUsecase, registerRunningSessionUsecase);
     }
 
     @Test
@@ -175,6 +187,99 @@ class RunningWebSocketHandlerTest {
         assertThat(player.get("nickname")).isEqualTo("완두콩");
         assertThat(player.get("status")).isEqualTo("RUNNING");
         assertThat(attributes.get(RunningWebSocketHandler.RUNNING_ROOM_ID)).isEqualTo(ROOM_ID);
+        ArgumentCaptor<RegisterRunningSessionCommand> registered =
+                ArgumentCaptor.forClass(RegisterRunningSessionCommand.class);
+        verify(registerRunningSessionUsecase).handle(registered.capture());
+        assertThat(registered.getValue().userId()).isEqualTo(USER_ID);
+        assertThat(registered.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(registered.getValue().connection().id()).isEqualTo("session-1");
+    }
+
+    @Test
+    @DisplayName("같은 소켓이 RUNNING_START를 다시 보내면 같은 연결로 등록해 자기를 밀어내지 않는다")
+    void resendRegistersSameConnection() throws Exception {
+        // given
+        givenStartSucceeds();
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then -> 등록 시각도 처음 것 그대로다
+        ArgumentCaptor<RegisterRunningSessionCommand> registered =
+                ArgumentCaptor.forClass(RegisterRunningSessionCommand.class);
+        verify(registerRunningSessionUsecase, times(2)).handle(registered.capture());
+        assertThat(registered.getAllValues().get(1).connection())
+                .isSameAs(registered.getAllValues().get(0).connection());
+    }
+
+    @Test
+    @DisplayName("소켓이 닫히면 등록한 그 연결 객체로 연결표에서 뺀다")
+    void removesRegisteredConnectionOnClose() throws Exception {
+        // given
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        ArgumentCaptor<RegisterRunningSessionCommand> registered =
+                ArgumentCaptor.forClass(RegisterRunningSessionCommand.class);
+        verify(registerRunningSessionUsecase).handle(registered.capture());
+
+        // when
+        handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+
+        // then -> 다른 객체면 연결표의 값 비교가 실패해 명부에 유령이 남는다
+        ArgumentCaptor<RemoveRunningSessionCommand> removed =
+                ArgumentCaptor.forClass(RemoveRunningSessionCommand.class);
+        verify(removeRunningSessionUsecase).handle(removed.capture());
+        assertThat(removed.getValue().userId()).isEqualTo(USER_ID);
+        assertThat(removed.getValue().connection()).isSameAs(registered.getValue().connection());
+    }
+
+    @Test
+    @DisplayName("RUNNING_START 전에 닫힌 소켓은 뺄 연결 없이 넘긴다")
+    void closeBeforeStartHasNoConnection() {
+        // when
+        handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+
+        // then
+        verify(removeRunningSessionUsecase).handle(new RemoveRunningSessionCommand(USER_ID, null));
+    }
+
+    @Test
+    @DisplayName("시작이 거절되면 연결을 등록하지 않는다 — 다른 연결을 밀어내지 않는다")
+    void rejectedStartDoesNotRegister() throws Exception {
+        // given
+        given(startRunningUsecase.handle(any())).willThrow(new NotRoomPlayerException());
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then
+        verifyNoInteractions(registerRunningSessionUsecase);
+        assertThat(attributes).doesNotContainKey("runningConnection");
+    }
+
+    @Test
+    @DisplayName("등록에서 Redis가 닿지 않으면 RUNNING_SESSION_UNAVAILABLE이고 방을 새기지 않는다")
+    void registerFailureIsUnavailable() throws Exception {
+        // given
+        givenStartSucceeds();
+        willThrow(new RunningSessionUnavailableException()).given(registerRunningSessionUsecase).handle(any());
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then -> 앱이 다시 보내면 다시 등록한다
+        assertThatError(captureSent(), "RUNNING_SESSION_UNAVAILABLE", "RUNNING_START");
+        verify(getRunningSnapshotUsecase, never()).handle(any());
+        assertThat(attributes).doesNotContainKey(RunningWebSocketHandler.RUNNING_ROOM_ID);
+    }
+
+    private void givenStartSucceeds() {
+        given(startRunningUsecase.handle(new StartRunningCommand(USER_ID, ROOM_ID)))
+                .willReturn(new StartRunningResult(ROOM_ID, 5000));
+        given(getRunningSnapshotUsecase.handle(new GetRunningSnapshotQuery(USER_ID, ROOM_ID)))
+                .willReturn(new GetRunningSnapshotResult(ROOM_ID, LocalDateTime.of(2026, 12, 8, 20, 0), 5000,
+                        0L, 0, List.of(), List.of()));
     }
 
     @Test
