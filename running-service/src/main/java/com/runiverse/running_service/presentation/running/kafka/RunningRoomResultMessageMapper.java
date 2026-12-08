@@ -18,6 +18,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -91,7 +92,8 @@ public class RunningRoomResultMessageMapper {
 
         ParticipantResult result = new ParticipantResult(roomId, userId, message.runningPlayerId(), endReason,
                 finalStatus, toLocal(message.cooldownUntil()), replica, roomStatus, toLocal(room.closedAt()));
-        return new ApplyParticipantResultCommand(record.topic(), eventId, result, participantSummary(result));
+        return new ApplyParticipantResultCommand(record.topic(), eventId, result, participantSummary(result),
+                occurredAt(record));
     }
 
     public ApplyRoomCombosCommand toCommand(ConsumerRecord<String, String> record, RoomCombosMessage message) {
@@ -113,7 +115,13 @@ public class RunningRoomResultMessageMapper {
         summary.put("running_room_id", roomId.value());
         summary.put("combo_count", combos.size());
         return new ApplyRoomCombosCommand(record.topic(), eventId, roomId, combos,
-                jsonMapper.writeValueAsString(summary));
+                jsonMapper.writeValueAsString(summary), occurredAt(record));
+    }
+
+    // 세션 커넥터는 아웃박스 행 시각을 레코드 시각으로 쓴다(platform 「러닝 DB CDC」) — 러닝 DB 커밋 시각에 가깝다.
+    // 시각이 없는 레코드(-1)는 반영 지연을 재지 않는다
+    private static Instant occurredAt(ConsumerRecord<String, String> record) {
+        return record.timestamp() < 0 ? null : Instant.ofEpochMilli(record.timestamp());
     }
 
     private static String eventId(ConsumerRecord<String, String> record) {

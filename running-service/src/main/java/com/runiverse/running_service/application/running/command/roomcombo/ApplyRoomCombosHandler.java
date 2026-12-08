@@ -2,8 +2,10 @@ package com.runiverse.running_service.application.running.command.roomcombo;
 
 import com.runiverse.running_service.application.common.port.out.RecordInboxEventPort;
 import com.runiverse.running_service.application.running.common.PolylineDecoder;
+import com.runiverse.running_service.application.running.common.ReplicaLagRecorder;
 import com.runiverse.running_service.application.running.exception.RunningResultNotApplicableException;
 import com.runiverse.running_service.application.running.port.in.ApplyRoomCombosUsecase;
+import com.runiverse.running_service.application.running.port.out.ReplicaEvent;
 import com.runiverse.running_service.application.running.port.out.RunningComboReplica;
 import com.runiverse.running_service.application.running.port.out.SaveRunningComboReplicaPort;
 import lombok.RequiredArgsConstructor;
@@ -20,12 +22,14 @@ public class ApplyRoomCombosHandler implements ApplyRoomCombosUsecase {
 
     private final RecordInboxEventPort recordInboxEventPort;
     private final SaveRunningComboReplicaPort saveRunningComboReplicaPort;
+    private final ReplicaLagRecorder replicaLagRecorder;
 
     @Override
     @Transactional
     public void handle(ApplyRoomCombosCommand command) {
         long roomId = command.runningRoomId().value();
-        // 쓸 수 없는 메시지는 inbox에 남기기 전에 거른다 — 예외가 나면 트랜잭션째 롤백되지만 순서를 읽기 쉽게
+        // 쓸 수 없는 메시지는 inbox에 남기기 전에 거른다 — 예외가 나면 트랜잭션째 롤백되지만 순서를 읽기 쉽게.
+        // 계약 위반이라 반영 지연에도 넣지 않는다(보관 알람이 본다)
         command.combos().forEach(combo -> validateRoute(combo, roomId));
         // 같은 이벤트가 다시 오면 여기서 끝난다. 새 id로 다시 온 같은 콤보는 자연키가 거른다
         if (!recordInboxEventPort.recordIfAbsent(command.topic(), command.eventId(), String.valueOf(roomId),
@@ -34,6 +38,8 @@ public class ApplyRoomCombosHandler implements ApplyRoomCombosUsecase {
                     roomId, command.eventId());
             return;
         }
+        // 반영 지연은 트랜잭션이 끝난 뒤 남긴다 — 넣다가 롤백되면 실패로 센다
+        replicaLagRecorder.recordOnCompletion(ReplicaEvent.ROOM_COMBOS, command.occurredAt());
         saveRunningComboReplicaPort.insertIfAbsent(command.runningRoomId(), command.combos());
         log.info("[러닝] 방 콤보 반영 성공 - roomId={}, itemCount={}", roomId, command.combos().size());
     }

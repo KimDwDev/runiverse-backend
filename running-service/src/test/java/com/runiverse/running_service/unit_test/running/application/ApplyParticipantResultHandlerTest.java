@@ -12,6 +12,7 @@ import com.runiverse.running_service.application.running.exception.RunningResult
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
+import com.runiverse.running_service.application.running.common.ReplicaLagRecorder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +20,8 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -32,12 +35,15 @@ class ApplyParticipantResultHandlerTest {
 
     private static final String TOPIC = "test.running-room.result";
     private static final String EVENT_ID = "01a1ee0f-4fee-7741-a7b1-7eeb86bb36b0";
+    private static final Instant OCCURRED_AT = Instant.parse("2026-12-01T12:42:10Z");
     private static final String SUMMARY = "{\"running_room_id\":125}";
 
     @Mock
     private RecordInboxEventPort recordInboxEventPort;
     @Mock
     private ParticipantResultApplier participantResultApplier;
+    @Mock
+    private ReplicaLagRecorder replicaLagRecorder;
 
     @InjectMocks
     private ApplyParticipantResultHandler handler;
@@ -53,7 +59,7 @@ class ApplyParticipantResultHandlerTest {
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(true);
 
         // when
-        handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY));
+        handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY, OCCURRED_AT));
 
         // then
         InOrder order = inOrder(recordInboxEventPort, participantResultApplier);
@@ -68,7 +74,7 @@ class ApplyParticipantResultHandlerTest {
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(false);
 
         // when
-        handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY));
+        handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY, OCCURRED_AT));
 
         // then
         verifyNoInteractions(participantResultApplier);
@@ -82,7 +88,8 @@ class ApplyParticipantResultHandlerTest {
         willThrow(new RunningResultNotApplicableException("참가 행이 없다")).given(participantResultApplier).apply(result);
 
         // when & then
-        assertThatThrownBy(() -> handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY)))
+        assertThatThrownBy(() -> handler.handle(
+                new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY, OCCURRED_AT)))
                 .isInstanceOf(RunningResultNotApplicableException.class);
     }
 }

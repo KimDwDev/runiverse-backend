@@ -9,6 +9,7 @@ import com.runiverse.running_service.application.running.port.out.RunningComboRe
 import com.runiverse.running_service.application.running.port.out.SaveRunningComboReplicaPort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
+import com.runiverse.running_service.application.running.common.ReplicaLagRecorder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +18,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -32,6 +34,7 @@ class ApplyRoomCombosHandlerTest {
 
     private static final String TOPIC = "test.running-room.result";
     private static final String EVENT_ID = "01a1ee0f-4fee-7741-a7b1-7eeb86bb36b2";
+    private static final Instant OCCURRED_AT = Instant.parse("2026-12-01T12:42:10Z");
     private static final String SUMMARY = "{\"running_room_id\":125,\"combo_count\":1}";
     private static final RunningRoomId ROOM_ID = new RunningRoomId(125L);
     // Google 예제 — 점 3개
@@ -42,6 +45,8 @@ class ApplyRoomCombosHandlerTest {
     private RecordInboxEventPort recordInboxEventPort;
     @Mock
     private SaveRunningComboReplicaPort saveRunningComboReplicaPort;
+    @Mock
+    private ReplicaLagRecorder replicaLagRecorder;
 
     @InjectMocks
     private ApplyRoomCombosHandler handler;
@@ -54,7 +59,7 @@ class ApplyRoomCombosHandlerTest {
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(true);
 
         // when
-        handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID, combos, SUMMARY));
+        handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID, combos, SUMMARY, OCCURRED_AT));
 
         // then
         InOrder order = inOrder(recordInboxEventPort, saveRunningComboReplicaPort);
@@ -70,7 +75,7 @@ class ApplyRoomCombosHandlerTest {
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(true);
 
         // when
-        handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID, combos, SUMMARY));
+        handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID, combos, SUMMARY, OCCURRED_AT));
 
         // then
         verify(saveRunningComboReplicaPort).insertIfAbsent(ROOM_ID, combos);
@@ -84,7 +89,7 @@ class ApplyRoomCombosHandlerTest {
 
         // when
         handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID,
-                List.of(combo(3, THREE_POINTS, null)), SUMMARY));
+                List.of(combo(3, THREE_POINTS, null)), SUMMARY, OCCURRED_AT));
 
         // then
         verifyNoInteractions(saveRunningComboReplicaPort);
@@ -99,7 +104,7 @@ class ApplyRoomCombosHandlerTest {
 
         // when & then
         assertThatThrownBy(() -> handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID, combos,
-                SUMMARY)))
+                SUMMARY, OCCURRED_AT)))
                 .isInstanceOf(RunningResultNotApplicableException.class)
                 .hasMessageContaining("comboCount=4")
                 .hasMessageContaining("pointCount=3");

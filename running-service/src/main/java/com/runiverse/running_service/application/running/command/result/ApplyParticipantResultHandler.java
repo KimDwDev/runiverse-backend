@@ -3,7 +3,9 @@ package com.runiverse.running_service.application.running.command.result;
 import com.runiverse.running_service.application.common.port.out.RecordInboxEventPort;
 import com.runiverse.running_service.application.running.common.ParticipantResult;
 import com.runiverse.running_service.application.running.common.ParticipantResultApplier;
+import com.runiverse.running_service.application.running.common.ReplicaLagRecorder;
 import com.runiverse.running_service.application.running.port.in.ApplyParticipantResultUsecase;
+import com.runiverse.running_service.application.running.port.out.ReplicaEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -18,6 +20,7 @@ public class ApplyParticipantResultHandler implements ApplyParticipantResultUsec
 
     private final RecordInboxEventPort recordInboxEventPort;
     private final ParticipantResultApplier participantResultApplier;
+    private final ReplicaLagRecorder replicaLagRecorder;
 
     @Override
     @Transactional
@@ -30,6 +33,8 @@ public class ApplyParticipantResultHandler implements ApplyParticipantResultUsec
                     result.runningRoomId().value(), result.userId().value(), command.eventId());
             return;
         }
+        // 2. 반영 지연은 트랜잭션이 끝난 뒤 남긴다 — 반영이 실패해 롤백되면 실패로 센다
+        replicaLagRecorder.recordOnCompletion(ReplicaEvent.PARTICIPANT_RESULT, command.occurredAt());
         participantResultApplier.apply(result);
     }
 }

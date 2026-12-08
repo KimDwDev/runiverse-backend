@@ -14,6 +14,7 @@ import com.runiverse.running_service.application.running.command.roomcombo.Apply
 import com.runiverse.running_service.application.running.common.ParticipantEndReason;
 import com.runiverse.running_service.application.running.common.ParticipantResult;
 import com.runiverse.running_service.application.running.common.ParticipantResultApplier;
+import com.runiverse.running_service.application.running.common.ReplicaLagRecorder;
 import com.runiverse.running_service.application.running.common.ResultRoomStatus;
 import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
 import com.runiverse.running_service.application.running.exception.RunningResultNotApplicableException;
@@ -307,7 +308,7 @@ class RunningRoomResultListenerTest {
                 .willReturn(true);
 
         // when
-        new ApplyRoomCombosHandler(recordInboxEventPort, saveRunningComboReplicaPort).handle(command);
+        new ApplyRoomCombosHandler(recordInboxEventPort, saveRunningComboReplicaPort, mock(ReplicaLagRecorder.class)).handle(command);
 
         // then
         verify(saveRunningComboReplicaPort).insertIfAbsent(command.runningRoomId(), command.combos());
