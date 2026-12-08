@@ -26,7 +26,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(
         name = "scheduled_jobs",
-        // 한 대상·종류·시각의 예약은 하나 — 같은 확정을 두 번 받아도 DB가 막는다
+        // 한 대상·종류·시각의 예약은 하나 — 같은 확정을 두 번 받아도 DB가 막는다.
+        // 끝나지 않은 작업을 다시 걸면 다음 시각으로 새 행이 생긴다(강제 종료, D-83)
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_scheduled_job", columnNames = {"job_type", "target_id", "execute_at"}),
         // 부팅 복구는 미실행분만 읽는다. is_sent가 선두라 끝난 대다수를 인덱스에서 배제한다
@@ -64,5 +65,11 @@ public class ScheduledJobJpaEntity extends BaseCreatedAtEntity {
     public static ScheduledJobJpaEntity create(ScheduledJobType jobType, String targetId,
                                                LocalDateTime executeAt) {
         return new ScheduledJobJpaEntity(jobType, targetId, executeAt);
+    }
+
+    // 실행 선점(RunScheduledJobHandler) — 잠근 행에만 부른다
+    public void changeSent(boolean sent, LocalDateTime sentAt) {
+        this.sent = sent;
+        this.sentAt = sentAt;
     }
 }
