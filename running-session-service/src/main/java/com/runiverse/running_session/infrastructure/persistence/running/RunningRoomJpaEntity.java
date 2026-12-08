@@ -98,4 +98,9 @@ public class RunningRoomJpaEntity extends BaseTimeEntity {
                 targetDistance, maxPlayerCount, currentPlayerCount,
                 leaveCooldownSeconds, earlyFinishCooldownSeconds);
     }
+
+    // 상태만 바꾼다 — 전이 규칙은 도메인이 지켰다. 닫힌 시각은 끝내기 · 강제 종료가 함께 쓴다(M3)
+    public void changeStatus(RunningRoomStatus status) {
+        this.status = status;
+    }
 }

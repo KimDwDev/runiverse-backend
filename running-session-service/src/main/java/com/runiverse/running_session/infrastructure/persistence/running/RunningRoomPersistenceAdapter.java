@@ -1,8 +1,10 @@
 package com.runiverse.running_session.infrastructure.persistence.running;
 
 import com.runiverse.running_session.application.running.port.out.LoadRoomsOfActivePlayerPort;
+import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.SaveConfirmedRoomPort;
 import com.runiverse.running_session.application.running.port.out.UpdatePlayerProfilePort;
+import com.runiverse.running_session.application.running.port.out.UpdateRunningStatusPort;
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.domain.running.metric.vo.Distance;
 import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
@@ -10,6 +12,7 @@ import com.runiverse.running_session.domain.running.player.vo.Weight;
 import com.runiverse.running_session.domain.running.room.RoomPlayer;
 import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.RunningRoom.PlayerDraft;
+import com.runiverse.running_session.domain.running.room.vo.RunningRoomId;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -18,13 +21,15 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 // 러닝방 · 참가 행 — 방과 참가자를 한 애그리거트로 읽고 쓴다
 @Component
 @RequiredArgsConstructor
 public class RunningRoomPersistenceAdapter
-        implements SaveConfirmedRoomPort, LoadRoomsOfActivePlayerPort, UpdatePlayerProfilePort {
+        implements SaveConfirmedRoomPort, LoadRoomsOfActivePlayerPort, UpdatePlayerProfilePort,
+        LockRunningRoomPort, UpdateRunningStatusPort {
 
     // 번호는 메인 것이라 PK 충돌이 곧 '이미 있는 방'이다. 충돌을 예외로 받으면 그 트랜잭션(inbox 기록)을 더 쓸 수 없어
     // ON CONFLICT로 넘긴다. 저장 시각은 JVM 타임존 값을 넣는다 — SQL now()는 DB 세션 타임존이다
@@ -94,13 +99,7 @@ public class RunningRoomPersistenceAdapter
                 .setParameter("roomIds", roomIds)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList();
-        Map<Long, List<RunningPlayerJpaEntity>> playersByRoom = entityManager.createQuery("""
-                        select p from RunningPlayerJpaEntity p
-                        where p.room.runningRoomId in :roomIds
-                        order by p.runningPlayerId
-                        """, RunningPlayerJpaEntity.class)
-                .setParameter("roomIds", roomIds)
-                .getResultStream()
+        Map<Long, List<RunningPlayerJpaEntity>> playersByRoom = loadPlayers(roomIds).stream()
                 .collect(Collectors.groupingBy(player -> player.getRoom().getRunningRoomId()));
         return rooms.stream()
                 .map(room -> toDomain(room, playersByRoom.getOrDefault(room.getRunningRoomId(), List.of())))
@@ -113,6 +112,36 @@ public class RunningRoomPersistenceAdapter
         // 바로 앞의 loadForUpdate가 영속성 컨텍스트에 올려 둔 행이다 — 변경 감지로 저장된다
         entityManager.find(RunningPlayerJpaEntity.class, player.getRunningPlayerId().value())
                 .changeProfile(profile.nickname(), profile.getProfileImageKey().orElse(null));
+    }
+
+    @Override
+    public Optional<RunningRoom> lockById(RunningRoomId runningRoomId) {
+        RunningRoomJpaEntity room = entityManager.find(RunningRoomJpaEntity.class, runningRoomId.value(),
+                LockModeType.PESSIMISTIC_WRITE);
+        if (room == null) {
+            return Optional.empty();
+        }
+        return Optional.of(toDomain(room, loadPlayers(List.of(room.getRunningRoomId()))));
+    }
+
+    @Override
+    public void updateStatus(RunningRoom room, RoomPlayer player) {
+        // 바로 앞의 lockById가 영속성 컨텍스트에 올려 둔 행이다 — 변경 감지로 저장된다
+        entityManager.find(RunningRoomJpaEntity.class, room.getRunningRoomId().value())
+                .changeStatus(room.getStatus());
+        entityManager.find(RunningPlayerJpaEntity.class, player.getRunningPlayerId().value())
+                .changeStatus(player.getStatus());
+    }
+
+    private List<RunningPlayerJpaEntity> loadPlayers(List<Long> roomIds) {
+        return entityManager.createQuery("""
+                        select p from RunningPlayerJpaEntity p
+                        where p.room.runningRoomId in :roomIds
+                        order by p.runningPlayerId
+                        """, RunningPlayerJpaEntity.class)
+                .setParameter("roomIds", roomIds)
+                .getResultStream()
+                .toList();
     }
 
     private static RunningRoom toDomain(RunningRoomJpaEntity room, List<RunningPlayerJpaEntity> players) {

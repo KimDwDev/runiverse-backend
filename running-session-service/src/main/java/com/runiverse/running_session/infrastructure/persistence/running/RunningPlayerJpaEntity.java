@@ -108,4 +108,9 @@ public class RunningPlayerJpaEntity extends BaseTimeEntity {
         this.nickname = nickname;
         this.profileImageKey = profileImageKey;
     }
+
+    // 상태만 바꾼다 — 전이 규칙은 도메인이 지켰다
+    public void changeStatus(RunningPlayerStatus status) {
+        this.status = status;
+    }
 }
