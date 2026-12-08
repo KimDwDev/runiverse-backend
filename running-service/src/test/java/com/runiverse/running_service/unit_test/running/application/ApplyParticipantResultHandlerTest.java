@@ -9,6 +9,7 @@ import com.runiverse.running_service.application.running.common.ParticipantResul
 import com.runiverse.running_service.application.running.common.ParticipantResultApplier;
 import com.runiverse.running_service.application.running.common.ResultRoomStatus;
 import com.runiverse.running_service.application.running.exception.RunningResultNotApplicableException;
+import com.runiverse.running_service.application.running.port.out.ReplicaEvent;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
@@ -53,7 +54,7 @@ class ApplyParticipantResultHandlerTest {
             RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, ResultRoomStatus.IN_PROGRESS, null);
 
     @Test
-    @DisplayName("처음 받은 결과면 방 번호를 대상으로 요약을 inbox에 남긴 뒤 반영한다")
+    @DisplayName("처음 받은 결과면 방 번호를 대상으로 요약을 inbox에 남기고, 반영 지연을 걸어 둔 뒤 반영한다")
     void appliesFirstEvent() {
         // given
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(true);
@@ -62,13 +63,14 @@ class ApplyParticipantResultHandlerTest {
         handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY, OCCURRED_AT));
 
         // then
-        InOrder order = inOrder(recordInboxEventPort, participantResultApplier);
+        InOrder order = inOrder(recordInboxEventPort, replicaLagRecorder, participantResultApplier);
         order.verify(recordInboxEventPort).recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY);
+        order.verify(replicaLagRecorder).recordOnCompletion(ReplicaEvent.PARTICIPANT_RESULT, OCCURRED_AT);
         order.verify(participantResultApplier).apply(result);
     }
 
     @Test
-    @DisplayName("이미 처리한 이벤트면 반영하지 않는다")
+    @DisplayName("이미 처리한 이벤트면 반영하지 않고 반영 지연도 남기지 않는다")
     void skipsDuplicateEvent() {
         // given
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(false);
@@ -77,7 +79,7 @@ class ApplyParticipantResultHandlerTest {
         handler.handle(new ApplyParticipantResultCommand(TOPIC, EVENT_ID, result, SUMMARY, OCCURRED_AT));
 
         // then
-        verifyNoInteractions(participantResultApplier);
+        verifyNoInteractions(participantResultApplier, replicaLagRecorder);
     }
 
     @Test

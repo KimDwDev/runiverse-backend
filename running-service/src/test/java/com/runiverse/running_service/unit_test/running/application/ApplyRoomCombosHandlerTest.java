@@ -5,6 +5,7 @@ import com.runiverse.running_service.application.common.port.out.RecordInboxEven
 import com.runiverse.running_service.application.running.command.roomcombo.ApplyRoomCombosCommand;
 import com.runiverse.running_service.application.running.command.roomcombo.ApplyRoomCombosHandler;
 import com.runiverse.running_service.application.running.exception.RunningResultNotApplicableException;
+import com.runiverse.running_service.application.running.port.out.ReplicaEvent;
 import com.runiverse.running_service.application.running.port.out.RunningComboReplica;
 import com.runiverse.running_service.application.running.port.out.SaveRunningComboReplicaPort;
 import com.runiverse.running_service.domain.common.vo.UserId;
@@ -62,8 +63,9 @@ class ApplyRoomCombosHandlerTest {
         handler.handle(new ApplyRoomCombosCommand(TOPIC, EVENT_ID, ROOM_ID, combos, SUMMARY, OCCURRED_AT));
 
         // then
-        InOrder order = inOrder(recordInboxEventPort, saveRunningComboReplicaPort);
+        InOrder order = inOrder(recordInboxEventPort, replicaLagRecorder, saveRunningComboReplicaPort);
         order.verify(recordInboxEventPort).recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY);
+        order.verify(replicaLagRecorder).recordOnCompletion(ReplicaEvent.ROOM_COMBOS, OCCURRED_AT);
         order.verify(saveRunningComboReplicaPort).insertIfAbsent(ROOM_ID, combos);
     }
 
@@ -82,7 +84,7 @@ class ApplyRoomCombosHandlerTest {
     }
 
     @Test
-    @DisplayName("이미 처리한 이벤트면 넣지 않는다")
+    @DisplayName("이미 처리한 이벤트면 넣지 않고 반영 지연도 남기지 않는다")
     void skipsDuplicateEvent() {
         // given
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, "125", SUMMARY)).willReturn(false);
@@ -92,7 +94,7 @@ class ApplyRoomCombosHandlerTest {
                 List.of(combo(3, THREE_POINTS, null)), SUMMARY, OCCURRED_AT));
 
         // then
-        verifyNoInteractions(saveRunningComboReplicaPort);
+        verifyNoInteractions(saveRunningComboReplicaPort, replicaLagRecorder);
     }
 
     @Test
@@ -108,7 +110,7 @@ class ApplyRoomCombosHandlerTest {
                 .isInstanceOf(RunningResultNotApplicableException.class)
                 .hasMessageContaining("comboCount=4")
                 .hasMessageContaining("pointCount=3");
-        verifyNoInteractions(recordInboxEventPort, saveRunningComboReplicaPort);
+        verifyNoInteractions(recordInboxEventPort, saveRunningComboReplicaPort, replicaLagRecorder);
     }
 
     private static RunningComboReplica combo(int comboCount, String firstPolyline, String secondPolyline) {

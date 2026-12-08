@@ -34,6 +34,7 @@ import com.runiverse.running_service.presentation.running.kafka.RunningRoomResul
 import com.runiverse.running_service.support.ContractFixtures;
 import com.runiverse.running_service.support.ContractFixtures.Fixture;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.record.TimestampType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +54,7 @@ import tools.jackson.databind.node.NullNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.TimeZone;
@@ -444,6 +446,38 @@ class RunningRoomResultListenerTest {
         assertThatThrownBy(() -> listener.onMessage(record))
                 .isInstanceOf(InvalidRunningRoomResultMessageException.class);
         verifyNoInteractions(applyParticipantResultUsecase, applyRoomCombosUsecase);
+    }
+
+    @Test
+    @DisplayName("레코드 시각을 반영 지연의 시작으로 넘긴다 — 결과 · 콤보 모두")
+    void passesRecordTimestampAsOccurredAt() {
+        // given
+        long timestamp = Instant.parse("2026-12-01T12:42:10Z").toEpochMilli();
+
+        // when
+        listener.onMessage(withTimestamp(RESULT.record(ENV), timestamp));
+        listener.onMessage(withTimestamp(COMBOS.record(ENV), timestamp));
+
+        // then
+        assertThat(capturedResult().occurredAt()).isEqualTo(Instant.ofEpochMilli(timestamp));
+        assertThat(capturedCombos().occurredAt()).isEqualTo(Instant.ofEpochMilli(timestamp));
+    }
+
+    @Test
+    @DisplayName("레코드 시각이 없으면(-1) 반영 지연의 시작을 비운다 — 반영은 그대로 한다")
+    void leavesOccurredAtEmptyWithoutTimestamp() {
+        // when
+        listener.onMessage(RESULT.record(ENV));
+        listener.onMessage(COMBOS.record(ENV));
+
+        // then
+        assertThat(capturedResult().occurredAt()).isNull();
+        assertThat(capturedCombos().occurredAt()).isNull();
+    }
+
+    private static ConsumerRecord<String, String> withTimestamp(ConsumerRecord<String, String> record, long timestamp) {
+        return new ConsumerRecord<>(record.topic(), record.partition(), record.offset(), timestamp,
+                TimestampType.CREATE_TIME, -1, -1, record.key(), record.value(), record.headers(), Optional.empty());
     }
 
     private ApplyParticipantResultCommand capturedResult() {
