@@ -117,6 +117,7 @@ running-service ──INSERT──▶ Postgres
 - **스냅샷은 하지 않는다(`snapshot.mode=no_data`)** — 슬롯을 만든 뒤 들어온 행만 보낸다. 그래서 새 환경에서는 **커넥터를 먼저 붙이고 아웃박스 코드를 배포한다** — 반대면 그 사이 카드의 음악 요청이 나가지 않는다.
 - `tombstones.on.delete=false`.
 - 프로듀서 중복 방지는 Connect 워커 설정에서 켠다([kafka.md](kafka.md) 「보내는 쪽은 중복 방지를 켠다」).
+- **러닝 DB 커넥터만 압축 · 요청 한도를 커넥터에서 덮어쓴다** — `producer.override.compression.type=zstd`, `producer.override.max.request.size=8388608`. 참가자 결과(구간 배열)가 1 MB를 넘을 수 있어서다(D-120). 메인 아웃박스 커넥터는 기본값이다.
 
 ## Kafka Connect
 
