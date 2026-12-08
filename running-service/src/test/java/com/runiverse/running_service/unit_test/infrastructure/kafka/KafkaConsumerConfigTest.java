@@ -31,6 +31,7 @@ import org.springframework.data.redis.RedisSystemException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.kafka.listener.RecordInterceptor;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
 
@@ -59,6 +60,7 @@ class KafkaConsumerConfigTest {
             + "username=\"%s\" password=\"%s\";";
 
     private static final KafkaNamingProperties NAMING = new KafkaNamingProperties(KafkaNamingProperties.Env.DEV);
+    private static final String MESSAGES = "runiverse.kafka.messages";
 
     @TempDir
     Path tempDir;
@@ -240,6 +242,7 @@ class KafkaConsumerConfigTest {
         // then
         assertThat(recovered).isTrue();
         verify(archiveAdapter).archive(same((ConsumerRecord<String, String>) record), same(cause));
+        assertThat(failures("running", "running-room.result", "ARCHIVED")).isEqualTo(1.0);
     }
 
     @Test
@@ -252,6 +255,7 @@ class KafkaConsumerConfigTest {
         // then
         assertThat(recovered).isTrue();
         verify(archiveAdapter, never()).archive(any(), any());
+        assertThat(failures("recordcard", "record-card.music.generated", "SKIPPED")).isEqualTo(1.0);
     }
 
     @Test
@@ -267,6 +271,8 @@ class KafkaConsumerConfigTest {
         // then
         assertThat(recovered).isFalse();
         verify(archiveAdapter, never()).archive(any(), any());
+        // 다시 받는 동안은 세지 않는다 — 마지막 결과로 한 번만 센다
+        assertThat(registry.find(MESSAGES).counters()).isEmpty();
     }
 
     @Test
@@ -282,6 +288,26 @@ class KafkaConsumerConfigTest {
 
         // then — false면 오프셋을 커밋하지 않고 같은 메시지를 다시 받는다
         assertThat(recovered).isFalse();
+        assertThat(registry.find(MESSAGES).counters()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("리스너가 예외 없이 끝낸 메시지는 가로채기 빈이 성공으로 센다")
+    void countsSuccessThroughInterceptor() throws IOException {
+        // given
+        RecordInterceptor<Object, Object> interceptor = config().kafkaMessageMetricsInterceptor();
+
+        // when
+        interceptor.success((ConsumerRecord<Object, Object>) resultRecord(), mock(Consumer.class));
+
+        // then
+        assertThat(registry.get(MESSAGES).tag("result", "success").tag("reason", "none").counter().count())
+                .isEqualTo(1.0);
+    }
+
+    private double failures(String domain, String event, String reason) {
+        return registry.get(MESSAGES).tag("domain", domain).tag("event", event).tag("result", "failure")
+                .tag("reason", reason).counter().count();
     }
 
     private static ConsumerRecord<?, ?> resultRecord() {
@@ -298,9 +324,12 @@ class KafkaConsumerConfigTest {
     }
 
     private DefaultErrorHandler handler() throws IOException {
-        KafkaConsumerConfig config = new KafkaConsumerConfig(
-                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()), NAMING, archiveAdapter, registry);
-        return (DefaultErrorHandler) config.kafkaErrorHandler();
+        return (DefaultErrorHandler) config().kafkaErrorHandler();
+    }
+
+    private KafkaConsumerConfig config() throws IOException {
+        return new KafkaConsumerConfig(properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()),
+                NAMING, archiveAdapter, registry);
     }
 
     private static MessageListenerContainer runningContainer() {
