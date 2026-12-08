@@ -78,6 +78,26 @@ public class RoomPlayer {
         this.status = status.transitionTo(RunningPlayerStatus.RUNNING);
     }
 
+    // 끝내기 — 목표를 채웠거나 목표 없는 솔로다. 끝난 참가는 프로필 · 몸무게를 남기지 않는다(D-97)
+    void complete(RunningPlayerEndReason endReason, LocalDateTime finishedAt) {
+        end(RunningPlayerStatus.COMPLETED, endReason, null, finishedAt);
+    }
+
+    // 끝내기 — 목표에 못 미쳐 끝냈다. 페널티면 쿨다운이 끝나는 절대 시각을 남긴다 — 결과를 다시 보내도 같은 값이다(D-103)
+    void leaveRunning(LocalDateTime cooldownUntil, LocalDateTime finishedAt) {
+        end(status.leaveWith(cooldownUntil != null), RunningPlayerEndReason.EARLY_FINISH, cooldownUntil, finishedAt);
+    }
+
+    private void end(RunningPlayerStatus next, RunningPlayerEndReason endReason, LocalDateTime cooldownUntil,
+                     LocalDateTime finishedAt) {
+        this.status = status.transitionTo(next);
+        this.endReason = endReason;
+        this.cooldownUntil = cooldownUntil;
+        this.deletedAt = finishedAt;
+        this.profile = null;
+        this.weight = null;
+    }
+
     public boolean isActive() {
         return deletedAt == null;
     }

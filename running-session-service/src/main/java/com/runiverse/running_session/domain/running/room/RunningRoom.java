@@ -33,7 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 // 확정 뒤 방 — 방 확정(14-1)으로만 태어난다. 메인 RunningRoom의 모집 규칙(합류 · 초대 · 평균 페이스)은 없고,
-// 참가자를 자식으로 갖는다. 태어나기 · 프로필 사본 바꾸기 · 시작을 한다 — 이탈 · 끝내기는 M3에서 더한다
+// 참가자를 자식으로 갖는다. 태어나기 · 프로필 사본 바꾸기 · 시작 · 끝내기 · 방 닫기를 한다 — 이탈은 M3에서 더한다
 @Getter
 public class RunningRoom {
 
@@ -48,6 +48,9 @@ public class RunningRoom {
                               RunningPlayerEndReason endReason, LocalDateTime cooldownUntil,
                               LocalDateTime deletedAt) {
     }
+
+    // 시작 뒤 혼자 남은 방에서 그만두는 것은 제재하지 않는다 — 메인 끝내기와 같은 기준
+    private static final int PENALTY_MIN_PLAYER_COUNT = 2;
 
     private final RunningRoomId runningRoomId;        // 메인 번호 그대로 — 저장 전에도 있다
     private final RunningRoomType type;
@@ -138,6 +141,45 @@ public class RunningRoom {
         }
         player.start();
         return player;
+    }
+
+    // 끝내기 — 확정 거리로만 완주 · 이탈을 가른다. 어느 길로 끝났는지(RUNNING_FINISH의 forced, 자동 종료)는
+    // 최종 상태를 정하지 않고 끝난 이유만 가른다. 인원은 줄이지 않는다 — 시작 뒤 인원은 미출석자의 이탈로만 준다.
+    // RUNNING이 아닌 참가는 핸들러가 먼저 거른다 — 여기서 터지면 그 검사가 샌 것이다
+    public RoomPlayer finish(UserId userId, int confirmedMeters, boolean onGoal, double penaltyDistanceRatio,
+                             LocalDateTime finishedAt) {
+        RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
+        // 목표가 없는 솔로 러닝은 사용자가 끝낸 것이 곧 완주다 — 비율을 잴 기준이 없다
+        if (targetDistance == null || confirmedMeters >= targetDistance.meters()) {
+            player.complete(onGoal ? RunningPlayerEndReason.GOAL_REACHED : RunningPlayerEndReason.COMPLETED,
+                    finishedAt);
+            return player;
+        }
+        double ratio = (double) confirmedMeters / targetDistance.meters();
+        // 제재는 매칭 방에만 있다 — 친구끼리인 초대 방은 약속 장치가 필요 없다.
+        // 혼자 남은 방에서 그만두는 것도 제재하지 않는다 — 곤란해지는 상대가 없다(메인과 같은 기준)
+        boolean penalty = type == RunningRoomType.MATCH
+                && ratio < penaltyDistanceRatio
+                && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
+        player.leaveRunning(penalty ? finishedAt.plusSeconds(cooldowns.earlyFinishSeconds()) : null, finishedAt);
+        return player;
+    }
+
+    // 아직 달리는 참가자가 있나 — 마지막 러너가 끝낼 때 방을 닫는다
+    public boolean hasRunningPlayer() {
+        return players.stream().anyMatch(player -> player.getStatus() == RunningPlayerStatus.RUNNING);
+    }
+
+    // 방 닫기 — 유효 기록이 하나라도 있으면 FINISHED, 없으면 CANCELLED다.
+    // 시작만 눌렀거나 몇십 미터 만에 그만둔 방을 완료로 남기지 않는다
+    public void close(boolean hasRecord, LocalDateTime closedAt) {
+        this.status = status.transitionTo(hasRecord ? RunningRoomStatus.FINISHED : RunningRoomStatus.CANCELLED);
+        this.closeAt = closedAt;
+    }
+
+    // 끝난 참가까지 찾는다 — 끝내기는 이미 끝난 참가자에게도 ack를 다시 보내야 멱등이다
+    public Optional<RoomPlayer> playerOf(UserId userId) {
+        return players.stream().filter(player -> player.isSameUser(userId)).findFirst();
     }
 
     // 방에 남아 있는 참가 — 끝난 참가는 아니다
