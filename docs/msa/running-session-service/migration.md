@@ -276,7 +276,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 메인 보내기 — 방 확정(14-1) · 사용자 변경(14-2) 아웃박스 (12-03, D-108). 엔진 스위치 행(`running_engine_switch`)을 M2에 만들어 방 확정은 `SESSION`일 때만 쓴다 — test · 운영은 `LEGACY` 행. 모집 마감 · 혼자 달리기 방 생성 트랜잭션에서 쓰고, 못 읽은 참가자는 빼고 ERROR. 사용자 변경은 닉네임 · 사진 반영 · 사진 삭제 때 사용자 잠금 뒤 다시 읽어 쓴다. 탈퇴 끝(`deleted=true`)은 M3 saga
 - [x] 러닝 DB 스키마(D-100 · D-103) — 12-02: 방 · 참가 · 예약 · 아웃박스 · inbox · 보관 표(D-105)를 엔티티 `@Check`와 함께 넣고 E2E에서 표 · CHECK · publication이 생기는 것을 봤다. 기록 · 조각 표와 IDENTITY 1,000,000은 M3(엔진과 함께). test · 운영 손 SQL은 배포 전에 쓴다 — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
 - [x] 세션 inbox — 방 확정 · 사용자 변경 받기(12-02, D-104 – D-107). 방 확정은 건너뛰지 않고 보관 표에, 사용자 변경은 건너뛴다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」). 로컬 앱 + compose Kafka · 러닝 DB로 실제 메시지를 보내 확인했다 — 넣기 · 예약 셋 · 같은 이벤트 거름 · 같은 방 그대로 · 솔로 예약 없음 · 계약 위반과 모르는 방 종류 보관 · 프로필 사본 반영 · 러닝 DB를 내린 동안 보관하지 않고 다시 받아 처리. 남은 것: 탈퇴 정리 요청(14-5) 받기, test 서버에서 SASL_SSL로 받기, 보관 알람 지표
-- [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
+- [x] 메인 사본 전용 쓰기 — 받은 번호로 `INSERT … ON CONFLICT DO NOTHING`(D-90 · D-111 5, 12-08). 러닝 DB IDENTITY와 두 번째 커넥터 · 슬롯은 M3로 옮겼다
 - [x] DLT · 건너뜀 알람 (D-51) — 보관은 양쪽 DB 보관 표(D-105 · D-110), 알람 지표는 `runiverse.kafka.messages`(메인 · 세션, 12-08, D-114) — metrics-convention 「알람」. 대조는 M3로 옮겼다(D-114)
 - [x] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 중 메인 쪽 — Redis 오류 다시 받기(결과 받기 오류 처리기) · 명령 타임아웃 2초(`REDIS_COMMAND_TIMEOUT`), 구간 배치 INSERT(메인 시퀀스, D-111), 파티션 3 · 메인 리스너 인스턴스당 1(D-115, 12-08). 나머지는 M3로 옮겼다(D-115). 켜는 순서는 maintenance-checklist(토픽 · 권한 → 이 항목 · D-99 → 전용 설정 켜기, D-110)
 - [x] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다 — 12-08: 저장소 루트 `contracts/kafka/{토픽}/`(방 확정 · 사용자 변경)를 두 서비스 테스트가 리소스로 읽어 메인 본문은 STRICT 비교, 세션 리스너는 모든 칸 확인. 중복은 E2E `ContractDuplicateDeliveryE2eTest`가 픽스처를 브로커에 같은 id로 두 번 넣어 inbox · 방 한 줄, 보관 0을 본다. 결과 토픽 픽스처(`running-room.result/` 셋)는 메인 결과 받기와 함께 만들어 메인 리스너 테스트가 읽는다 — 세션 보내기(M3)가 같은 파일과 본문을 비교한다
@@ -293,6 +293,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M3 새 엔진 + 동등성
 
 새 앱. compose에서 두 앱으로 시험한다. 겹치는 EKS 단계: E3.
+- [ ] 러닝 DB 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT` — 끝내기가 기록 · 조각 표를 만들 때 `running-db-extra.sql`에 넣는다(D-90)
+- [ ] 러닝 DB → Kafka 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 세션이 결과 아웃박스를 쓰기 시작할 때 붙인다
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 중 M3로 옮긴 것(D-115) — 결과 크기 상한(넘칠 때 동작 · 압축 · 토픽 `max.message.bytes` · 프로듀서 한도 · 세션이 쓰기 전 크기 검사, 42.195 km와 장거리 혼자 달리기 기준), 시간 기준 신선도 경보(러닝 DB heartbeat 나이), 버려진 WAL 구간의 결과를 다시 내는 도구, 몇 분마다 최근 창 대조(아래 대조와 함께)
 - [ ] 러닝 DB와 메인 사본의 대조 작업(D-51 · D-114) — consistency 「대조」. 돌릴 자리(「정하지 않은 것」 6)를 먼저 정한다. 세션이 기록을 쓰기 시작하는 끝내기와 함께, 결과 리스너를 운영에서 켜기 전에
 - [ ] 시작 — 방 확정으로 받은 행을 읽는다. 모르는 방이면 바로 `RUNNING_SESSION_UNAVAILABLE`(앱이 다시 보낸다, 당겨 오지 않는다 — D-98). 대기 입장도 같다
