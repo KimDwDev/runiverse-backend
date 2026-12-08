@@ -329,6 +329,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M5 별도 프로세스 검증 (B2, test)
 
 test만. 겹치는 EKS 단계: E5.
+- [ ] test Kafka에 세션 분리 토픽 · 계정 · 권한을 한 번에 만든다(12-08 사용자 결정) — 분리가 끝나 스위치만 바꾸면 도는 상태에서, **이 브랜치의 메인을 test에 배포하기 전에** 만든다. 토픽 `{env}.running-room.confirmed` · `{env}.user.changed` · `{env}.running-room.result` · `{env}.account-cleanup.requested` · `{env}.account-cleanup.completed`, 세션 계정 `{env}.running-session-service`와 그룹, ACL은 platform 「새 이름」. 순서: 토픽 · 권한 → 배포(스위치는 `LEGACY`) → 엔진 스위치 `SESSION`(열린 방 0, D-113) — `user.changed`는 스위치와 상관없이 메인이 바로 쓰므로 배포보다 먼저다(D-116)
 - [ ] 새 앱 이미지를 test 서버 compose에 두 번째 앱으로 올린다(test에는 EKS가 없다, D-75) — 「앱 모양」, 러닝 DB · 세션 Redis 자리는 platform 「test 환경」
 - [ ] 시드가 넘기기 이벤트를 내게 한다 — 지금 `load_test/sql/seed.sql`은 `MATCHED` 방을 바로 넣는다
 - [ ] 핵심 시나리오 SC1–SC7 — 'A′ vs B0 · B2' 장, 탈퇴 saga(SC7) 포함
