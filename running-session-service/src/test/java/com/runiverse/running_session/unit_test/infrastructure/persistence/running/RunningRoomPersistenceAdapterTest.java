@@ -243,6 +243,44 @@ class RunningRoomPersistenceAdapterTest {
         }
     }
 
+    @Nested
+    @DisplayName("방 하나 잠그지 않고 읽기")
+    class LoadById {
+
+        @Mock
+        private TypedQuery<RunningPlayerJpaEntity> playerQuery;
+
+        @Test
+        @DisplayName("잠금 없이 방을 찾아 참가자까지 애그리거트로 되살린다")
+        void loadsWithoutLock() {
+            // given
+            RunningRoomJpaEntity room = roomEntity();
+            given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(room);
+            given(entityManager.createQuery(anyString(), eq(RunningPlayerJpaEntity.class))).willReturn(playerQuery);
+            given(playerQuery.setParameter(anyString(), any())).willReturn(playerQuery);
+            given(playerQuery.getResultStream()).willReturn(Stream.of(
+                    RunningPlayerJpaEntity.joined(301L, room, USER_A, "완두콩", null, new BigDecimal("65.5"))));
+
+            // when
+            Optional<RunningRoom> loaded = adapter.loadById(new RunningRoomId(ROOM_ID));
+
+            // then
+            assertThat(loaded).isPresent();
+            assertThat(loaded.get().getPlayers()).hasSize(1);
+            verify(entityManager, never()).find(eq(RunningRoomJpaEntity.class), eq(ROOM_ID), any(LockModeType.class));
+        }
+
+        @Test
+        @DisplayName("방이 없으면 비어 있다")
+        void unknownRoom() {
+            // given
+            given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(null);
+
+            // when & then
+            assertThat(adapter.loadById(new RunningRoomId(ROOM_ID))).isEmpty();
+        }
+    }
+
     @Test
     @DisplayName("상태 저장은 방 상태와 그 참가 행의 상태만 바꾼다")
     void updatesStatus() {
