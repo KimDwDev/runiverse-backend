@@ -72,7 +72,7 @@
     ```
     되돌릴 때는 코드만 되돌린다 — 표는 옛 코드에 영향이 없다.
 - [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
-  1. 토픽 `{env}.running-room.result`와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
+  1. 토픽 `{env}.running-room.result`(파티션 3 — 만든 뒤 늘리지 않는다, D-115)와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
   2. 위 보관 표 `inbox_archived_events`.
   3. D-92 「켜기 전에 갖출 것」과 D-99(세션일 때 메인이 옛 예약을 걸지 않기), SESSION 확정 방의 메인 '나가기' 막기 — [msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M2 · M3.
   4. 손 스키마가 사본 쓰기와 맞는지 — 콤보 자연키 UNIQUE(4열)가 있어야 `ON CONFLICT`가 돈다(없으면 콤보가 모두 보관된다). 기록 · 조각 IDENTITY는 `BY DEFAULT`여야 받은 번호로 넣을 수 있다(`ALWAYS`면 모두 보관된다).
