@@ -139,6 +139,15 @@ public class ErrorExposurePolicyTest {
     }
 
     @Test
+    @DisplayName("러닝 결과 반영 불가는 노출 목록에 넣지 않는다")
+    void runningResultNotApplicableIsNotExposed() {
+        // Kafka 결과 반영 전용이라 HTTP로 나갈 길이 없다 — 나가더라도 서버 사정이라 500으로 가린다
+        assertThat(ErrorExposurePolicy.isExposed(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                RunningErrorCode.RUNNING_RESULT_NOT_APPLICABLE.getCode())).isFalse();
+    }
+
+    @Test
     @DisplayName("방 스트림 구독 실패는 노출 목록에 넣지 않는다")
     void matchStreamUnavailableIsNotExposed() {
         // 스트림 컨트롤러가 본문 없이 503으로 직접 답한다 — 이 정책을 타는 경로가 없다
