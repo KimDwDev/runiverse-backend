@@ -19,7 +19,8 @@ class S3ViewUrlAdapterTest {
 
     private static final String KEY = "profiles/01a1e874-91e8-73b4-9680-d7f377cbd009/photo.jpg";
     private static final S3Properties PROPERTIES = new S3Properties(
-            "ap-northeast-2", "s3-runiverse-user-assets-local", Duration.ofHours(1), "test-access", "test-secret");
+            "ap-northeast-2", "s3-runiverse-user-assets-local", "s3-runiverse-gps-tracks-local",
+            Duration.ofHours(1), "test-access", "test-secret");
 
     private final S3Presigner presigner = new S3ClientConfig().s3Presigner(PROPERTIES);
     private final S3ViewUrlAdapter adapter = new S3ViewUrlAdapter(presigner, PROPERTIES);

@@ -1,6 +1,7 @@
 package com.runiverse.running_session.unit_test.infrastructure.redis;
 
 import com.runiverse.running_session.application.running.exception.RunningTrackUnavailableException;
+import com.runiverse.running_session.application.running.port.out.RunningTrack;
 import com.runiverse.running_session.application.running.port.out.TrackPoint;
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.infrastructure.metrics.running.RunningStateMeter;
@@ -20,20 +21,27 @@ import org.mockito.Mock;
 import org.mockito.invocation.Invocation;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.core.StreamOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.UUID;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 
 @ExtendWith(MockitoExtension.class)
@@ -210,6 +218,100 @@ class RunningTrackRedisAdapterTest {
     }
 
     @Test
+    @DisplayName("삭제 중 Redis가 닿지 않으면 종료를 막지 않고 ERROR로 남긴다")
+    void logsRedisFailureOnDelete() {
+        // given
+        given(redisTemplate.delete(anyList())).willThrow(new RedisConnectionFailureException("redis down"));
+
+        // when -> 기록은 이미 DB에 있고 TTL이 결국 지운다
+        assertThatCode(() -> adapter.delete(ROOM_ID, userId)).doesNotThrowAnyException();
+
+        // then -> 삼켜도 Redis 장애는 서버 문제다
+        assertErrorLogged("[러닝] 트랙 삭제 실패: Redis 오류 - roomId=" + ROOM_ID + ", userId=" + userId.value());
+    }
+
+    private void assertErrorLogged(String message) {
+        assertThat(log.messages(Level.ERROR)).containsExactly(message);
+        assertThat(log.events(Level.ERROR).getFirst().getThrowableProxy().getClassName())
+                .isEqualTo(RedisConnectionFailureException.class.getName());
+    }
+
+    // 스트림에 배치가 이렇게 쌓여 있다고 둔다 — 배치 하나가 XADD 항목 하나다
+    private void givenStoredBatches(String... batches) {
+        List<MapRecord<String, Object, Object>> records = Arrays.stream(batches)
+                .map(batch -> MapRecord.create(
+                        "stream", Map.<Object, Object>of("points", batch)))
+                .toList();
+        StreamOperations<String, Object, Object> streamOperations = mock(StreamOperations.class);
+        given(redisTemplate.<Object, Object>opsForStream()).willReturn(streamOperations);
+        given(streamOperations.range(anyString(), any())).willReturn(records);
+    }
+
+    // append가 실제로 만든 압축 문자열 — 테스트가 포맷을 따로 흉내 내지 않게 한다
+    private String compacted(TrackPoint point) {
+        adapter.append(ROOM_ID, userId, List.of(point));
+        return (String) scriptArgs()[3];
+    }
+
+    @Test
+    @DisplayName("저장한 좌표를 값 그대로 되읽는다")
+    void roundTripsPoint() {
+        // given -> compact()가 쓴 문자열을 parse()로 되돌린다.
+        // 자리 순서가 어긋나면 고도와 정확도가 바뀌어 여기서 걸린다
+        TrackPoint original = point(7);
+        givenStoredBatches("[" + compacted(original) + "]");
+
+        // when
+        RunningTrack track = adapter.load(ROOM_ID, userId);
+
+        // then
+        assertThat(track.points()).containsExactly(original);
+        assertThat(track.isEmpty()).isFalse();
+    }
+
+    @Test
+    @DisplayName("배치를 쉼표로 이어 하나의 배열로 만든다")
+    void joinsBatchesIntoSingleArray() {
+        // given -> 10초마다 한 배치씩 쌓이므로 원본은 여러 항목에 나뉘어 있다
+        adapter.append(ROOM_ID, userId, List.of(point(0), point(1), point(2)));
+        Object[] args = scriptArgs();
+        String first = (String) args[3];
+        String second = (String) args[5];
+        String third = (String) args[7];
+        givenStoredBatches("[" + first + "," + second + "]", "[" + third + "]");
+
+        // when
+        RunningTrack track = adapter.load(ROOM_ID, userId);
+
+        // then -> 배치 사이에 쉼표가 빠지면 S3에 깨진 JSON이 올라간다
+        assertThat(track.raw()).isEqualTo("[" + first + "," + second + "," + third + "]");
+        assertThat(track.points()).containsExactly(point(0), point(1), point(2));
+    }
+
+    @Test
+    @DisplayName("나중에 메워진 좌표도 순번 순서로 되돌린다")
+    void sortsBackfilledPointsBySequence() {
+        // given -> 집합 dedup으로 바뀌면서 구멍을 나중에 메울 수 있게 됐다.
+        // 그러면 저장 순서가 더 이상 순번 순서가 아니다 — 5,6이 3,4보다 먼저 쌓여 있다
+        adapter.append(ROOM_ID, userId, List.of(point(3), point(4), point(5), point(6)));
+        Object[] args = scriptArgs();
+        String third = (String) args[3];
+        String fourth = (String) args[5];
+        String fifth = (String) args[7];
+        String sixth = (String) args[9];
+        givenStoredBatches("[" + fifth + "," + sixth + "]", "[" + third + "," + fourth + "]");
+
+        // when
+        RunningTrack track = adapter.load(ROOM_ID, userId);
+
+        // then -> 종료 파이프라인은 어디에서도 정렬하지 않는다(append의 정렬이 유일).
+        // 여기서 안 맞춰주면 거리·스플릿이 뒤엉킨 순서로 계산된다
+        assertThat(track.points()).containsExactly(point(3), point(4), point(5), point(6));
+        assertThat(track.raw()).isEqualTo(
+                "[" + third + "," + fourth + "," + fifth + "," + sixth + "]");
+    }
+
+    @Test
     @DisplayName("일시정지 구간 번호를 맨 끝 칸에 적는다")
     void writesPauseSegmentLast() {
         // when
@@ -218,6 +320,66 @@ class RunningTrackRedisAdapterTest {
         // then -> 맨 끝에 붙여야 앞 열 칸의 자리가 옛 형식과 같다
         assertThat(scriptArgs()[3]).isEqualTo(
                 "[7,35.17955,129.07564,18.4,6.2,2.80,85.3,165,345,%d,3]".formatted(EPOCH_SECOND));
+    }
+
+    @Test
+    @DisplayName("일시정지 구간 번호를 값 그대로 되읽는다")
+    void roundTripsPauseSegment() {
+        // given -> 0이 아닌 값이어야 자리가 어긋나거나 0으로 메워진 것을 가린다
+        TrackPoint original = point(7, 3);
+        givenStoredBatches("[" + compacted(original) + "]");
+
+        // when
+        TrackPoint restored = adapter.load(ROOM_ID, userId).points().getFirst();
+
+        // then
+        assertThat(restored).isEqualTo(original);
+        assertThat(restored.pauseSegment()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("단말이 못 잰 값은 null로 되살린다")
+    void restoresMissingValuesAsNull() {
+        // given
+        TrackPoint original = pointWithoutOptionalFields(0);
+        givenStoredBatches("[" + compacted(original) + "]");
+
+        // when
+        TrackPoint restored = adapter.load(ROOM_ID, userId).points().getFirst();
+
+        // then -> 0으로 되살리면 평균 계산에서 없던 표본이 생긴다
+        assertThat(restored).isEqualTo(original);
+        assertThat(restored.altitudeMeters()).isNull();
+        assertThat(restored.cadenceSpm()).isNull();
+    }
+
+    @Test
+    @DisplayName("좌표를 한 번도 못 받았으면 빈 트랙을 돌려준다")
+    void returnsEmptyTrackWhenNothingStored() {
+        // given -> 시작하자마자 끊긴 러닝. 기록 없이 상태만 확정한다
+        givenStoredBatches();
+
+        // when
+        RunningTrack track = adapter.load(ROOM_ID, userId);
+
+        // then
+        assertThat(track.isEmpty()).isTrue();
+        assertThat(track.raw()).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("조회 중 Redis가 닿지 않으면 유스케이스가 다룰 수 있는 예외로 갈아끼운다")
+    void translatesRedisFailureOnLoad() {
+        // given
+        StreamOperations<String, Object, Object> streamOperations = mock(StreamOperations.class);
+        given(redisTemplate.<Object, Object>opsForStream()).willReturn(streamOperations);
+        given(streamOperations.range(anyString(), any()))
+                .willThrow(new RedisConnectionFailureException("redis down"));
+
+        // when & then
+        assertThatThrownBy(() -> adapter.load(ROOM_ID, userId))
+                .isInstanceOf(RunningTrackUnavailableException.class);
+        assertErrorLogged("[러닝] 트랙 조회 실패: Redis 오류 - roomId=" + ROOM_ID + ", userId=" + userId.value());
     }
 
     @Test
@@ -252,9 +414,54 @@ class RunningTrackRedisAdapterTest {
         assertThat(access("running", "write", "success").count()).isEqualTo(1);
     }
 
-    private void assertErrorLogged(String message) {
-        assertThat(log.messages(Level.ERROR)).containsExactly(message);
-        assertThat(log.events(Level.ERROR).getFirst().getThrowableProxy().getClassName())
-                .isEqualTo(RedisConnectionFailureException.class.getName());
+    @Test
+    @DisplayName("트랙 조회는 종료 읽기로 세고 되살린 좌표 수를 함께 남긴다")
+    void measuresLoadAsFinishReadWithPointCount() {
+        // given -> 배치 두 개에 좌표 세 개
+        adapter.append(ROOM_ID, userId, List.of(point(0), point(1), point(2)));
+        Object[] args = scriptArgs();
+        String first = (String) args[3];
+        String second = (String) args[5];
+        String third = (String) args[7];
+        givenStoredBatches("[" + first + "," + second + "]", "[" + third + "]");
+
+        // when
+        adapter.load(ROOM_ID, userId);
+
+        // then -> 배치(stream 엔트리) 수가 아니라 좌표 수다 — DB 버전의 행 단위와 맞춰 비교한다
+        assertThat(access("finish", "read", "success").count()).isEqualTo(1);
+        assertThat(meterRegistry.get("runiverse.running.state.loaded")
+                .tag("store", "redis")
+                .tag("target", "track")
+                .summary()
+                .totalAmount()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("트랙 조회가 실패하면 종료 읽기 실패로 센다")
+    void measuresLoadFailure() {
+        // given
+        StreamOperations<String, Object, Object> streamOperations = mock(StreamOperations.class);
+        given(redisTemplate.<Object, Object>opsForStream()).willReturn(streamOperations);
+        given(streamOperations.range(anyString(), any()))
+                .willThrow(new RedisConnectionFailureException("redis down"));
+
+        // when
+        assertThatThrownBy(() -> adapter.load(ROOM_ID, userId))
+                .isInstanceOf(RunningTrackUnavailableException.class);
+
+        // then -> 갈아끼운 예외도 계측을 지나므로 실패로 잡힌다. 읽은 양은 남지 않는다
+        assertThat(access("finish", "read", "failure").count()).isEqualTo(1);
+        assertThat(meterRegistry.find("runiverse.running.state.loaded").summary()).isNull();
+    }
+
+    @Test
+    @DisplayName("트랙 삭제는 종료 쓰기로 센다")
+    void measuresDeleteAsFinishWrite() {
+        // when
+        adapter.delete(ROOM_ID, userId);
+
+        // then
+        assertThat(access("finish", "write", "success").count()).isEqualTo(1);
     }
 }

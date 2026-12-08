@@ -2,6 +2,7 @@ package com.runiverse.running_session.unit_test.infrastructure.persistence.runni
 
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
+import com.runiverse.running_session.domain.running.player.vo.RunningPlayerEndReason;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_session.domain.running.room.RoomPlayer;
 import com.runiverse.running_session.domain.running.room.RunningRoom;
@@ -320,6 +321,65 @@ class RunningRoomPersistenceAdapterTest {
         assertThat(entity.getNickname()).isEqualTo("새닉네임");
         assertThat(entity.getProfileImageKey()).isEqualTo("profile/a.png");
         assertThat(entity.getWeightKg()).isEqualByComparingTo("65.5");
+    }
+
+    @Test
+    @DisplayName("끝내기 저장은 참가 행에 끝난 상태 · 이유 · 쿨다운 · 시각을 남기고 사용자 사본을 지운다 — 방은 열린 채 둔다")
+    void finishesPlayerKeepingRoomOpen() {
+        // given -> 상대가 아직 달리는 중이라 방은 닫히지 않는다
+        RunningRoomJpaEntity roomEntity = roomEntity();
+        roomEntity.changeStatus(RunningRoomStatus.STARTED);
+        RunningPlayerJpaEntity playerA = RunningPlayerJpaEntity.joined(301L, roomEntity, USER_A, "완두콩",
+                "profile/a.png", new BigDecimal("65.5"));
+        given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(roomEntity);
+        given(entityManager.find(RunningPlayerJpaEntity.class, 301L)).willReturn(playerA);
+        RunningRoom room = confirmedRoom();
+        room.start(new UserId(USER_A));
+        room.start(new UserId(USER_B));
+        LocalDateTime finishedAt = START_AT.plusMinutes(20);
+        RoomPlayer finished = room.finish(new UserId(USER_A), 1000, false, 0.8, finishedAt);
+
+        // when
+        adapter.finish(room, finished);
+
+        // then -> CHECK(ck_running_player_ended · ck_running_player_profile_cleared)와 같은 짝이다
+        assertThat(playerA.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_PENALTY);
+        assertThat(playerA.getEndReason()).isEqualTo(RunningPlayerEndReason.EARLY_FINISH);
+        assertThat(playerA.getCooldownUntil()).isEqualTo(finishedAt.plusSeconds(1200));
+        assertThat(playerA.getDeletedAt()).isEqualTo(finishedAt);
+        assertThat(playerA.getNickname()).isNull();
+        assertThat(playerA.getProfileImageKey()).isNull();
+        assertThat(playerA.getWeightKg()).isNull();
+        assertThat(roomEntity.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+        assertThat(roomEntity.getCloseAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("마지막 러너의 끝내기 저장은 방의 닫힌 상태 · 시각도 남긴다")
+    void finishesLastPlayerClosingRoom() {
+        // given
+        RunningRoomJpaEntity roomEntity = roomEntity();
+        roomEntity.changeStatus(RunningRoomStatus.STARTED);
+        RunningPlayerJpaEntity playerA = RunningPlayerJpaEntity.joined(301L, roomEntity, USER_A, "완두콩", null,
+                new BigDecimal("65.5"));
+        given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(roomEntity);
+        given(entityManager.find(RunningPlayerJpaEntity.class, 301L)).willReturn(playerA);
+        RunningRoom room = confirmedRoom();
+        room.start(new UserId(USER_A));
+        LocalDateTime finishedAt = START_AT.plusMinutes(30);
+        RoomPlayer finished = room.finish(new UserId(USER_A), 5000, false, 0.8, finishedAt);
+        room.close(true, finishedAt);
+
+        // when
+        adapter.finish(room, finished);
+
+        // then -> 시작하지 않은 B는 JOINED로 남는다 — 강제 종료 예약이 닫는다
+        assertThat(playerA.getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+        assertThat(playerA.getEndReason()).isEqualTo(RunningPlayerEndReason.COMPLETED);
+        assertThat(playerA.getCooldownUntil()).isNull();
+        assertThat(roomEntity.getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+        assertThat(roomEntity.getCloseAt()).isEqualTo(finishedAt);
+        verify(entityManager, never()).find(RunningPlayerJpaEntity.class, 302L);
     }
 
     private static RunningRoom confirmedRoom() {
