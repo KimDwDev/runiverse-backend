@@ -1,6 +1,7 @@
 package com.runiverse.running_session.infrastructure.persistence.running;
 
 import com.runiverse.running_session.application.running.port.out.LoadRoomsOfActivePlayerPort;
+import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.SaveConfirmedRoomPort;
 import com.runiverse.running_session.application.running.port.out.UpdatePlayerProfilePort;
@@ -29,7 +30,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class RunningRoomPersistenceAdapter
         implements SaveConfirmedRoomPort, LoadRoomsOfActivePlayerPort, UpdatePlayerProfilePort,
-        LockRunningRoomPort, UpdateRunningStatusPort {
+        LockRunningRoomPort, UpdateRunningStatusPort, LoadRunningRoomPort {
 
     // 번호는 메인 것이라 PK 충돌이 곧 '이미 있는 방'이다. 충돌을 예외로 받으면 그 트랜잭션(inbox 기록)을 더 쓸 수 없어
     // ON CONFLICT로 넘긴다. 저장 시각은 JVM 타임존 값을 넣는다 — SQL now()는 DB 세션 타임존이다
@@ -118,6 +119,15 @@ public class RunningRoomPersistenceAdapter
     public Optional<RunningRoom> lockById(RunningRoomId runningRoomId) {
         RunningRoomJpaEntity room = entityManager.find(RunningRoomJpaEntity.class, runningRoomId.value(),
                 LockModeType.PESSIMISTIC_WRITE);
+        if (room == null) {
+            return Optional.empty();
+        }
+        return Optional.of(toDomain(room, loadPlayers(List.of(room.getRunningRoomId()))));
+    }
+
+    @Override
+    public Optional<RunningRoom> loadById(RunningRoomId runningRoomId) {
+        RunningRoomJpaEntity room = entityManager.find(RunningRoomJpaEntity.class, runningRoomId.value());
         if (room == null) {
             return Optional.empty();
         }
