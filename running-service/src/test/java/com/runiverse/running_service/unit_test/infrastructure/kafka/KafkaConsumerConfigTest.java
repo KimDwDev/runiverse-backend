@@ -5,6 +5,11 @@ import com.runiverse.running_service.domain.recordcard.exception.InvalidMusicRes
 import com.runiverse.running_service.infrastructure.kafka.KafkaConsumerConfig;
 import com.runiverse.running_service.infrastructure.kafka.KafkaNamingProperties;
 import com.runiverse.running_service.infrastructure.kafka.inbox.InboxArchivedEventAdapter;
+import io.lettuce.core.RedisBusyException;
+import io.lettuce.core.RedisCommandExecutionException;
+import io.lettuce.core.RedisCommandTimeoutException;
+import io.lettuce.core.RedisConnectionException;
+import io.lettuce.core.RedisLoadingException;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import jakarta.persistence.PessimisticLockException;
@@ -19,6 +24,9 @@ import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.kafka.listener.MessageListenerContainer;
@@ -35,8 +43,13 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @DisplayName("Kafka 구독 설정 단위 테스트")
 class KafkaConsumerConfigTest {
@@ -89,6 +102,32 @@ class KafkaConsumerConfigTest {
                 .hasMessageContaining("KAFKA_SSL_CA_LOCATION")
                 .hasMessageNotContaining("KAFKA_BOOTSTRAP_SERVERS")
                 .hasMessageNotContaining("secret");
+    }
+
+    @Test
+    @DisplayName("평문 접속(E2E · 로컬)이면 계정 · CA 없이 만들어진다")
+    void createsWithPlaintextWithoutCredentials() {
+        // given
+        KafkaProperties properties = properties("kafka:9092", "", "", "");
+        properties.getSecurity().setProtocol("PLAINTEXT");
+
+        // when & then
+        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("평문 접속이어도 브로커 주소가 비어 있으면 기동을 막는다")
+    void rejectsPlaintextWithoutBootstrap() {
+        // given
+        KafkaProperties properties = properties("", "", "", "");
+        properties.getSecurity().setProtocol("PLAINTEXT");
+
+        // when & then
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("KAFKA_BOOTSTRAP_SERVERS")
+                .hasMessageNotContaining("KAFKA_SASL_USERNAME")
+                .hasMessageNotContaining("KAFKA_SSL_CA_LOCATION");
     }
 
     @Test
@@ -149,6 +188,102 @@ class KafkaConsumerConfigTest {
                     .as(e.getClass().getSimpleName())
                     .isFalse();
         }
+    }
+
+    @Test
+    @DisplayName("잠깐 생긴 Redis 문제는 건너뛰지 않고 다시 받는다 — 연결 실패·명령 시간 초과·LOADING·BUSY")
+    void retriesTransientRedisErrors() throws IOException {
+        // given — Spring Data Redis가 Lettuce 예외를 감싸 온다. 원인 체인의 Lettuce 타입으로도 판정한다
+        List<Exception> transientErrors = List.of(
+                new RedisConnectionFailureException("Unable to connect to Redis",
+                        new RedisConnectionException("connection refused")),
+                new QueryTimeoutException("Redis command timed out",
+                        new RedisCommandTimeoutException("Command timed out after 1 minute(s)")),
+                new RedisSystemException("Error in execution",
+                        new RedisLoadingException("LOADING Redis is loading the dataset in memory")),
+                new RedisSystemException("Error in execution",
+                        new RedisBusyException("BUSY Redis is busy running a script")));
+
+        for (Exception e : transientErrors) {
+            // when & then — false면 다시 받도록 되돌렸다는 뜻이다
+            assertThat(handler().handleOne(wrapped(e), resultRecord(), mock(Consumer.class), runningContainer()))
+                    .as(e.getCause().getClass().getSimpleName())
+                    .isFalse();
+        }
+        verify(archiveAdapter, never()).archive(any(), any());
+    }
+
+    @Test
+    @DisplayName("그 밖의 Redis 오류는 다시 받지 않는다 — 스크립트 오류는 다시 받아도 같다")
+    void skipsOtherRedisErrors() throws IOException {
+        // given
+        Exception scriptError = new RedisSystemException("Error in execution",
+                new RedisCommandExecutionException("ERR Error running script"));
+
+        // when & then — true면 복구(보관 후 건너뜀) 처리가 끝났다는 뜻이다
+        assertThat(handler().handleOne(wrapped(scriptError), resultRecord(), mock(Consumer.class),
+                runningContainer())).isTrue();
+    }
+
+    @Test
+    @DisplayName("러닝 결과를 넘길 때는 실제 원인과 함께 보관 표에 남긴다")
+    void archivesRunningRoomResult() throws IOException {
+        // given
+        IllegalStateException cause = new IllegalStateException("참가 행이 없다");
+        ConsumerRecord<?, ?> record = resultRecord();
+
+        // when — true면 복구(보관 후 건너뜀)가 끝났다는 뜻이다
+        boolean recovered = handler().handleOne(wrapped(cause), record, mock(Consumer.class), runningContainer());
+
+        // then
+        assertThat(recovered).isTrue();
+        verify(archiveAdapter).archive(same((ConsumerRecord<String, String>) record), same(cause));
+    }
+
+    @Test
+    @DisplayName("음악 완료는 보관하지 않고 지금처럼 건너뛴다")
+    void doesNotArchiveMusicGenerated() throws IOException {
+        // when
+        boolean recovered = handler().handleOne(wrapped(new NullPointerException()), record(), mock(Consumer.class),
+                runningContainer());
+
+        // then
+        assertThat(recovered).isTrue();
+        verify(archiveAdapter, never()).archive(any(), any());
+    }
+
+    @Test
+    @DisplayName("러닝 결과도 잠깐 생긴 DB 문제면 보관하지 않고 다시 받는다")
+    void retriesRunningRoomResultOnTransientError() throws IOException {
+        // given
+        Exception transientError = new JDBCConnectionException("reset", new SQLException("reset", "08006"));
+
+        // when
+        boolean recovered = handler().handleOne(wrapped(transientError), resultRecord(), mock(Consumer.class),
+                runningContainer());
+
+        // then
+        assertThat(recovered).isFalse();
+        verify(archiveAdapter, never()).archive(any(), any());
+    }
+
+    @Test
+    @DisplayName("보관이 실패하면 넘기지 않는다 — 결과를 잃지 않게 다시 받는다")
+    void doesNotSkipWhenArchiveFails() throws IOException {
+        // given
+        willThrow(new CannotCreateTransactionException("db down")).given(archiveAdapter).archive(any(), any());
+        DefaultErrorHandler handler = handler();
+
+        // when
+        boolean recovered = handler.handleOne(wrapped(new IllegalStateException("참가 행이 없다")), resultRecord(),
+                mock(Consumer.class), runningContainer());
+
+        // then — false면 오프셋을 커밋하지 않고 같은 메시지를 다시 받는다
+        assertThat(recovered).isFalse();
+    }
+
+    private static ConsumerRecord<?, ?> resultRecord() {
+        return new ConsumerRecord<>("dev.running-room.result", 1, 7L, "125", "{}");
     }
 
     private static ConsumerRecord<?, ?> record() {
