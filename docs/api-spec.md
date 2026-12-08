@@ -1845,7 +1845,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **연결**: `wss://.../api/v1/ws/running` + `Authorization: Bearer {accessToken}`
 - **인증 실패**: 업그레이드를 거부하고 **HTTP 401**로 응답한다 — 연결이 서기 전이라 `ERROR` 프레임을 쓸 수 없다. 본문은 REST 에러 포맷과 같다. 클라는 `POST /auth/refresh` 후 재연결하고, 다시 실패하면 재로그인으로 보낸다. 같은 이유로 아래 `ERROR`의 code 목록에는 인증 코드가 없다
 - **토큰은 핸드셰이크에서 한 번만 검증한다** — 연결 유지 중 `accessToken`이 만료돼도 끊지 않는다. 러닝 구간이 토큰 수명보다 길어 만료마다 끊으면 좌표 전달이 그때마다 멈추고 갱신·재연결·재전송 비용이 든다. 재연결은 같은 러닝으로 이어지므로 기록이 갈리지는 않는다. 단 탈퇴하면 서버가 연결을 닫는다(close code `1000`). 탈퇴를 처리한 서버 인스턴스에 붙은 연결만 닫으며, 여러 대로 운영하면 다른 인스턴스의 연결은 남을 수 있다. 토큰이 폐기돼 재연결 핸드셰이크가 401로 막힌다. 클라는 REST용 토큰을 평소대로 갱신하고, 새 토큰은 재연결할 때만 쓴다
-- **중복 연결은 마지막 것만 남긴다** — 같은 사용자의 새 연결이 `RUNNING_START`를 보내면 서버가 기존 연결을 close code `4001`로 닫는다. 기기 전환·앱 재시작 때 이전 소켓이 남아 있을 수 있는데 둘 다 살려두면 같은 `(runningRoomId, userId, sequence)`에 서로 다른 트랙이 섞인다. `4001`을 받은 클라는 재연결하지 않는다 — 다른 기기가 이어받은 것이다
+- **중복 연결은 마지막 것만 남긴다** — 같은 사용자의 새 연결이 `RUNNING_START`(러닝 세션 서버면 확정 뒤 대기 입장 `RUNNING_WAIT`도)를 보내면 서버가 기존 연결을 close code `4001`로 닫는다. 기기 전환·앱 재시작 때 이전 소켓이 남아 있을 수 있는데 둘 다 살려두면 같은 `(runningRoomId, userId, sequence)`에 서로 다른 트랙이 섞인다. `4001`을 받은 클라는 재연결하지 않는다 — 다른 기기가 이어받은 것이다
 - **보낼 메시지가 밀려 한도(운영값)를 넘으면 서버가 close code `4500`으로 닫는다** — 네트워크가 끊긴 것에 가까운 상태라 연결을 정리하고 재연결로 복구한다. `4001`이 아니므로 클라는 평소대로 재연결한다
 - **클라가 보내는 텍스트 메시지 한 건은 운영값(현재 64KB) 이하여야 한다** — 넘으면 서버(WebSocket 컨테이너)가 close code `1009`로 닫는다. 재연결 뒤 로컬 트랙을 다시 보낼 때도 한 번에 몰아 보내지 말고 이 크기 안으로 나눠 보낸다 — 한 번에 보내면 다시 `1009`로 끊겨 재연결·재전송이 되풀이된다
 - **keep-alive**: 클라가 주기적으로 `HEALTH_CHECK`(C→S)를 보내고 서버가 `HEALTH_CHECKED`(S→C)로 응답한다. 둘 다 `data`는 비운다. **유휴 상태가 서버 설정 시간(운영값)을 넘으면 서버가 연결을 닫는다** — 좌표를 계속 보내는 러닝 중에는 별도 신호가 필요 없고, 시작 전 대기 구간에서 의미가 있다. 프록시 유휴 타임아웃을 막는 목적은 SSE와 같다
@@ -1861,10 +1861,10 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 - 봉투 키는 `event`다. 아래 각 메시지 절이 보여주는 JSON은 이 봉투의 `data`에 들어가는 부분이다
 
-- **ack 규칙**: 상태가 걸린 요청에만 — `RUNNING_START`→`RUNNING_STARTED`, `RUNNING_FINISH`→`RUNNING_FINISHED`
+- **ack 규칙**: 상태가 걸린 요청과 대기 입장에만 — `RUNNING_START`→`RUNNING_STARTED`, `RUNNING_FINISH`→`RUNNING_FINISHED`, `RUNNING_WAIT`→`RUNNING_WAITING`(러닝 세션 서버)
   - **`RUNNING_LOCATION_UPDATE`는 ack 없음**
   - **`RUNNING_FINISHED`는 요청 없이도 온다.** 목표가 있는 방에서 좌표 배치로 확정 거리가 목표를 채우면 서버가 그 자리에서 종료를 확정하고 보낸다(5-D). 클라는 `RUNNING_FINISH`의 ack와 똑같이 처리한다
-  - ack의 `data`는 비운다. 예외는 `RUNNING_STARTED` 하나로, 진입·재연결 화면 복구용 스냅샷을 싣는다(5-C)
+  - ack의 `data`는 비운다. 예외는 `RUNNING_STARTED`(진입·재연결 화면 복구용 스냅샷)와 `RUNNING_WAITING`(대기 화면 참가자 목록)이다(5-C)
 - **`ERROR` (S→C)** — WS 요청 실패 통지. REST 에러 포맷과 동일 계열
 
 ```json
@@ -1897,6 +1897,48 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   | `INTERNAL_SERVER_ERROR` | 예기치 못한 서버 오류 — 러닝은 계속된다. 표에 없는 오류는 이 코드로 마스킹된다 |
 
 - **`ERROR`로는 연결을 끊지 않는다.** 잘못된 메시지 하나 때문에 러닝 전체가 끊기면 안 되므로, 오류를 돌려주고 연결은 유지한다
+
+#### `RUNNING_WAIT` (C→S) — 확정 뒤 대기 입장 (러닝 세션 서버)
+
+```json
+{
+  "runningRoomId": 125
+}
+```
+
+- **러닝 세션 서버가 맡은 방에서만 받는다(D-73 · D-119)** — 앱은 확정 신호(`MATCH_CONFIRMED`, 초대 방은 `status: "MATCHED"`가 실린 `INVITE_ROOM_UPDATED`)를 받으면 러닝 WS에 붙어 이 메시지를 처음 보낸다. 솔로는 보내지 않는다 — 생성 201 뒤 바로 `RUNNING_START`
+- **옛 엔진은 이 메시지를 모른다** — 엔진 전환 전이나 되돌린 뒤에는 `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_WAIT"`)가 온다. 앱은 이것을 옛 서버라는 뜻으로 받아, 지금처럼 매칭 SSE로 대기 화면 · `RUNNING_READY`를 받고 시작 시각에 같은 연결로 `RUNNING_START`를 보낸다. 다시 보내지 않는다
+- **상태를 바꾸지 않는다** — 방 · 참가자 · 화면 상태(`status`)는 그대로다. 연결을 방에 등록해 대기 중 알림을 받게 할 뿐이다. 그래서 대기 중에 끊겨도 상대에게 `DISCONNECTED`가 가지 않는다 — 화면 상태는 `RUNNING_START`부터 생긴다
+- **`RUNNING_START`는 같은 연결로 보낸다** — 새 연결을 열어 보내면 대기에 쓰던 연결이 `4001`로 닫힌다. 앱은 `4001`을 다른 기기가 이어받은 것으로 처리하므로, 새 연결을 열 거면 대기 연결을 먼저 닫는다
+- **대기 연결은 `HEALTH_CHECK`로 유지한다** — 좌표가 오가지 않는 구간이라 유휴 시간(운영값)을 넘기면 서버가 닫는다
+- **거부**
+
+  | code | 언제 | 앱 |
+  |---|---|---|
+  | `RUNNING_SESSION_UNAVAILABLE` | 확정이 아직 러닝 세션 서버에 닿지 않았다 — 몇 초 걸릴 수 있다(D-98) | 잠시 뒤 다시 보낸다. 서버가 방을 받을 때까지 포기하지 않는다(D-101) |
+  | `NOT_ROOM_PLAYER` | 이 방 참가자가 아니거나 이미 나갔다 | 홈으로 |
+  | `INVALID_ROOM_STATE` | 방이 `FINISHED` · `CANCELLED` | 홈으로 |
+
+- **시작 시각이 지났어도 받는다** — 방이 이미 `STARTED`여도 ack를 준다. 앱은 `scheduledStartAt`이 지났으면 바로 `RUNNING_START`를 보낸다(`RUNNING_READY`를 못 받았을 때와 같다)
+- **ack**: `RUNNING_WAITING` — 대기 화면에 남아 있는 참가자를 싣는다
+
+```json
+{
+  "runningRoomId": 125,
+  "scheduledStartAt": "2026-07-25T19:00:00",
+  "targetDistanceMeters": 5000,
+  "players": [
+    {
+      "userId": "01a0f2d4-6180-7000-8000-446655440015",
+      "nickname": "완두콩",
+      "profileImageUrl": "https://..."   // 사진이 없으면 null
+    }
+  ]
+}
+```
+
+- **`players`는 끝나지 않은 참가자 전원이다(본인 포함)** — 나간 사람은 빠진다. 소개 · 평균 페이스 · 팀 평균은 싣지 않는다 — 러닝 세션 서버에는 그 값이 없다. 앱은 확정 때 받은 `RoomInfo`에서 `userId`로 찾아 그리고, 목록 자체는 이 값을 따른다
+- **다시 보내도 된다** — 같은 연결로 다시 보내면 같은 ack가 다시 온다
 
 #### `RUNNING_START` (C→S) — 러닝 준비 일괄 처리
 

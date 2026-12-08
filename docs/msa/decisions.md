@@ -156,6 +156,7 @@
 | D-116 | 12-08 | 공통 | M2를 코드 · E2E로 닫는다 — 나가는 조건을 두 방향 계약 E2E로 다시 쓰고, 세션을 거친 전체 흐름 · 지연 · 대조는 M3, SC6 측정 · test 확인은 M5로. 배포 전 `{env}.user.changed` 토픽을 만든다 | 정함 · migration M2 나가는 조건을 바꾼다 |
 | D-117 | 12-08 | 세션 | 세션 시작이 메인을 부르지 않게 — 세션에 Redis를 두고 사진은 D-97대로 S3 서명, 최소 버전은 스플래시 관문에 기대며, 폐기 토큰은 ES256과 함께 M7 전에 | 정함 · architecture 「정하지 않은 것」 4를 닫고 5를 M7 전으로 미룬다 |
 | D-118 | 12-08 | 세션 | 세션 Redis 키 · 채널 접두어는 `running-session:` — 늦은 `DISCONNECTED`는 새 엔진에서만 고치고 등록 시각 가드를 함께 둔다, 다시 붙기 빠른 길은 측정 뒤 | 정함 · runtime 「정하지 않은 것」 6을 닫는다 · platform 「새 이름」 접두어를 정한다 |
+| D-119 | 12-08 | 세션 | 확정 뒤 대기 입장은 `RUNNING_WAIT` → `RUNNING_WAITING`(참가자 목록만), 상태를 바꾸지 않고 연결만 등록한다 — 옛 엔진이면 앱이 SSE 대기로 돌아간다 | 정함 · D-73의 'WS 새 메시지 이름'을 정한다(이탈 메시지 · 오류 코드는 이탈 단계) |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -1279,3 +1280,16 @@
 - **버린 대안** — 옛 엔진과 같게 두기(러닝 중 다른 인스턴스로 다시 붙을 때마다 상대 화면에 약 10초 '끊김') / 모놀리스에서 먼저 고치기(A′는 b4e3c37f로 정해졌고 옛 엔진은 얼린다) / 사용자별 연결 번호를 Redis `INCR`로 매기는 가드(`RUNNING_START`마다 Redis 호출이 하나 는다) / 접두어 `session:`(WS 세션 · Spring Session과 헷갈린다) · `rs:`(뜻이 안 보인다) · 접두어 없음(platform 「Redis」 규칙과 어긋난다)
 - **대가** — 세션과 옛 엔진의 갈아타기 동작이 다르다. `SUPERSEDE`가 버려지면(D-87 작은 줄 넘침) 옛 연결은 유휴 시간 뒤 닫히며 가짜 `DISCONNECTED`가 남는다 — D-87의 알람으로 안다
 - **영향** — runtime 「시작 · 재연결」 · 「다중 인스턴스」 · 「정하지 않은 것」 6, architecture.md 「다중 인스턴스」 2, platform 「Redis」 · 「새 이름」, migration 「선행 조건」 '인스턴스를 넘는 수정' · M6
+
+### D-119 확정 뒤 대기 입장 — `RUNNING_WAIT` → `RUNNING_WAITING`, 연결만 등록한다 (2026-12-08)
+
+`세션` · **정함** — D-73 「정하지 않음」의 'WS 새 메시지 이름' 중 대기 입장을 정한다. 이탈 메시지 형식 · 새 오류 코드는 이탈 단계에서 정한다. 공개 계약을 바꾼다(사용자 요청)
+- **결정**
+  1. **이름** — C→S `RUNNING_WAIT {runningRoomId}`, ack `RUNNING_WAITING`. `RUNNING_START` → `RUNNING_STARTED`와 같은 짝이다.
+  2. **ack는 작은 스냅샷** — `runningRoomId` · `scheduledStartAt` · `targetDistanceMeters` · 끝나지 않은 참가자의 `userId` · `nickname` · `profileImageUrl`(D-117 서명 주소). 소개 · 평균 페이스 · 팀 평균은 세션에 없어(D-97) 싣지 않는다 — 앱은 확정 때 받은 `RoomInfo`에서 `userId`로 찾는다.
+  3. **상태를 바꾸지 않고 연결만 등록한다** — 방 행을 잠그지 않고 읽는다. 통과하면 `RUNNING_START`와 같은 등록(연결표 · 명부 · `SUPERSEDE`, D-118)을 탄다. 시작했다는 표시(WS 속성의 방 번호)는 남기지 않는다 — 그 표시가 있어야 좌표 · 일시정지 · 끝내기를 받으므로(`RUNNING_NOT_STARTED`), 대기만 한 연결의 좌표는 거절된다. 화면 상태도 만들지 않아 대기 중 끊김은 `DISCONNECTED`를 퍼뜨리지 않는다.
+  4. **늦은 입장** — 모르는 방 `RUNNING_SESSION_UNAVAILABLE`(D-98), 참가자 아님 · 나감 `NOT_ROOM_PLAYER`, `FINISHED` · `CANCELLED` `INVALID_ROOM_STATE`. `STARTED`는 ack를 주고 앱이 바로 `RUNNING_START`를 보낸다.
+  5. **옛 엔진과 함께 있는 동안** — 새 앱은 M4에 나와 M7 전환 전까지(되돌린 뒤에도) 옛 엔진 WS에 붙는다. 옛 엔진은 `UNSUPPORTED_MESSAGE_TYPE`(`sourceType: "RUNNING_WAIT"`)로 답하고, 앱은 그것을 옛 서버로 보고 매칭 SSE 대기로 돌아간다. 옛 엔진은 고치지 않는다(migration 「병행 유지」 1) — `POST /match-rooms/leave`의 `MATCH_LEAVE_UNAVAILABLE`과 같은 '부딪혀 보고 갈린다' 방식이다.
+- **버린 대안** — 이름 `RUNNING_ENTER` · `RUNNING_JOIN`(참가자 상태 `JOINED`와 헷갈린다) / ack를 비우기(다시 붙은 앱이 그새 나간 사람을 알 길이 없다) / `RoomInfo` 전체(방 확정 계약 · 메인 · 세션이 모두 바뀐다) / `MATCHED`만 받기(시작 시각 경계에서 앱이 거절을 한 번 더 겪는다) / 대기에서도 방 번호를 새기기(대기만 한 연결의 좌표를 받는다) / 옛 엔진에 `RUNNING_WAIT` 받기를 더하기(얼린 코드를 고친다)
+- **대가** — 앱이 대기 화면을 `RoomInfo`(메인 SSE)와 `RUNNING_WAITING`(세션) 두 곳에서 합쳐 그린다. 확정 뒤 누가 나가면 팀 평균 페이스를 세션이 고칠 수 없다 — 이탈 단계에서 정한다. `startsInMs`는 싣지 않는다 — 필요하면 더하기로 넣는다(옛 앱은 무시한다)
+- **영향** — api-spec 5-C(연결 · ack 규칙 · `RUNNING_WAIT`), runtime 「다중 인스턴스」, architecture 「공개 계약 영향」, migration M3 · M4, 프론트 가이드(노션)
