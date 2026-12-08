@@ -9,12 +9,15 @@ import com.runiverse.running_session.application.running.exception.NotRoomPlayer
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
+import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingQuery;
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingResult;
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.presentation.common.security.JwtHandshakeInterceptor;
 import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
@@ -72,6 +75,8 @@ class RunningWebSocketHandlerTest {
     @Mock
     private GetRunningSnapshotUsecase getRunningSnapshotUsecase;
     @Mock
+    private GetRunningWaitingUsecase getRunningWaitingUsecase;
+    @Mock
     private RegisterRunningSessionUsecase registerRunningSessionUsecase;
     @Mock
     private RemoveRunningSessionUsecase removeRunningSessionUsecase;
@@ -84,7 +89,7 @@ class RunningWebSocketHandlerTest {
     @BeforeEach
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
-                registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
+                getRunningWaitingUsecase, registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -375,6 +380,139 @@ class RunningWebSocketHandlerTest {
         WebSocketEnvelope sent = captureSent();
         assertThatError(sent, "INTERNAL_SERVER_ERROR", "RUNNING_START");
         assertThat(((Map<?, ?>) sent.data()).get("message")).isEqualTo("서버 오류가 발생했습니다.");
+    }
+
+    @Test
+    @DisplayName("대기 입장하면 참가자 목록을 RUNNING_WAITING으로 돌려주고 연결만 올린다 — 방 번호는 새기지 않는다")
+    void waitsAndAcks() throws Exception {
+        // given
+        givenWaitSucceeds();
+
+        // when
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+
+        // then
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("RUNNING_WAITING");
+        Map<?, ?> data = (Map<?, ?>) sent.data();
+        assertThat(((Number) data.get("runningRoomId")).longValue()).isEqualTo(ROOM_ID);
+        assertThat(data.get("scheduledStartAt")).isEqualTo("2026-12-08T20:00:00");
+        assertThat(data.get("targetDistanceMeters")).isEqualTo(5000);
+        Map<?, ?> player = (Map<?, ?>) ((List<?>) data.get("players")).getFirst();
+        assertThat(player.get("userId")).isEqualTo(USER_ID.toString());
+        assertThat(player.get("nickname")).isEqualTo("완두콩");
+        assertThat(player.get("profileImageUrl")).isEqualTo("https://signed.example/profiles/301.png");
+        ArgumentCaptor<RegisterRunningSessionCommand> registered =
+                ArgumentCaptor.forClass(RegisterRunningSessionCommand.class);
+        verify(registerRunningSessionUsecase).handle(registered.capture());
+        assertThat(registered.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(registered.getValue().connection().id()).isEqualTo("session-1");
+        // 시작했다는 표시가 없어야 러닝 중 메시지가 RUNNING_NOT_STARTED로 걸린다(D-119 3)
+        assertThat(attributes).doesNotContainKeys(
+                RunningWebSocketHandler.RUNNING_ROOM_ID, RunningWebSocketHandler.TARGET_DISTANCE_METERS);
+        // 상태는 바꾸지 않는다 — 화면 상태는 RUNNING_START부터 생긴다
+        verifyNoInteractions(startRunningUsecase, changeLiveRunningStatusUsecase, getRunningSnapshotUsecase);
+    }
+
+    @Test
+    @DisplayName("대기만 하다 닫힌 소켓은 연결만 빼고 알릴 방 없이 넘긴다 — 끊김을 퍼뜨리지 않는다")
+    void closeAfterWaitRemovesWithoutRoom() throws Exception {
+        // given
+        givenWaitSucceeds();
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+        ArgumentCaptor<RegisterRunningSessionCommand> registered =
+                ArgumentCaptor.forClass(RegisterRunningSessionCommand.class);
+        verify(registerRunningSessionUsecase).handle(registered.capture());
+
+        // when
+        handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+
+        // then
+        verify(removeRunningSessionUsecase).handle(new RemoveRunningSessionCommand(
+                USER_ID, registered.getValue().connection(), null, null));
+    }
+
+    @Test
+    @DisplayName("대기한 소켓으로 RUNNING_START를 보내면 같은 연결로 다시 올려 자기를 밀어내지 않고, 그때 방 번호를 새긴다")
+    void waitThenStartOnSameSocket() throws Exception {
+        // given
+        givenWaitSucceeds();
+        givenStartSucceeds();
+
+        // when
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then
+        ArgumentCaptor<RegisterRunningSessionCommand> registered =
+                ArgumentCaptor.forClass(RegisterRunningSessionCommand.class);
+        verify(registerRunningSessionUsecase, times(2)).handle(registered.capture());
+        assertThat(registered.getAllValues().get(1).connection())
+                .isSameAs(registered.getAllValues().get(0).connection());
+        assertThat(attributes.get(RunningWebSocketHandler.RUNNING_ROOM_ID)).isEqualTo(ROOM_ID);
+    }
+
+    @Test
+    @DisplayName("대기 입장이 거절되면 연결을 올리지 않고 그 코드를 RUNNING_WAIT 출처로 돌려준다")
+    void rejectedWaitDoesNotRegister() throws Exception {
+        // given
+        given(getRunningWaitingUsecase.handle(any())).willThrow(new NotRoomPlayerException());
+
+        // when
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+
+        // then
+        assertThatError(captureSent(), "NOT_ROOM_PLAYER", "RUNNING_WAIT");
+        verifyNoInteractions(registerRunningSessionUsecase);
+        assertThat(attributes).doesNotContainKey("runningConnection");
+    }
+
+    @Test
+    @DisplayName("대기 입장 등록에서 Redis가 닿지 않으면 RUNNING_SESSION_UNAVAILABLE이다 — 앱이 다시 보낸다")
+    void waitRegisterFailureIsUnavailable() throws Exception {
+        // given
+        givenWaitSucceeds();
+        willThrow(new RunningSessionUnavailableException()).given(registerRunningSessionUsecase).handle(any());
+
+        // when
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+
+        // then
+        assertThatError(captureSent(), "RUNNING_SESSION_UNAVAILABLE", "RUNNING_WAIT");
+    }
+
+    @Test
+    @DisplayName("방 번호가 없거나 0 이하인 대기 입장은 INVALID_REQUEST다")
+    void invalidWaitRequest() throws Exception {
+        // when
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":0}"));
+
+        // then
+        assertThatError(captureSent(), "INVALID_REQUEST", "RUNNING_WAIT");
+        verifyNoInteractions(getRunningWaitingUsecase, registerRunningSessionUsecase);
+    }
+
+    @Test
+    @DisplayName("S→C 전용인 RUNNING_WAITING을 클라가 보내면 UNSUPPORTED_MESSAGE_TYPE이다")
+    void clientCannotSendWaiting() throws Exception {
+        // when
+        handler.handleMessage(session, new TextMessage("""
+                {"event":"RUNNING_WAITING","data":{}}"""));
+
+        // then
+        assertThatError(captureSent(), "UNSUPPORTED_MESSAGE_TYPE", "RUNNING_WAITING");
+    }
+
+    private void givenWaitSucceeds() {
+        given(getRunningWaitingUsecase.handle(new GetRunningWaitingQuery(USER_ID, ROOM_ID)))
+                .willReturn(new GetRunningWaitingResult(ROOM_ID, LocalDateTime.of(2026, 12, 8, 20, 0), 5000,
+                        List.of(new GetRunningWaitingResult.Player(USER_ID, "완두콩",
+                                "https://signed.example/profiles/301.png"))));
+    }
+
+    private static TextMessage runningWait(String data) {
+        return new TextMessage("""
+                {"event":"RUNNING_WAIT","data":%s}""".formatted(data));
     }
 
     private static TextMessage runningStart(String data) {
