@@ -118,7 +118,8 @@ runiverse-backend/
 - **1 · 2** — 따로 검사하지 않는다. 별도 Gradle 프로젝트라 서로 import하면 컴파일되지 않는다(D-78).
 - **3** — 옛 엔진 목록은 [running-service/legacy-engine.txt](../../../running-service/legacy-engine.txt)(파일 219개, 12-02 점검 — 넣는 기준: 지금 엔진만 쓰고 분리 뒤 메인도 쓰지 않는 클래스, 얽힌 클래스는 빼고 M8에 줄인다). 검사는 [check_legacy_engine.py](../../../.claude/skills/spec-check/scripts/check_legacy_engine.py) — 목록의 `@baseline`(b4e3c37f, A′) 뒤에 새로 생긴 `src/main` 파일이 목록 클래스를 쓰면(import · static · `*` · FQCN · 같은 패키지 이름) 종료 코드 1이다. check_conventions.py와 달리 CI 관문이라 따로 둔다. `local-ci`(기능 브랜치 push)와 `backend-ci-cd`(dev push — dev로 가는 PR은 local-ci가 돌지 않는다)의 테스트 job 맨 앞에서 돈다.
 - **4** — PR 템플릿 「🔀 옛 엔진」 체크 상자(사람이 확인). PR마다 바뀐 파일을 자동으로 보지는 않는다.
-- **5 · 6** — 세션에 DB · 호출 클라이언트가 생기는 M2 · M3에서 넣는다.
+- **5** — [check_db_boundary.py](../../../.claude/skills/spec-check/scripts/check_db_boundary.py)(12-08, M2). 두 앱 `src/main`의 문자열 리터럴 · 텍스트 블록에서 `FROM` · `JOIN` · `INTO` · `UPDATE` · `TABLE` 뒤 이름을 뽑아, 다른 쪽 DB에만 있는 테이블 · 엔티티 이름이면 종료 코드 1이다. 테이블 목록은 코드에서 뽑는다(`@Table` · `@Entity` 클래스 · `src/main/resources/*.sql`의 `CREATE TABLE` · 메인은 `e2e_test/sql/main-cdc.sql`) — 손 목록은 없다. 두 쪽에 다 있는 이름(사본 · inbox 등)은 위반이 아니다. 지금 세션에만 있는 표는 0개라 메인 쪽은 M3에 세션 표가 늘면서 걸리기 시작한다. 이어 붙여 만든 SQL은 조각마다 보므로 조각이 갈라 놓은 이름은 놓친다. 규칙 3과 같은 두 CI job에서 그 바로 뒤에 돈다.
+- **6** — 세션에 호출 클라이언트가 생기는 M3에서 넣는다.
 
 | # | 규칙 | 막는 것 |
 |---|---|---|
@@ -282,7 +283,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 결과 반영 설계 — 12-08 정함(D-110 · D-111). 평균 페이스는 옛 엔진 밖 공용 클래스로 옮겨 `RunningFinishSteps`도 부른다 · 참가 행을 (방, 사용자)로 먼저 잠근다(참가 → 방) · 방 상태는 조건부 UPDATE · 쿨다운은 절대 시각 · 기록 · 조각은 같은 번호면 넣지 않고 주인이 다르면 보관 · 콤보는 도메인 없이 자연키 · 대상이 없으면 보관 — architecture 「메인 사본과 반영」
 - [x] 메인 결과 받기(14-3 · 14-4, D-110 · D-111 · D-112) — 12-08: inbox 봉투와 결과 반영 서비스를 나눠 14-6 · 대조가 다시 쓴다. 전용 설정 `kafka.consumer.running-result.enabled`(기본 꺼짐), 그룹 `{env}.running-service.running-room-result`, inbox엔 요약. 메인 보관 표 `inbox_archived_events`(test · 운영은 손 DDL). E2E는 메인 결과 리스너를 켜고 테스트가 픽스처를 Kafka에 넣는다 — 메인도 평문 접속이면 계정 · CA 검사를 건너뛴다. 같은 결과를 새 id로 다시 보내 사본 SQL을 돌리고, 반영 뒤 6-1 · 6-2 · 7-1을 불러 본다(D-112 13) — `RunningRoomResultE2eTest`(쿨다운 네 경우 · 콤보 · 보관 뒤 다음 메시지 받기 포함), 앱 두 대에서도 통과
 - [x] 결과 리스너를 켜기 전 — SESSION 확정 방에서 메인 '나가기'(`CancelMatchHandler`)를 막는다 — 12-08: 지금 스위치 + 확정 뒤 상태로 보고 409 `MATCH_LEAVE_UNAVAILABLE`(D-113). 막지 않으면 메인이 참가자를 먼저 끝내 그 참가자의 결과가 반영 4단계에서 멈추고, 그 결과가 실은 방 닫기도 적히지 않는다(D-112 범위 밖)
-- [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
+- [x] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다 (12-08, 「경계 검사」 5)
 - [x] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다 — `replica.lag`는 새 포트 · 어댑터(`RecordReplicaMetricPort` · `ReplicaMetricAdapter`)로 두었다(12-08). `replica.missing`은 대조 작업(D-51 항목)과 함께
 - [x] 개발용 인프라 — 루트 compose 대신 E2E compose: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)
 - [x] 기본 E2E는 Kafka + Debezium으로 돈다(D-78 · D-109, 12-03) — Kafka · Connect를 기본으로 띄우고(세션 Redis만 `cdc` 프로필), `kafka-init`이 세션 구독 토픽을 미리 만든다. `run-e2e.sh`가 앱이 표를 만든 뒤 하트비트 표 · 스위치(`SESSION`)를 넣고 커넥터를 등록해 RUNNING까지 기다린다. `RoomConfirmedCdcE2eTest`가 혼자 달리기 방 생성 · 닉네임 변경이 러닝 DB에 닿는지 본다. 운영과 같은 CDC 절차는 test에서

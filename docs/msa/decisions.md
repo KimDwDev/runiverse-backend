@@ -566,11 +566,11 @@
 
 ### D-54 모듈 경계는 check_conventions.py를 넓혀 지킨다 (2026-11-24)
 
-`공통` · **정함** — D-78로 새 코드가 별도 앱이 되어 앱과 메인은 서로 import할 수 없다(별도 프로젝트). 남는 검사는 옛 엔진 목록 · JPQL 문자열 · 허용 목록 클라이언트다
+`공통` · **정함** — D-78로 새 코드가 별도 앱이 되어 앱과 메인은 서로 import할 수 없다(별도 프로젝트). 남는 검사는 옛 엔진 목록 · JPQL 문자열 · 허용 목록 클라이언트다 · 규칙 3 · 5는 CI 관문이라 check_conventions.py(보고만 한다)가 아니라 따로 둔 스크립트(`check_legacy_engine.py` · `check_db_boundary.py`)로 한다(12-08)
 - **결정** — 모듈 사이 import, JPQL 문자열 안 엔티티 이름, 옛 엔진 목록을 `.claude/skills/spec-check/scripts/check_conventions.py`에서 검사한다(`check_legacy_isolation`과 같은 방식). CI에서 위반 0.
 - **버린 대안** — ArchUnit — 새 테스트 의존성 / Spring Modulith — 최상위 패키지 단위 모듈이 레이어 우선 배치와 맞지 않는다
 - **이유** — 새 의존성 없이 legacy 격리 검사와 같은 방식이다
-- **영향** — migration 「경계 검사」
+- **영향** — migration 「경계 검사」, CI(`local-ci` · `backend-ci-cd`), CLAUDE.md 「빌드 및 테스트」
 
 ### D-55 추적은 OTel Java 에이전트를 붙인다 (2026-11-24)
 
