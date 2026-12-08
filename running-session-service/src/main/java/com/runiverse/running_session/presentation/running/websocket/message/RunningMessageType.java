@@ -6,8 +6,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 
-// api-spec 5의 메시지 타입 — 끝내기는 세션 엔진에 그 기능이 들어올 때 더한다.
-// 그 전에 오면 모르는 타입과 같이 UNSUPPORTED_MESSAGE_TYPE이다
+// api-spec 5의 메시지 타입
 public enum RunningMessageType {
     // C -> S
     HEALTH_CHECK,
@@ -17,6 +16,7 @@ public enum RunningMessageType {
     RUNNING_LOCATION_UPDATE,
     RUNNING_PAUSE,
     RUNNING_RESUME,
+    RUNNING_FINISH,
 
     // S -> C
     HEALTH_CHECKED,
@@ -24,8 +24,10 @@ public enum RunningMessageType {
     RUNNING_STARTED,
     RUNNING_PROGRESS_UPDATED,
     RUNNING_COMBO_UPDATED,
-    // 끝난 참가자의 늦은 좌표에 다시 보낸다 — 앱이 로컬 트랙을 지운다. 끝내기 ack는 끝내기 단계에서 같은 값을 쓴다
+    // 끝내기 ack — 끝난 참가자의 늦은 좌표 · 다시 보낸 끝내기에도 같은 값이 간다. 앱이 로컬 트랙을 지운다
     RUNNING_FINISHED,
+    // 다 뛰었다고 보고 누른 끝내기(forced=false)의 확정 거리가 목표에 못 미쳤다 — ack가 아니다
+    RUNNING_GOAL_PENDING,
     ERROR;
 
     // 모르는 타입은 예외가 아니라 빈 값이다 — 연결을 끊지 않고 ERROR로 돌려주기 위해서다

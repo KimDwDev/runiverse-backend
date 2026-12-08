@@ -7,10 +7,13 @@ import com.runiverse.running_session.application.running.command.session.RemoveR
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
 import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
+import com.runiverse.running_session.application.running.command.finish.FinishRunningCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
+import com.runiverse.running_session.application.running.common.GoalCheck;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
+import com.runiverse.running_session.application.running.port.in.FinishRunningUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
@@ -29,6 +32,8 @@ import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.presentation.common.security.JwtHandshakeInterceptor;
 import com.runiverse.running_session.presentation.common.websocket.WebSocketEnvelope;
 import com.runiverse.running_session.presentation.running.websocket.message.ErrorPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningFinishRequest;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningGoalPendingPayload;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningLocationUpdateRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningStartRequest;
@@ -79,6 +84,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     private final ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
     private final UpdateRunningLocationUsecase updateRunningLocationUsecase;
     private final StartRunningComboUsecase startRunningComboUsecase;
+    private final FinishRunningUsecase finishRunningUsecase;
     private final RunningWebSocketProperties properties;
 
     @Override
@@ -116,7 +122,8 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
                 case RUNNING_LOCATION_UPDATE -> handleLocationUpdate(session, envelope);
                 case RUNNING_PAUSE -> handleLiveStatus(session, envelope, LiveRunningStatus.PAUSED);
                 case RUNNING_RESUME -> handleLiveStatus(session, envelope, LiveRunningStatus.RUNNING);
-                // HEALTH_CHECKED · RUNNING_WAITING · RUNNING_STARTED · ERROR는 S→C 전용이다
+                case RUNNING_FINISH -> handleRunningFinish(session, envelope);
+                // HEALTH_CHECKED · RUNNING_WAITING · RUNNING_STARTED · RUNNING_FINISHED · ERROR 등은 S→C 전용이다
                 default -> sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
             }
         } catch (RuntimeException e) {
@@ -234,6 +241,47 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
         if (result.finished()) {
             send(session, RunningMessageType.RUNNING_FINISHED.message());
         }
+    }
+
+    // 상태가 걸린 요청이라 ack가 있다 — 클라는 이걸 받고 로컬 트랙을 지운다. ack에는 싣는 것이 없다(내 결과는 M4, D-92 · D-94).
+    // 확정하지 못한 forced=false만 ack 대신 남은 거리를 받는다
+    private void handleRunningFinish(WebSocketSession session, WebSocketEnvelope envelope) throws IOException {
+        RunningFinishRequest request;
+        try {
+            request = jsonMapper.convertValue(envelope.data(), RunningFinishRequest.class);
+        } catch (JacksonException | IllegalArgumentException e) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        if (request == null || !request.isValid()) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        Long startedRoomId = (Long) session.getAttributes().get(RUNNING_ROOM_ID);
+        // 좌표 배치와 같은 규칙 — 대기 입장만 한 연결도 시작 표시가 없다(D-119 3)
+        if (startedRoomId == null) {
+            sendError(session, RunningWebSocketErrorCode.RUNNING_NOT_STARTED, envelope.event());
+            return;
+        }
+        GoalCheck result;
+        try {
+            result = finishRunningUsecase.handle(new FinishRunningCommand(
+                    startedRoomId, userId(session).value(), request.forced()));
+        } catch (BusinessException e) {
+            // 다른 연결이 끝내는 중이면 RUNNING_TRACK_UNAVAILABLE이다 — 앱이 다시 누르게 안내한다(D-82)
+            sendError(session, e.getErrorCode(), envelope.event());
+            return;
+        }
+        // 다 뛰었다고 보고 눌렀는데 서버가 인정하지 않았다 — 확정하지 않았으니 ack 대신 남은 거리를 알린다.
+        // 클라는 로컬 트랙을 지우지 않고 계속 뛰거나, 그래도 끝내려면 forced=true로 다시 보낸다
+        if (!result.finished()) {
+            send(session, RunningMessageType.RUNNING_GOAL_PENDING.message(
+                    new RunningGoalPendingPayload(result.remainingMeters())));
+            return;
+        }
+        // 시작 표시는 지우지 않는다 — 지우면 ack를 놓친 앱의 재전송이 RUNNING_NOT_STARTED로 걸려
+        // 로컬 트랙을 영영 못 지운다. 멱등은 유스케이스가 책임진다
+        send(session, RunningMessageType.RUNNING_FINISHED.message());
     }
 
     // 일시정지 · 재개 — 상대 화면 표시용이라 ack가 없고 data를 보지 않는다(api-spec 5-D).
