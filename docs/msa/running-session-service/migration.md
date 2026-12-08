@@ -301,7 +301,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
   - 12-08 1 · 2단계 — 시작 유스케이스(방 행 잠금 하나, 모르는 방 `RUNNING_SESSION_UNAVAILABLE`)와 세션 러닝 WS 골격(`HEALTH_CHECK` · `RUNNING_START` · WS 오류 변환기)을 넣었다. `RUNNING_STARTED`는 러닝 DB 값만 싣는다 — 순번 · 구간 · 거리 · 화면 상태 · 콤보는 0 · 빈 값, 사진 주소는 `null`
   - 12-08 3단계 앞 둘 — 세션 Redis 연결(D-117), 연결표 · 방 명부 · 방 채널 `running-session:room:*`(D-118 1) · `SUPERSEDE`. 갈아타기는 닫기 전에 연결표 · 명부에서 빼고, 통지보다 늦게 등록된 연결은 닫지 않는다(D-118 2 · 3). 방 채널 리스너 · 줄은 메인 구조 그대로다(D-87) — 지금은 작은 줄(`SUPERSEDE`)만 있다. compose에 두 번째 세션(`session2`, 8091, `multi` 프로필)을 두고 다중 인스턴스 E2E 197개 통과(같은 · 다른 인스턴스 갈아타기, 다른 인스턴스에 갔다 돌아오기)
   - 12-08 3단계 셋째 — 화면 상태(`running-session:track:{방}:{사용자}:status`, 메인과 같은 Lua 원자 변경 · TTL 7h)와 `RUNNING_PROGRESS_UPDATED` 알리기 — 시작은 RUNNING, 자기 연결이 빠질 때만 DISCONNECTED라 갈아타기로 닫힌 연결은 끊김을 퍼뜨리지 않는다(D-118 2). 스냅샷은 상태를 세션 Redis에서 읽는다(없으면 DISCONNECTED). 방 채널 큰 줄(진행)을 더했고 상태 저장소 지표 `runiverse.running.state.access`도 메인과 같은 이름으로 낸다(PREREG K-SC0-1). 상태 통지의 거리 · 페이스는 좌표가 들어오는 위치 단계 전까지 0 · `null`이다. 두 사람 방 E2E는 메인 매칭으로 방을 만들고 확정만 Kafka에 직접 넣는다(메인 확정은 모집 마감 예약에서만 나간다). 다중 인스턴스 E2E 201개 통과
-  - 남은 것 — 3단계: S3 서명 사진 주소. 4단계: 대기 입장(api-spec 5에 계약 먼저)
+  - 12-08 3단계 넷째 — 스냅샷 사진 주소를 사용자 자산 버킷 서명 주소(1시간)로 낸다. 사진 key가 없으면 `null`. 값 이름은 메인과 같다(`S3_REGION` · `S3_USER_ASSET_BUCKET`). 다중 인스턴스 E2E 201개 통과
+  - 남은 것 — 4단계: 대기 입장(api-spec 5에 계약 먼저)
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
 - [ ] 러닝 DB 예약 작업(행 점유 — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29 · D-99)
@@ -335,6 +336,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 test만. 겹치는 EKS 단계: E5.
 - [ ] test Kafka에 세션 분리 토픽 · 계정 · 권한을 한 번에 만든다(12-08 사용자 결정) — 분리가 끝나 스위치만 바꾸면 도는 상태에서, **이 브랜치의 메인을 test에 배포하기 전에** 만든다. 토픽 `{env}.running-room.confirmed` · `{env}.user.changed` · `{env}.running-room.result` · `{env}.account-cleanup.requested` · `{env}.account-cleanup.completed`, 세션 계정 `{env}.running-session-service`와 그룹, ACL은 platform 「새 이름」. 순서: 토픽 · 권한 → 배포(스위치는 `LEGACY`) → 엔진 스위치 `SESSION`(열린 방 0, D-113) — `user.changed`는 스위치와 상관없이 메인이 바로 쓰므로 배포보다 먼저다(D-116)
 - [ ] 새 앱 이미지를 test 서버 compose에 두 번째 앱으로 올린다(test에는 EKS가 없다, D-75) — 「앱 모양」, 러닝 DB · 세션 Redis 자리는 platform 「test 환경」
+- [ ] 세션의 사진 서명 준비 — 세션 Parameter Store 경로에 `S3_REGION` · `S3_USER_ASSET_BUCKET`, 세션 역할에 user-assets `profiles/*` 읽기(`s3:GetObject`, D-97). 읽기 권한이 없어도 서명은 만들어지고 앱이 사진을 열 때 403이 나므로, 배포 뒤 사진 주소를 한 번 열어 본다
 - [ ] 시드가 넘기기 이벤트를 내게 한다 — 지금 `load_test/sql/seed.sql`은 `MATCHED` 방을 바로 넣는다
 - [ ] 핵심 시나리오 SC1–SC7 — 'A′ vs B0 · B2' 장, 탈퇴 saga(SC7) 포함
 

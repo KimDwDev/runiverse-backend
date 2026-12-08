@@ -152,7 +152,7 @@
 | 경로 (제안) | 받는 쪽 | 담는 것 |
 |---|---|---|
 | `/runiverse/{test\|deploy}/*` | 메인 | 지금 그대로 |
-| `/runiverse/session/{test\|deploy}/*` | 세션 | 러닝 DB·세션 Redis 접속, Kafka 계정 `{env}.running-session-service`, gps-tracks 버킷, JWT 검증 키 |
+| `/runiverse/session/{test\|deploy}/*` | 세션 | 러닝 DB·세션 Redis 접속, Kafka 계정 `{env}.running-session-service`, gps-tracks · user-assets 버킷(사진 서명용), JWT 검증 키 |
 | `/runiverse/files/{test\|deploy}/` | 둘 다 | Kafka CA(PEM) — 지금 그대로 |
 | AI | AI 쪽 | — |
 
