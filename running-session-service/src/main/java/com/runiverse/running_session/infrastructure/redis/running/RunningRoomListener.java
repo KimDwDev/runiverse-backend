@@ -1,0 +1,63 @@
+package com.runiverse.running_session.infrastructure.redis.running;
+
+import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
+import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.redis.connection.Message;
+import org.springframework.data.redis.connection.MessageListener;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executor;
+
+// 러닝 방 채널 메시지를 종류에 따라 줄에 넣는다(D-87, 메인과 같다).
+// 컨테이너가 받은 스레드(Lettuce 이벤트 루프)에서 부른다 — 여기서는 읽고 줄에 넣기만 한다.
+// 넣기는 줄이 꽉 차도 기다리지 않고 버림 처리로 끝나 받기를 막지 않는다
+@Slf4j
+@Component
+public class RunningRoomListener implements MessageListener {
+
+    private final JsonMapper jsonMapper;
+    private final CloseSupersededSessionUsecase closeSupersededSessionUsecase;
+    private final Executor controlExecutor;
+
+    // Lombok 생성자는 필드의 @Qualifier를 옮기지 않는다 — 실행기는 기본 후보가 아니라 이름으로만 받는다
+    public RunningRoomListener(JsonMapper jsonMapper,
+                               CloseSupersededSessionUsecase closeSupersededSessionUsecase,
+                               @Qualifier("runningRoomControlExecutor") Executor controlExecutor) {
+        this.jsonMapper = jsonMapper;
+        this.closeSupersededSessionUsecase = closeSupersededSessionUsecase;
+        this.controlExecutor = controlExecutor;
+    }
+
+    @Override
+    public void onMessage(Message message, byte[] pattern) {
+        String channel = new String(message.getChannel(), StandardCharsets.UTF_8);
+        // 버림 로그에 싣는 값이다 — 채널 이름이 어긋나도 처리는 막지 않는다
+        Long roomId = RunningChannel.roomIdOf(channel).orElse(null);
+        try {
+            RunningRoomMessage envelope = jsonMapper.readValue(message.getBody(), RunningRoomMessage.class);
+            if (envelope == null || envelope.type() == null) {
+                log.error("[러닝] 방 채널 메시지 파싱 실패: 종류 없음 - channel={}", channel);
+                return;
+            }
+            switch (envelope.type()) {
+                case SUPERSEDE -> routeSupersede(roomId, envelope.data());
+            }
+        } catch (JacksonException | IllegalArgumentException e) {
+            // 깨진 메시지 한 건 때문에 이후 수신이 막히면 안 된다
+            log.error("[러닝] 방 채널 메시지 파싱 실패: 메시지 형식 불일치 - channel={}", channel, e);
+        }
+    }
+
+    // 다시 붙은 사람의 옛 소켓 닫기 — 한 번뿐이다. 놓치면 옛 연결이 idle timeout까지 남는다(D-87)
+    private void routeSupersede(Long roomId, Object data) {
+        RunningSupersedeMessage payload = jsonMapper.convertValue(data, RunningSupersedeMessage.class);
+        controlExecutor.execute(new RunningRoomTask("supersede", roomId, () -> closeSupersededSessionUsecase.handle(
+                new CloseSupersededSessionCommand(
+                        payload.userId(), payload.winnerSessionId(), payload.winnerRegisteredAt()))));
+    }
+}
