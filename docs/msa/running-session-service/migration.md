@@ -188,13 +188,13 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 ## 아웃박스 일반화
 
-`제안` — 받는 쪽 DLT · 건너뜀 알람 · 대조는 `정함 (D-51)`.
+`제안` — 받는 쪽 DLT · 건너뜀 알람 · 대조는 `정함 (D-51)`, 보관은 DB 표로 `정함 (D-105 · D-110)`.
 
 - **쓰는 길을 하나로** — `OutboxEventWriter`(종류 · 대상 ID · 토픽 · 본문)를 두고 업무 이름 포트 뒤에 둔다(지금 `RecordCardMusicOutboxAdapter`가 `RequestRecordCardMusicPort` 뒤에 있는 것처럼). UUIDv7 id · 환경 접두어 토픽 · 본문 만들기를 어댑터마다 되풀이하지 않는다. 메인과 세션 둘 다.
 - **CHECK를 먼저 넓힌다** — `ck_outbox_event_aggregate_type` · 토픽 CHECK · `AggregateType`을 새 이벤트에 맞게 넓히고, 같은 변경을 손으로 쓴 test · prod DDL에 배포 전에 넣는다 — 빠지면 업무 트랜잭션이 롤백돼 500이다. erd `outbox_events`도 같은 PR에서.
 - **메인 쪽 새 이벤트는 커넥터를 바꾸지 않는다** — EventRouter가 `topic` 열로 보낸다(`route.by.field`).
 - **러닝 DB는 자기 아웃박스 · 커넥터를 갖는다** — `outbox_events` · `cdc_heartbeats` · 두 번째 슬롯 — [../platform.md](../platform.md) 「러닝 DB CDC」.
-- **받는 쪽은 결과 이벤트 전에 막는다** — 지금 inbox는 처리하지 못한 메시지를 ERROR로 남기고 건너뛴다. 결과 이벤트를 받기 전에 DLT(또는 보관 테이블) · 건너뜀 알람 · 대조를 만든다 — [../outbox-inbox.md](../outbox-inbox.md) 「받는 쪽 — Inbox」.
+- **받는 쪽은 결과 이벤트 전에 막는다** — 메인 음악 완료 inbox는 처리하지 못한 메시지를 ERROR로 남기고 건너뛴다. 결과 이벤트는 메인 보관 표(D-110)에 남기고, 건너뜀 알람 · 대조를 만든다 — [../outbox-inbox.md](../outbox-inbox.md) 「받는 쪽 — Inbox」.
 - 이벤트마다 [../outbox-inbox.md](../outbox-inbox.md) 「새 이벤트를 더할 때」를 따른다. 이벤트 후보는 [architecture.md](architecture.md) 「이벤트 (후보)」.
 
 ## 라우팅
@@ -276,10 +276,11 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 러닝 DB 스키마(D-100 · D-103) — 12-02: 방 · 참가 · 예약 · 아웃박스 · inbox · 보관 표(D-105)를 엔티티 `@Check`와 함께 넣고 E2E에서 표 · CHECK · publication이 생기는 것을 봤다. 기록 · 조각 표와 IDENTITY 1,000,000은 M3(엔진과 함께). test · 운영 손 SQL은 배포 전에 쓴다 — 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱 `resources/db/running-db-extra.sql`(IDENTITY 1,000,000 · publication · 하트비트 표)을 자동으로 돌린다(`spring.jpa.defer-datasource-initialization` + `spring.sql.init`). test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. 엔티티도 메인처럼 `@Check`를 둔다. 참가 행에 `cooldown_until`. 세션이 갖는 것은 architecture 「데이터 주인」 · D-97 — 참가 행에 프로필 · 몸무게, 사용자 표 없음
 - [x] 세션 inbox — 방 확정 · 사용자 변경 받기(12-02, D-104 – D-107). 방 확정은 건너뛰지 않고 보관 표에, 사용자 변경은 건너뛴다([../outbox-inbox.md](../outbox-inbox.md) 「처리할 수 없는 메시지」). 로컬 앱 + compose Kafka · 러닝 DB로 실제 메시지를 보내 확인했다 — 넣기 · 예약 셋 · 같은 이벤트 거름 · 같은 방 그대로 · 솔로 예약 없음 · 계약 위반과 모르는 방 종류 보관 · 프로필 사본 반영 · 러닝 DB를 내린 동안 보관하지 않고 다시 받아 처리. 남은 것: 탈퇴 정리 요청(14-5) 받기, test 서버에서 SASL_SSL로 받기, 보관 알람 지표
 - [ ] 러닝 DB · 두 번째 커넥터 · 슬롯 — platform 「러닝 DB CDC」. 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT`, 메인 사본 전용 쓰기(`@GeneratedValue` 없는 엔티티 또는 `INSERT … ON CONFLICT DO NOTHING`) (D-90)
-- [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」. 세션 받는 쪽 보관은 러닝 DB 보관 표로 정했다(D-105, 12-02) — 알람 지표 · 대조 · 메인 결과 받는 쪽은 남았다
-- [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 한 문장 INSERT
+- [ ] DLT · 건너뜀 알람 · 대조 작업 (D-51) — consistency 「대조」. 세션 받는 쪽 보관은 러닝 DB 보관 표로 정했다(D-105, 12-02) — 메인 결과 받는 쪽도 메인 DB 보관 표로 정했다(D-110, 12-08) — 알람 지표 · 대조는 남았다
+- [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 — Redis 재시도 · 짧은 타임아웃, 결과 크기 상한, 시간 기준 신선도 경보, 버려진 WAL 구간 다시 내기 도구, 최근 창 대조, 파티션 · 소비 스레드 수, 구간 여러 줄 한 번에 INSERT(메인 시퀀스, D-111). 켜는 순서는 maintenance-checklist(토픽 · 권한 → 이 항목 · D-99 → 전용 설정 켜기, D-110)
 - [ ] 계약 픽스처를 생산자 · 소비자 테스트가 함께 쓴다. 같은 이벤트 id를 두 번 받으면 행이 하나다
-- [ ] 결과 반영 설계 (12-02 점검에서 나온 것 — `제안`, 정할 때 decisions.md에): 평균 페이스는 옛 엔진(`RunningFinishSteps`) 안 계산을 꺼내지 않고 메인에 새 계산기를 두어 같은 입력이면 같은 값임을 테스트로 묶는다(D-91) · 참가자 행은 매칭 포트에 (방, 사용자)로 잠그는 메서드를 더해 잠근다 · 쿨다운은 매칭 쿨다운 포트에 절대 시각(SET EXAT) 메서드를 더해 같은 결과를 두 번 받아도 늘지 않게 한다 · 콤보 사본은 도메인을 거치지 않고 받은 값을 쓴다
+- [x] 결과 반영 설계 — 12-08 정함(D-110 · D-111). 평균 페이스는 옛 엔진 밖 공용 클래스로 옮겨 `RunningFinishSteps`도 부른다 · 참가 행을 (방, 사용자)로 먼저 잠근다(참가 → 방) · 방 상태는 조건부 UPDATE · 쿨다운은 절대 시각 · 기록 · 조각은 같은 번호면 넣지 않고 주인이 다르면 보관 · 콤보는 도메인 없이 자연키 · 대상이 없으면 보관 — architecture 「메인 사본과 반영」
+- [ ] 메인 결과 받기(14-3 · 14-4, D-110 · D-111) — inbox 봉투와 결과 반영 서비스를 나눠 14-6 · 대조가 다시 쓴다. 전용 설정 `kafka.consumer.running-result.enabled`(기본 꺼짐), 그룹 `{env}.running-service.running-room-result`, inbox엔 요약. 메인 보관 표 `inbox_archived_events`(test · 운영은 손 DDL). E2E는 메인 결과 리스너를 켜고 테스트가 픽스처를 Kafka에 넣는다 — 메인도 평문 접속이면 계정 · CA 검사를 건너뛴다
 - [ ] 경계 검사 규칙 5(SQL 문자열의 다른 쪽 테이블)를 넣는다 — 러닝 DB가 생긴다
 - [ ] `infrastructure/metrics/running/`에 메인 결과 반영 지표(`runiverse.running.replica.*`)를 둘 때 옛 엔진 목록은 클래스 단위라 그대로 둔다
 - [x] 개발용 인프라 — 루트 compose 대신 E2E compose: 러닝 DB · 세션 Redis · Kafka 4.1.2(KRaft 1대) · Debezium Connect 3.7.1.Final · 커넥터 둘 등록(`e2e_test/kafka/`), 메인 Postgres는 `wal_level=logical`. 호스트 포트는 15432 · 15433 · 16379 · 16380 · 19092 (12-02 — 메인 커넥터는 테이블이 생긴 뒤 RUNNING 확인, 러닝 커넥터는 세션 스키마 · publication이 들어와야 돈다)

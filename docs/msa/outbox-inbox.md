@@ -117,6 +117,10 @@ AI 서버로 가는 요청 이벤트의 inbox는 **AI 서버가 맡는다.** run
   - 보관 표는 러닝 DB `inbox_archived_events`([erd.md](../erd.md) 「7. 러닝 DB」) — 메시지 위치(토픽 · 파티션 · 오프셋)가 PK라 헤더 `id`가 없는 메시지도 남는다. Kafka 오류 처리기(`KafkaConsumerConfig`)가 넘기기 직전에 새 트랜잭션으로 쓴다. 로그는 `[공통] Kafka 메시지 보관 후 건너뜀`.
   - **보관이 실패하면 넘기지 않는다** — 같은 메시지를 다시 받는다. DB가 끊긴 동안은 한 바퀴가 커넥션 대기(5초)만큼 걸린다.
   - 보관 행이 하나라도 생기면 즉시 알람이다(D-101, [metrics-convention.md](../metrics-convention.md) 「알람」). 탈퇴 정리 요청은 받는 길을 만들 때 같은 표에 남긴다.
+- **메인 결과 받기(`{env}.running-room.result`)도 건너뛰지 않는다** — `정함 (12-08, D-110)`. 결과 하나가 빠지면 그 참가자의 기록 · 자리 · 쿨다운이 메인에 없다. 세션 방 확정과 같은 규칙으로, 메인 DB에 같은 모양의 보관 표 `inbox_archived_events`([erd.md](../erd.md))를 두고 계약 위반 · 그 밖의 예외를 남긴 뒤 넘긴다. 무엇을 넘기는지는 [api-spec.md](../api-spec.md) 14-3 · 14-4와 D-111. 음악 완료 토픽은 지금처럼 건너뛴다.
+  - Redis 오류(쿨다운 걸기)도 잠깐 생긴 문제로 보고 다시 받는다 — 쿨다운을 자리 풀기 전 같은 트랜잭션에서 걸기 때문이다(D-111).
+  - inbox에는 결과 본문 전체가 아니라 요약을 남긴다 — 구간 배열 때문에 한 건이 1 MB에 닿을 수 있다(erd `inbox_events`).
+  - 리스너는 전용 설정 `kafka.consumer.running-result.enabled`(기본 꺼짐)와 `kafka.consumer.enabled`가 모두 켜져야 뜬다 — 토픽 · 권한과 D-92 「켜기 전에 갖출 것」이 갖춰지기 전에는 켜지 않는다([../operations/maintenance-checklist.md](../operations/maintenance-checklist.md)).
 
 ### 테이블
 
@@ -150,7 +154,7 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 
 ### 정하지 않은 것
 
-1. ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **세션 받는 쪽은 정했다 → D-105** (러닝 DB 보관 표 `inbox_archived_events`, 위 「처리할 수 없는 메시지」). 메인이 받는 결과는 아래대로 남는다. **정했다 → D-51** ([decisions.md](decisions.md) — 러닝 결과 이벤트를 받기 전에 만든다): 처리하지 못한 메시지를 따로 모은다. DLT 토픽으로 정하면 앱이 DLT에 쓰는 것이 「보내는 쪽 — 아웃박스」 '앱은 Kafka로 직접 보내지 않는다'의 하나뿐인 예외가 된다(보관 테이블이면 예외가 없다). **DLT 토픽(`{topic}.{group}.dlt`)인지 보관 테이블인지는 정하지 않음** — 이름 후보는 [platform.md](platform.md) 「새 이름」. 만들기 전까지는 위 「처리할 수 없는 메시지」대로 건너뛴다.
+1. ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **세션 받는 쪽은 정했다 → D-105** (러닝 DB 보관 표 `inbox_archived_events`, 위 「처리할 수 없는 메시지」). 메인이 받는 결과도 정했다 → D-110 (메인 DB 같은 모양 보관 표). **정했다 → D-51** ([decisions.md](decisions.md) — 러닝 결과 이벤트를 받기 전에 만든다): 처리하지 못한 메시지를 따로 모은다. DLT 토픽으로 정하면 앱이 DLT에 쓰는 것이 「보내는 쪽 — 아웃박스」 '앱은 Kafka로 직접 보내지 않는다'의 하나뿐인 예외가 된다(보관 테이블이면 예외가 없다). 보관 테이블로 정했다(D-105 · D-110) — DLT 토픽은 쓰지 않는다. 음악 완료 토픽은 위 「처리할 수 없는 메시지」대로 건너뛴다.
 2. ~~계약 위반·건너뜀 알람~~ — **정했다 → D-51** (러닝 결과 이벤트를 받기 전에 만든다): 건너뛰거나 따로 모은 메시지를 메트릭으로 세어 알람을 걸고([metrics-convention.md](../metrics-convention.md) `runiverse.kafka.messages`), 러닝 DB와 메인 사본의 대조를 함께 만든다([running-session-service/consistency.md](running-session-service/consistency.md) 「대조」).
 3. **inbox 행 보관 기간·지난 행 정리** — 아웃박스와 함께 정한다.
 

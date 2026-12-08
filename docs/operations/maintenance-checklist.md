@@ -54,6 +54,28 @@
     SELECT has_table_privilege('<앱 DB 계정>', 'running_engine_switch', 'SELECT');
     ```
     되돌릴 때는 코드만 되돌린다 — 넓힌 CHECK와 스위치 표는 옛 코드에 영향이 없다.
+  - (결과 받기 코드가 들어가는 배포) 러닝 세션 분리 M2 — 메인 보관 표 `inbox_archived_events`. 결과 리스너를 켜기 전에만 있으면 되지만, 배포와 함께 넣어 둔다([erd.md](../erd.md) `inbox_archived_events (… — 메인)`, [msa/decisions.md](../msa/decisions.md) D-110).
+    ```sql
+    CREATE TABLE inbox_archived_events (
+        topic           varchar(100) NOT NULL,
+        kafka_partition int          NOT NULL,
+        kafka_offset    bigint       NOT NULL,
+        message_key     varchar(64),
+        payload         text,
+        error           text         NOT NULL,
+        created_at      timestamp    NOT NULL,
+        CONSTRAINT pk_inbox_archived_events PRIMARY KEY (topic, kafka_partition, kafka_offset)
+    );
+
+    -- 다른 계정으로 만들었으면 앱 계정에 INSERT · SELECT를 준다
+    SELECT has_table_privilege('<앱 DB 계정>', 'inbox_archived_events', 'INSERT');
+    ```
+    되돌릴 때는 코드만 되돌린다 — 표는 옛 코드에 영향이 없다.
+- [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
+  1. 토픽 `{env}.running-room.result`와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
+  2. 위 보관 표 `inbox_archived_events`.
+  3. D-92 「켜기 전에 갖출 것」과 D-99(세션일 때 메인이 옛 예약을 걸지 않기) — [msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M2 · M3.
+  4. 설정을 켠다 — `kafka.consumer.enabled`도 켜져 있어야 뜬다.
 - [ ] **뛰고 있는 방이 있는가**
   ```sql
   SELECT status, count(*) FROM running_rooms WHERE status IN ('STARTED', 'MATCHED') GROUP BY status;

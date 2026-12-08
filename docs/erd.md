@@ -630,24 +630,43 @@
 
 ### inbox_events (인박스 이벤트)
 
-다른 서비스에서 **받은 이벤트를 처리할 때 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 같은 이벤트가 다시 오면(Kafka는 최소 한 번 전달) PK 충돌로 걸러 두 번 처리하지 않는다. 지금은 기록 카드 음악 완료 이벤트(api-spec 9-5 `{env}.record-card.music.generated`)만 받는다. 규칙은 docs/msa/outbox-inbox.md 「받는 쪽」.
+다른 서비스에서 **받은 이벤트를 처리할 때 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 같은 이벤트가 다시 오면(Kafka는 최소 한 번 전달) PK 충돌로 걸러 두 번 처리하지 않는다. 기록 카드 음악 완료 이벤트(api-spec 9-5 `{env}.record-card.music.generated`)와 러닝 결과 · 방 콤보(api-spec 14-3 · 14-4 `{env}.running-room.result`, 전용 설정으로 켠다 — D-110)를 받는다. 규칙은 docs/msa/outbox-inbox.md 「받는 쪽」.
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | topic | varchar(100) | PK1 | 받은 토픽 이름(`test.record-card.music.generated`). 토픽마다 이벤트 키를 정하는 쪽이 달라 키가 겹칠 수 있어 PK에 넣는다 |
 | event_id | varchar(64) | PK2 | 이벤트 키 — Kafka 헤더 `id`(완료 이벤트는 `inference_id`와 같은 값). 헤더가 없는 이벤트는 받지 않는다. 보내는 쪽이 정하는 값이라 타입을 문자열로 둔다 |
 | aggregate_id | varchar(64) | NOT NULL | 이벤트 대상의 ID(기록 카드면 `record_card_id`) — Kafka key와 같다. 대상별로 받은 이벤트를 찾을 때 쓴다 |
-| payload | jsonb | NOT NULL | 받은 본문 그대로 — 무엇을 받았는지 DB에서 본다(`inference_id`·`status`·`failed_stage`·`result.error.code`) |
+| payload | jsonb | NOT NULL | 받은 본문 그대로 — 무엇을 받았는지 DB에서 본다(`inference_id`·`status`·`failed_stage`·`result.error.code`). 러닝 결과 토픽은 본문이 1 MB를 넘을 수 있어 요약만 남긴다 — 방 · 사용자 · 참가 번호 · 끝 사유 · 기록 번호 · 구간 수(D-110) |
 | created_at | timestamp | NOT NULL | 처리한 시각 |
 
 > **write-once** — `created_at`만 둔다(§0 감사 컬럼)
 > **PK (topic, event_id)** — INSERT가 충돌하면 이미 처리한 이벤트다. 충돌을 예외로 받지 않고 `ON CONFLICT DO NOTHING`의 반영 행 수(0)로 판정한다 — 예외가 나면 트랜잭션을 더 쓸 수 없다
 > **처리와 같은 트랜잭션에서 쓴다** — 상태 변경과 함께 커밋되거나 함께 롤백된다. 처리에 실패하면 inbox 행도 남지 않아 다시 받았을 때 처리된다
-> **계약 위반 메시지는 넣지 않는다** — 처리하지 않은 메시지다(로그로 찾는다)
+> **계약 위반 메시지는 넣지 않는다** — 처리하지 않은 메시지다. 음악 완료는 로그로 찾고, 러닝 결과 토픽은 아래 `inbox_archived_events`에 남긴다
 > **FK를 걸지 않는다** — 대상(카드)이 지워져도 받은 기록은 남는다
 > **인덱스를 따로 두지 않는다** — 앱은 PK로만 쓴다. 대상별 조회가 생기면 `aggregate_id` 인덱스를 더한다
 > **행은 지우지 않고 남긴다** — 보관 기간과 지난 행 정리는 `outbox_events`와 함께 정한다
 > **배포 DB** — prod는 손으로 만든다(PK `pk_inbox_events`, 앱 계정에 `INSERT`·`SELECT`). test는 JPA 자동 생성(`update`)이 만든다 — CHECK가 없어 엔티티 그대로면 되고, 앱 계정이 만들어 권한을 따로 주지 않는다
+
+### inbox_archived_events (처리하지 못하고 넘긴 메시지 — 메인)
+
+러닝 결과 토픽(`{env}.running-room.result` — 14-3 · 14-4)을 처리하지 못하고 넘길 때 Kafka 오류 처리기가 넘기기 직전에 새 트랜잭션으로 한 줄 쓴다(D-110). 모양은 러닝 DB의 같은 이름 표(「7. 러닝 DB」, D-105)와 같다. 음악 완료 토픽은 쓰지 않고 지금처럼 로그만 남기고 건너뛴다. 쓰기는 `INSERT … ON CONFLICT DO NOTHING`이라 같은 위치를 다시 넘겨도 한 줄이다. 보관이 실패하면 넘기지 않고 다시 받는다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| topic | varchar(100) | PK | 받은 토픽 |
+| kafka_partition | int | PK | 파티션 — `partition`은 SQL 예약어라 앞에 `kafka_`를 붙인다 |
+| kafka_offset | bigint | PK | 오프셋 — 같은 이유로 `kafka_` |
+| message_key | varchar(64) | nullable | Kafka key(방 번호) — 넘으면 64자로 자른다 |
+| payload | text | nullable | 받은 본문 그대로 — JSON이 아닐 수도 있어 `jsonb`가 아니다. 결과 한 건이 1 MB를 넘을 수 있다 |
+| error | text | NOT NULL | 넘긴 까닭 — 예외 종류와 메시지 |
+| created_at | timestamp | NOT NULL | |
+
+> PK가 이벤트 키(헤더 `id`)가 아니라 메시지 위치다 — 헤더 `id`가 없는 메시지도 남긴다.
+> **넘기는 것** — 계약 위반(필수 값 · 허용값 · 배열 길이), 방 · 참가 행 없음, 같은 기록 번호에 다른 (방, 사용자), 콤보 경로 점 수 ≠ 콤보 횟수(D-111). 잠깐 생긴 DB · Redis 오류는 넘기지 않고 다시 받는다.
+> 행이 하나라도 생기면 즉시 알람이다. 사람이 원인을 고쳐 다시 넣는다. 행은 지우지 않는다.
+> **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 결과 리스너를 켜기 전에 있으면 된다.
 
 ## 4. delete_* (스냅샷/이력 테이블)
 

@@ -4516,15 +4516,15 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 ## 14. 서비스 사이 계약 — 메인 ↔ 러닝 세션 (Kafka, 내부)
 
-앱이 부르는 API가 아니다 — 메인(running-service)과 러닝 세션 서버(running-session-service) 사이의 계약이다. 보내는 쪽은 업무 트랜잭션에서 아웃박스에 쓰고 CDC(Debezium)가 Kafka에 발행한다. 받는 쪽은 inbox로 중복을 거른다([msa/outbox-inbox.md](msa/outbox-inbox.md)). 설계 근거는 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 「메인 사본과 반영」, 결정은 D-71 · D-72 · D-89 · D-91–D-93 · D-96–D-98.
+앱이 부르는 API가 아니다 — 메인(running-service)과 러닝 세션 서버(running-session-service) 사이의 계약이다. 보내는 쪽은 업무 트랜잭션에서 아웃박스에 쓰고 CDC(Debezium)가 Kafka에 발행한다. 받는 쪽은 inbox로 중복을 거른다([msa/outbox-inbox.md](msa/outbox-inbox.md)). 설계 근거는 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 「메인 사본과 반영」, 결정은 D-71 · D-72 · D-89 · D-91–D-93 · D-96–D-98 · D-110 · D-111.
 
-> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다.
+> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다. 14-1 · 14-2는 M2에서 만들었고(메인 보내기 · 세션 받기), 14-3 · 14-4의 메인 받기는 M2에서 만든다(D-110 · D-111).
 
 | 토픽 | 방향 | 단위 | 파티션 키 | 받는 쪽이 못 처리하면 |
 |---|---|---|---|---|
 | `{env}.running-room.confirmed` | 메인 → 세션 | 모집 마감 한 번 · 혼자 달리기 생성 한 번에 하나 | `running_room_id` | 보관 + 알람 — 빠지면 그 방은 세션에 없다 |
 | `{env}.user.changed` | 메인 → 세션 | 닉네임 · 사진 변경 한 번, 탈퇴 끝 한 번에 하나 | `user_id` | 건너뛰어도 된다 — 다음 방 확정이 새 값을 싣는다 |
-| `{env}.running-room.result` | 세션 → 메인 | 참가자 하나의 끝 한 번(14-3), 방이 닫힐 때 한 번(14-4) | `running_room_id` | 보관 + 알람 |
+| `{env}.running-room.result` | 세션 → 메인 | 참가자 하나의 끝 한 번(14-3), 방이 닫힐 때 한 번(14-4) | `running_room_id` | 보관 + 알람 — 메인 `inbox_archived_events`(D-110) |
 | `{env}.account-cleanup.requested` | 메인 → 세션 | 탈퇴 saga 시작 · 다시 보내기 한 번에 하나 | `user_id` | 보관 + 알람 |
 | `{env}.account-cleanup.completed` | 세션 → 메인 | 정리 요청 하나에 하나 | `user_id` | 보관 + 알람 |
 
@@ -4696,7 +4696,13 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **배열 길이는 모두 같다.** `running_segment_id`의 값은 이 결과의 `segments`에 있어야 한다 — 어기면 메인은 반영하지 않고 보관한다.
 - **방 종료는 따로 보내지 않는다** — 방은 언제나 어떤 참가자의 결과와 함께 끝난다. 메인은 같은 방에서 마지막으로 받은 결과의 방 상태를 쓰고, 끝 상태는 되돌리지 않는다.
 - **크기** — 구간 하나가 칼럼 12개라 42.195 km(구간 4천 개 넘음)면 한 건이 1 MB를 넘을 수 있다. 압축 · 토픽 `max.message.bytes` · 프로듀서 한도를 함께 정하고 세션이 쓰기 전에 크기를 검사한다 — 넘칠 때 동작은 결과 리스너를 켜기 전에 정한다(D-92 「켜기 전에 갖출 것」, SC6 2부 `K-SC6-3`).
-- 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다.
+- 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다(D-111). 받는 쪽에서 계약에 걸리는 규칙만 적는다.
+  - **방 · 참가 행이 메인에 없으면** 반영하지 않고 보관한다. 사용자가 없으면(탈퇴 끝) 그 사용자에 걸린 단계만 건너뛴다.
+  - **참가 행을 먼저 잠근다**(참가 → 방 순서). 이미 끝 상태면 기록 사본만 넣고 멈춘다 — 다시 와도 결과가 같다.
+  - **기록 · 조각은 같은 번호가 있으면 넣지 않는다.** 그 번호가 다른 사용자 것이면 계약 위반이라 보관한다.
+  - **`cooldown_until`** — 자리를 풀기 전에 같은 트랜잭션 안에서 그 절대 시각으로 쿨다운을 건다. null이면 아무것도 하지 않는다.
+  - **`room.status`** — `IN_PROGRESS`면 방을 건드리지 않는다. 끝 상태는 메인 방이 아직 끝 상태가 아닐 때만 쓴다(이미 다른 끝 상태면 그대로 두고 경고). 인원은 바꾸지 않는다.
+  - **inbox에는 본문 전체가 아니라 요약을 남긴다** — 구간 배열 때문에 본문이 커서다(erd `inbox_events`).
 
 ### 14-4. 방 콤보 — `{env}.running-room.result` (세션 → 메인)
 
@@ -4731,7 +4737,8 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `combos[].first_route_polyline` · `second_route_polyline` | String | X | 콤보 달성 위치(encoded polyline) |
 | `combos[].start_at` · `end_at` | String | O | 붙은 시각 · 쌓인 시각 |
 
-- 메인은 자연키(방 · 앞 사용자 · 뒤 사용자 · 순번)로 없을 때만 넣고 번호는 새로 매긴다(D-92). 도메인 모델을 거치지 않고 받은 값을 그대로 쓴다.
+- 메인은 자연키(방 · 앞 사용자 · 뒤 사용자 · 순번)로 없을 때만 넣고 번호는 새로 매긴다(D-92). 도메인 모델을 거치지 않고 받은 값을 그대로 쓴다(D-111).
+- **경로 점 수가 `combo_count`와 맞지 않는 콤보가 하나라도 있으면** 메시지 전체를 보관한다 — 그 건만 빼면 아무도 모르게 사라진다. 같은 자연키에 다른 값이 다시 와도 처음 넣은 값을 둔다.
 - 콤보가 늦어도 6-1 · 6-2는 콤보 없이 먼저 보인다.
 
 ### 14-5. 탈퇴 정리 요청 — `{env}.account-cleanup.requested` (메인 → 세션)

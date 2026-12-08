@@ -196,9 +196,9 @@
 | 탈퇴 정리 토픽 | `{env}.account-cleanup.requested`(메인 → 세션) · `{env}.account-cleanup.completed`(세션 → 메인), 사용자 ID key | 정함 (D-96) · 이벤트는 정함 (D-89 · D-93) |
 | 사용자 변경 토픽 (메인 → 세션) | `{env}.user.changed` — 사용자 ID key | 정함 (D-96) · 이벤트는 정함 (D-72 · D-97) |
 | 넘기기 토픽 (메인 → 세션) | `{env}.running-room.confirmed` — 방 ID key | 정함 (D-96) · 이벤트는 정함 (D-71 · D-97) |
-| 컨슈머 그룹 | 메인 `{env}.running-service.running-results` · 세션 `{env}.running-session-service.<용도>` | 정하지 않음 |
-| DLT | `{topic}.{group}.dlt`(D-51) — `{env}`는 토픽 쪽에 한 번만 | 정하지 않음 (DLT vs 보관 테이블) |
-| ACL | `{env}.debezium`: 결과 · 탈퇴 정리 요청 · 완료 · 방 확정 · 사용자 변경 토픽과 새 heartbeat 토픽 `WRITE` `DESCRIBE` / 메인: 결과 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 자기 DLT `WRITE` / 세션: 받는 토픽 `READ` `DESCRIBE`, 그룹 `READ`, 세션 inbox에 DLT를 두면 자기 DLT `WRITE`(D-51) — 그 밖의 직접 발행 권한은 주지 않는다 | 제안 |
+| 컨슈머 그룹 | 메인 결과 받기 `{env}.running-service.running-room-result` · 세션 `{env}.running-session-service.<용도>` | 메인 정함 (D-110) · 세션은 만든 것만 [kafka.md](kafka.md) |
+| DLT | 쓰지 않는다 — 세션 · 메인 모두 자기 DB 보관 표 `inbox_archived_events` | 정함 (D-105 · D-110) |
+| ACL | `{env}.debezium`: 결과 · 탈퇴 정리 요청 · 완료 · 방 확정 · 사용자 변경 토픽과 새 heartbeat 토픽 `WRITE` `DESCRIBE` / 메인: 결과 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ` / 세션: 받는 토픽 `READ` `DESCRIBE`, 그룹 `READ` — 보관은 DB 표라 DLT 권한이 없다(D-105 · D-110) — 그 밖의 직접 발행 권한은 주지 않는다 | 제안 |
 | 파티션 수 | 만들 때 정하고 바꾸지 않는다([kafka.md](kafka.md) 「토픽」) | 정하지 않음 |
 | 커넥터 · 파일 | `{env}-running-outbox` · `infra/kafka/connectors/{env}-running-outbox.json` | 제안 |
 | 슬롯 · publication | `debezium_running_outbox_{env}` · `outbox_publication`(DB가 달라 이름이 같아도 겹치지 않는다) | 제안 |
