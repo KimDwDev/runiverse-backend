@@ -69,6 +69,15 @@ public class RoomPlayer {
         this.profile = profile;
     }
 
+    // 시작(RUNNING_START) — 처음이면 JOINED → RUNNING. 이미 RUNNING이면 다시 붙기라 그대로다.
+    // 끝난 참가(이탈 · 완주)는 상태 전이가 막는다 — 핸들러가 먼저 걸러야 하므로 여기서 터지면 버그다
+    void start() {
+        if (status == RunningPlayerStatus.RUNNING) {
+            return;
+        }
+        this.status = status.transitionTo(RunningPlayerStatus.RUNNING);
+    }
+
     public boolean isActive() {
         return deletedAt == null;
     }

@@ -33,7 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 // 확정 뒤 방 — 방 확정(14-1)으로만 태어난다. 메인 RunningRoom의 모집 규칙(합류 · 초대 · 평균 페이스)은 없고,
-// 참가자를 자식으로 갖는다. M2는 태어나기와 프로필 사본 바꾸기만 한다 — 시작 · 이탈 · 끝내기는 M3에서 더한다
+// 참가자를 자식으로 갖는다. 태어나기 · 프로필 사본 바꾸기 · 시작을 한다 — 이탈 · 끝내기는 M3에서 더한다
 @Getter
 public class RunningRoom {
 
@@ -125,6 +125,18 @@ public class RunningRoom {
     public RoomPlayer changePlayerProfile(UserId userId, PlayerProfile profile) {
         RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
         player.changeProfile(profile);
+        return player;
+    }
+
+    // 시작(RUNNING_START) — 방은 처음 한 번만 STARTED가 되고, 참가자는 각자 RUNNING이 된다
+    // (시작 시각에 앱을 켜지 않은 사람까지 RUNNING이 되면 안 된다). 다시 붙기는 둘 다 이미 시작이라 바뀌지 않는다.
+    // 시작 시각 · 끝난 방 · 끝난 참가는 핸들러가 먼저 오류 코드로 거른다 — 여기서 터지면 그 검사가 샌 것이다
+    public RoomPlayer start(UserId userId) {
+        RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
+        if (status != RunningRoomStatus.STARTED) {
+            this.status = status.transitionTo(RunningRoomStatus.STARTED);
+        }
+        player.start();
         return player;
     }
 
