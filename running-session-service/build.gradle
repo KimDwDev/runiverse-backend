@@ -48,6 +48,9 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	runtimeOnly 'org.postgresql:postgresql'
 
+	// 세션 Redis — 연결 갈아타기(SUPERSEDE) · 화면 상태 · 방 채널(D-117). 메인 Redis와 따로 둔다(D-49)
+	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+
 	// 메시지 — 메인 이벤트(방 확정 · 사용자 변경) 받기. 보내기는 아웃박스 + Debezium이라 앱이 Kafka에 쓰지 않는다
 	implementation 'org.springframework.boot:spring-boot-starter-kafka'
 

@@ -133,8 +133,14 @@ services:
       KAFKA_CONSUMER_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      # Redis 값 이름도 메인과 같다 — .env.test의 메인 Redis 값을 세션 Redis로 덮어쓴다
+      REDIS_HOST: session-redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD}
     depends_on:
       running-db:
+        condition: service_healthy
+      session-redis:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
@@ -154,8 +160,8 @@ services:
     ports:
       - "8000:80"
 
-  # ── 러닝 세션 분리(M2) 인프라 — 러닝 DB · Kafka · Connect는 기본으로 뜬다(메인 방 확정 → 세션을 E2E가 본다).
-  #    세션 Redis는 쓰는 코드가 아직 없어 `--profile cdc`일 때만. 값은 .env.test — compose가 --env-file로 읽는다
+  # ── 러닝 세션 분리 인프라 — 러닝 DB · 세션 Redis · Kafka · Connect는 기본으로 뜬다(메인 방 확정 → 세션을 E2E가 본다).
+  #    값은 .env.test — compose가 --env-file로 읽는다
 
   # 러닝 DB — 세션 앱의 DB(D-24). 세션이 기동하며 JPA로 표를 만든다. 아웃박스 · 하트비트 · CDC 허락 목록도 세션 앱이 만든다(D-103)
   running-db:
@@ -175,7 +181,6 @@ services:
 
   # 세션 Redis — 메인 Redis와 따로(D-49)
   session-redis:
-    profiles: ["cdc"]
     image: redis:7
     env_file:
       - .env.test
