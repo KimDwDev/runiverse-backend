@@ -1,6 +1,7 @@
 package com.runiverse.running_session.infrastructure.kafka;
 
 import com.runiverse.running_session.infrastructure.kafka.inbox.InboxArchivedEventAdapter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -10,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
+import org.springframework.kafka.listener.RecordInterceptor;
 import org.springframework.util.backoff.ExponentialBackOff;
 import org.springframework.util.backoff.FixedBackOff;
 
@@ -43,12 +45,14 @@ public class KafkaConsumerConfig {
     private static final String PLAINTEXT = "PLAINTEXT";
 
     private final InboxArchivedEventAdapter inboxArchivedEventAdapter;
+    private final KafkaMessageMeter kafkaMessageMeter;
     private final String roomConfirmedTopic;
 
     public KafkaConsumerConfig(KafkaProperties kafkaProperties, KafkaNamingProperties kafkaNamingProperties,
-                               InboxArchivedEventAdapter inboxArchivedEventAdapter) {
+                               InboxArchivedEventAdapter inboxArchivedEventAdapter, MeterRegistry meterRegistry) {
         requireConnection(kafkaProperties);
         this.inboxArchivedEventAdapter = inboxArchivedEventAdapter;
+        this.kafkaMessageMeter = new KafkaMessageMeter(meterRegistry, kafkaNamingProperties);
         this.roomConfirmedTopic = kafkaNamingProperties.topic(ROOM_CONFIRMED_TOPIC);
     }
 
@@ -65,16 +69,25 @@ public class KafkaConsumerConfig {
         return handler;
     }
 
+    // Spring Boot가 하나뿐인 이 빈을 리스너 컨테이너에 건다 — 성공한 메시지를 센다
+    @Bean
+    public RecordInterceptor<Object, Object> kafkaMessageMetricsInterceptor() {
+        return new KafkaMessageMetricsInterceptor(kafkaMessageMeter);
+    }
+
     // 다시 받지 않을 메시지 — 방 확정이면 보관하고, 모두 위치를 남기고 넘긴다(토픽에서 찾을 수 있다)
     @SuppressWarnings("unchecked")
     private void recover(ConsumerRecord<?, ?> record, Exception e) {
         Throwable cause = unwrap(e);
         if (roomConfirmedTopic.equals(record.topic())) {
             inboxArchivedEventAdapter.archive((ConsumerRecord<String, String>) record, cause);
+            // 보관이 실패하면 예외가 올라가 다시 받는다 — 세지 않는다
+            kafkaMessageMeter.failure(record.topic(), KafkaMessageMeter.Reason.ARCHIVED);
             log.error("[공통] Kafka 메시지 보관 후 건너뜀: 다시 받지 않는 예외 - topic={}, partition={}, offset={}, key={}",
                     record.topic(), record.partition(), record.offset(), record.key(), cause);
             return;
         }
+        kafkaMessageMeter.failure(record.topic(), KafkaMessageMeter.Reason.SKIPPED);
         log.error("[공통] Kafka 메시지 처리 건너뜀: 다시 받지 않는 예외 - topic={}, partition={}, offset={}, key={}",
                 record.topic(), record.partition(), record.offset(), record.key(), cause);
     }

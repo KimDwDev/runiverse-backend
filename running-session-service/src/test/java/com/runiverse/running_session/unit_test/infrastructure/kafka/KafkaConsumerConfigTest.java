@@ -11,6 +11,7 @@ import org.hibernate.exception.DataException;
 import org.hibernate.exception.GenericJDBCException;
 import org.hibernate.exception.JDBCConnectionException;
 import org.hibernate.exception.LockAcquisitionException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,6 +56,7 @@ class KafkaConsumerConfigTest {
     Path tempDir;
 
     private final InboxArchivedEventAdapter archiveAdapter = mock(InboxArchivedEventAdapter.class);
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
     @Test
     @DisplayName("접속 값이 모두 있고 CA 파일을 읽을 수 있으면 만들어진다")
@@ -63,7 +65,7 @@ class KafkaConsumerConfigTest {
         KafkaProperties properties = properties("12.16.16.198:9092", "dev.running-service", "secret", caFile());
 
         // when & then
-        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter)).doesNotThrowAnyException();
+        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter, registry)).doesNotThrowAnyException();
     }
 
     @Test
@@ -73,7 +75,7 @@ class KafkaConsumerConfigTest {
         KafkaProperties properties = properties("", "", "", "");
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter, registry))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_BOOTSTRAP_SERVERS")
                 .hasMessageContaining("KAFKA_SASL_USERNAME")
@@ -89,7 +91,7 @@ class KafkaConsumerConfigTest {
                 tempDir.resolve("missing-ca.pem").toString());
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter, registry))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_SSL_CA_LOCATION")
                 .hasMessageNotContaining("KAFKA_BOOTSTRAP_SERVERS")
@@ -104,7 +106,7 @@ class KafkaConsumerConfigTest {
         properties.getSecurity().setProtocol("PLAINTEXT");
 
         // when & then
-        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter)).doesNotThrowAnyException();
+        assertThatCode(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter, registry)).doesNotThrowAnyException();
     }
 
     @Test
@@ -115,7 +117,7 @@ class KafkaConsumerConfigTest {
         properties.getSecurity().setProtocol("PLAINTEXT");
 
         // when & then
-        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter))
+        assertThatThrownBy(() -> new KafkaConsumerConfig(properties, NAMING, archiveAdapter, registry))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("KAFKA_BOOTSTRAP_SERVERS")
                 .hasMessageNotContaining("KAFKA_SSL_CA_LOCATION");
@@ -249,7 +251,7 @@ class KafkaConsumerConfigTest {
 
     private DefaultErrorHandler handler() throws IOException {
         KafkaConsumerConfig config = new KafkaConsumerConfig(
-                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()), NAMING, archiveAdapter);
+                properties("12.16.16.198:9092", "dev.running-service", "secret", caFile()), NAMING, archiveAdapter, registry);
         return (DefaultErrorHandler) config.kafkaErrorHandler();
     }
 
