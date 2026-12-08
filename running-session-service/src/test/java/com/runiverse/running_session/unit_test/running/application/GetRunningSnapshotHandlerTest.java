@@ -2,10 +2,12 @@ package com.runiverse.running_session.unit_test.running.application;
 
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.LoadLiveRunningStatusPort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotHandler;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotQuery;
 import com.runiverse.running_session.application.running.query.snapshot.GetRunningSnapshotResult;
+import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerEndReason;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_session.domain.running.room.RunningRoom;
@@ -42,12 +44,14 @@ class GetRunningSnapshotHandlerTest {
 
     @Mock
     private LoadRunningRoomPort loadRunningRoomPort;
+    @Mock
+    private LoadLiveRunningStatusPort loadLiveRunningStatusPort;
 
     @InjectMocks
     private GetRunningSnapshotHandler handler;
 
     @Test
-    @DisplayName("방 시작 시각 · 목표와 끝나지 않은 참가자를 싣고, 본인만 RUNNING이다")
+    @DisplayName("방 시작 시각 · 목표와 끝나지 않은 참가자를 싣고, 화면 상태는 세션 Redis 값 — 없으면 DISCONNECTED다")
     void buildsSnapshotFromRoom() {
         // given -> C는 이미 나가 참가가 끝났다
         PlayerDraft left = new PlayerDraft(303L, USER_C, RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, null,
@@ -56,6 +60,9 @@ class GetRunningSnapshotHandlerTest {
                 active(301, USER_A, RunningPlayerStatus.RUNNING, "완두콩"),
                 active(302, USER_B, RunningPlayerStatus.JOINED, "상대"),
                 left)));
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_A))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
+        // B는 한 번도 붙지 않아 상태가 없다 — 시작 시각에 앱을 안 켠 매칭 참가자
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_B))).willReturn(Optional.empty());
 
         // when
         GetRunningSnapshotResult snapshot = handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID));
@@ -70,11 +77,12 @@ class GetRunningSnapshotHandlerTest {
     }
 
     @Test
-    @DisplayName("세션 Redis가 붙기 전이라 받은 좌표가 없는 첫 진입 값이고 콤보는 비어 있다")
+    @DisplayName("좌표 · 콤보가 들어오기 전이라 받은 좌표가 없는 첫 진입 값이고 콤보는 비어 있다")
     void emptyProgressUntilRedis() {
         // given
         given(loadRunningRoomPort.loadById(new RunningRoomId(ROOM_ID))).willReturn(Optional.of(room(
                 active(301, USER_A, RunningPlayerStatus.RUNNING, "완두콩"))));
+        given(loadLiveRunningStatusPort.load(ROOM_ID, new UserId(USER_A))).willReturn(Optional.of(LiveRunningStatus.RUNNING));
 
         // when
         GetRunningSnapshotResult snapshot = handler.handle(new GetRunningSnapshotQuery(USER_A, ROOM_ID));

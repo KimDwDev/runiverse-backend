@@ -1,11 +1,13 @@
 package com.runiverse.running_session.unit_test.running.application;
 
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
+import com.runiverse.running_session.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionHandler;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionHandler;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionHandler;
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.PublishSupersedePort;
 import com.runiverse.running_session.application.running.port.out.RunningRoomMembershipPort;
 import com.runiverse.running_session.domain.common.vo.UserId;
@@ -28,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 // 연결표는 진짜(인스턴스 메모리)를 쓰고 명부 · 발행만 흉내 낸다 — 표의 값 비교가 판정의 핵심이다
 @ExtendWith(MockitoExtension.class)
@@ -37,12 +40,15 @@ class RunningSessionHandlersTest {
     private static final long ROOM_ID = 125L;
     private static final UUID USER = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
     private static final UserId USER_ID = new UserId(USER);
+    private static final Integer TARGET = 5000;
     private static final Instant T0 = Instant.parse("2026-12-08T10:00:00Z");
 
     @Mock
     private RunningRoomMembershipPort membershipPort;
     @Mock
     private PublishSupersedePort publishSupersedePort;
+    @Mock
+    private LiveRunningStatusChanger liveRunningStatusChanger;
 
     private RunningSessionRegistryAdapter registry;
     private RegisterRunningSessionHandler registerHandler;
@@ -53,7 +59,7 @@ class RunningSessionHandlersTest {
     void setUp() {
         registry = new RunningSessionRegistryAdapter();
         registerHandler = new RegisterRunningSessionHandler(registry, membershipPort, publishSupersedePort);
-        removeHandler = new RemoveRunningSessionHandler(registry, membershipPort);
+        removeHandler = new RemoveRunningSessionHandler(registry, membershipPort, liveRunningStatusChanger);
         closeHandler = new CloseSupersededSessionHandler(registry, membershipPort);
     }
 
@@ -105,15 +111,16 @@ class RunningSessionHandlersTest {
     class Remove {
 
         @Test
-        @DisplayName("자기 연결이 빠지면 명부에서도 뺀다")
+        @DisplayName("자기 연결이 빠지면 명부에서도 빼고 방에 끊김을 알린다")
         void removesOwnConnectionAndLeaves() {
             FakeRunningConnection connection = new FakeRunningConnection("s1", T0);
             registry.register(USER_ID, connection);
 
-            removeHandler.handle(new RemoveRunningSessionCommand(USER, connection));
+            removeHandler.handle(new RemoveRunningSessionCommand(USER, connection, ROOM_ID, TARGET));
 
             assertThat(registry.find(USER_ID)).isEmpty();
             verify(membershipPort).leave(USER_ID);
+            verify(liveRunningStatusChanger).change(ROOM_ID, USER_ID, TARGET, LiveRunningStatus.DISCONNECTED);
         }
 
         @Test
@@ -124,16 +131,17 @@ class RunningSessionHandlersTest {
             registry.register(USER_ID, old);
             registry.register(USER_ID, fresh);
 
-            removeHandler.handle(new RemoveRunningSessionCommand(USER, old));
+            removeHandler.handle(new RemoveRunningSessionCommand(USER, old, ROOM_ID, TARGET));
 
             assertThat(registry.find(USER_ID)).containsSame(fresh);
             verify(membershipPort, never()).leave(any());
+            verifyNoInteractions(liveRunningStatusChanger);
         }
 
         @Test
         @DisplayName("RUNNING_START 전에 끊긴 연결은 뺄 것이 없다")
         void unregisteredConnectionIsIgnored() {
-            removeHandler.handle(new RemoveRunningSessionCommand(USER, null));
+            removeHandler.handle(new RemoveRunningSessionCommand(USER, null, null, null));
 
             verify(membershipPort, never()).leave(any());
         }
@@ -163,9 +171,10 @@ class RunningSessionHandlersTest {
             registry.register(USER_ID, old);
             closeHandler.handle(new CloseSupersededSessionCommand(USER, "other", T0.plusSeconds(5)));
 
-            removeHandler.handle(new RemoveRunningSessionCommand(USER, old));
+            removeHandler.handle(new RemoveRunningSessionCommand(USER, old, ROOM_ID, TARGET));
 
             verify(membershipPort).leave(USER_ID);   // 갈아타기 때 한 번뿐이다
+            verifyNoInteractions(liveRunningStatusChanger);   // 다시 붙은 사람의 끊김이 늦게 퍼지지 않는다(D-118 2)
         }
 
         @Test

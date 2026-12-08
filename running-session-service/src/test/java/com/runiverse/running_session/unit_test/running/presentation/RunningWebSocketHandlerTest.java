@@ -4,8 +4,10 @@ import com.runiverse.running_session.application.running.command.session.Registe
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
+import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
+import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -45,6 +48,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -71,6 +75,8 @@ class RunningWebSocketHandlerTest {
     private RegisterRunningSessionUsecase registerRunningSessionUsecase;
     @Mock
     private RemoveRunningSessionUsecase removeRunningSessionUsecase;
+    @Mock
+    private ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
 
     private Map<String, Object> attributes;
     private RunningWebSocketHandler handler;
@@ -78,7 +84,7 @@ class RunningWebSocketHandlerTest {
     @BeforeEach
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
-                registerRunningSessionUsecase, removeRunningSessionUsecase,
+                registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -232,6 +238,49 @@ class RunningWebSocketHandlerTest {
         verify(removeRunningSessionUsecase).handle(removed.capture());
         assertThat(removed.getValue().userId()).isEqualTo(USER_ID);
         assertThat(removed.getValue().connection()).isSameAs(registered.getValue().connection());
+        // 끊김을 알릴 방과 목표 거리를 함께 넘긴다
+        assertThat(removed.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(removed.getValue().targetDistanceMeters()).isEqualTo(5000);
+    }
+
+    @Test
+    @DisplayName("등록한 뒤 스냅샷 전에 본인을 RUNNING으로 바꾼다 — 다시 붙기면 상대 화면의 끊김도 풀린다")
+    void changesToRunningBetweenRegisterAndSnapshot() throws Exception {
+        // given
+        givenStartSucceeds();
+
+        // when
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // then -> 등록 전이면 자기 통지를 놓치고, 스냅샷 뒤면 본인이 DISCONNECTED로 실린다
+        InOrder order = inOrder(registerRunningSessionUsecase, changeLiveRunningStatusUsecase, getRunningSnapshotUsecase);
+        order.verify(registerRunningSessionUsecase).handle(any());
+        order.verify(changeLiveRunningStatusUsecase).handle(
+                new ChangeLiveRunningStatusCommand(USER_ID, ROOM_ID, 5000, LiveRunningStatus.RUNNING));
+        order.verify(getRunningSnapshotUsecase).handle(any());
+    }
+
+    @Test
+    @DisplayName("목표 없는 솔로 방이면 목표 거리를 새기지 않고 끊길 때 null로 넘긴다")
+    void soloRoomHasNoTarget() throws Exception {
+        // given
+        given(startRunningUsecase.handle(new StartRunningCommand(USER_ID, ROOM_ID)))
+                .willReturn(new StartRunningResult(ROOM_ID, null));
+        given(getRunningSnapshotUsecase.handle(new GetRunningSnapshotQuery(USER_ID, ROOM_ID)))
+                .willReturn(new GetRunningSnapshotResult(ROOM_ID, LocalDateTime.of(2026, 12, 8, 20, 0), null,
+                        0L, 0, List.of(), List.of()));
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+
+        // when
+        handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+
+        // then
+        assertThat(attributes).doesNotContainKey(RunningWebSocketHandler.TARGET_DISTANCE_METERS);
+        ArgumentCaptor<RemoveRunningSessionCommand> removed =
+                ArgumentCaptor.forClass(RemoveRunningSessionCommand.class);
+        verify(removeRunningSessionUsecase).handle(removed.capture());
+        assertThat(removed.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(removed.getValue().targetDistanceMeters()).isNull();
     }
 
     @Test
@@ -241,7 +290,7 @@ class RunningWebSocketHandlerTest {
         handler.afterConnectionClosed(session, CloseStatus.NORMAL);
 
         // then
-        verify(removeRunningSessionUsecase).handle(new RemoveRunningSessionCommand(USER_ID, null));
+        verify(removeRunningSessionUsecase).handle(new RemoveRunningSessionCommand(USER_ID, null, null, null));
     }
 
     @Test
@@ -271,6 +320,7 @@ class RunningWebSocketHandlerTest {
         // then -> 앱이 다시 보내면 다시 등록한다
         assertThatError(captureSent(), "RUNNING_SESSION_UNAVAILABLE", "RUNNING_START");
         verify(getRunningSnapshotUsecase, never()).handle(any());
+        verifyNoInteractions(changeLiveRunningStatusUsecase);
         assertThat(attributes).doesNotContainKey(RunningWebSocketHandler.RUNNING_ROOM_ID);
     }
 
