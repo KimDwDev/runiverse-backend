@@ -11,7 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 // 서비스 사이 Kafka 계약 픽스처 — 저장소 루트 contracts/의 파일을 읽는다.
-// 메인 테스트에도 같은 읽기 도우미가 있다(받는 메시지 만들기는 여기만). 저장소를 나누면 공개 픽스처 패키지로 바뀐다
+// 메인 테스트에도 같은 도우미가 있다(보내는 쪽은 본문 비교, 받는 쪽은 메시지 만들기). 저장소를 나누면 공개 픽스처 패키지로 바뀐다
 public final class ContractFixtures {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
