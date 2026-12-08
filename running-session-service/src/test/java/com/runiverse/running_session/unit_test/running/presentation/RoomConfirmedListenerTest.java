@@ -186,7 +186,7 @@ class RoomConfirmedListenerTest {
         ObjectNode body = MATCH.valueCopy();
         ((ObjectNode) body.get("players").get(0)).remove("weight_kg");
 
-        // when · then
+        // when & then
         assertThatThrownBy(() -> listener.onMessage(
                 MATCH.record(ENV, MATCH.key(), ContractFixtures.json(body), MATCH.eventId())))
                 .isInstanceOf(InvalidRoomConfirmedMessageException.class);
@@ -199,7 +199,7 @@ class RoomConfirmedListenerTest {
         // given
         ObjectNode body = MATCH.valueCopy().put("room_type", "GROUP");
 
-        // when · then
+        // when & then
         assertThatThrownBy(() -> listener.onMessage(
                 MATCH.record(ENV, MATCH.key(), ContractFixtures.json(body), MATCH.eventId())))
                 .isInstanceOf(UnsupportedRunningRoomTypeException.class);
