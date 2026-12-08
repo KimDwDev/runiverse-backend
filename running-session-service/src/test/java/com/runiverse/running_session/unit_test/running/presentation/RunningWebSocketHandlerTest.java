@@ -1,6 +1,8 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
 import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
+import com.runiverse.running_session.application.running.command.finish.FinishRunningCommand;
+import com.runiverse.running_session.application.running.common.GoalCheck;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
@@ -9,10 +11,12 @@ import com.runiverse.running_session.application.running.command.start.StartRunn
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
+import com.runiverse.running_session.application.running.exception.RunningFinishInProgressException;
 import com.runiverse.running_session.application.running.exception.PauseSegmentDecreasedException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
+import com.runiverse.running_session.application.running.port.in.FinishRunningUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
@@ -96,6 +100,8 @@ class RunningWebSocketHandlerTest {
     private UpdateRunningLocationUsecase updateRunningLocationUsecase;
     @Mock
     private StartRunningComboUsecase startRunningComboUsecase;
+    @Mock
+    private FinishRunningUsecase finishRunningUsecase;
 
     private Map<String, Object> attributes;
     private RunningWebSocketHandler handler;
@@ -104,7 +110,7 @@ class RunningWebSocketHandlerTest {
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
                 getRunningWaitingUsecase, registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
-                updateRunningLocationUsecase, startRunningComboUsecase,
+                updateRunningLocationUsecase, startRunningComboUsecase, finishRunningUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -153,9 +159,9 @@ class RunningWebSocketHandlerTest {
     }
 
     @Test
-    @DisplayName("모르는 event와 아직 받지 않는 러닝 메시지는 UNSUPPORTED_MESSAGE_TYPE이고 받은 event를 돌려준다")
+    @DisplayName("모르는 event와 서버만 보내는 메시지는 UNSUPPORTED_MESSAGE_TYPE이고 받은 event를 돌려준다")
     void unsupportedMessageType() throws Exception {
-        for (String event : List.of("NOPE", "RUNNING_FINISH", "RUNNING_STARTED")) {
+        for (String event : List.of("NOPE", "RUNNING_GOAL_PENDING", "RUNNING_STARTED")) {
             // given
             clearInvocations(session);
 
@@ -762,6 +768,169 @@ class RunningWebSocketHandlerTest {
         // then
         assertThatError(captureSent(), "RUNNING_NOT_STARTED", "RUNNING_PAUSE");
         verifyNoInteractions(changeLiveRunningStatusUsecase);
+    }
+
+    @Test
+    @DisplayName("RUNNING_FINISH를 보내면 시작한 방으로 유스케이스를 태우고 RUNNING_FINISHED로 응답한다")
+    void respondsRunningFinished() throws Exception {
+        // given
+        startedAndCleared();
+        given(finishRunningUsecase.handle(any())).willReturn(GoalCheck.reached());
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+
+        // then -> 클라는 이 ack를 받고 로컬 트랙을 지운다. ack에는 싣는 것이 없다 — 메인처럼 빈 data다(내 결과는 M4)
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("RUNNING_FINISHED");
+        assertThat((Map<?, ?>) sent.data()).isEmpty();
+        verify(finishRunningUsecase).handle(new FinishRunningCommand(ROOM_ID, USER_ID, false));
+    }
+
+    @Test
+    @DisplayName("조기 종료 의사는 그대로 유스케이스에 전달된다")
+    void passesForcedFlag() throws Exception {
+        // given
+        startedAndCleared();
+        given(finishRunningUsecase.handle(any())).willReturn(GoalCheck.reached());
+
+        // when -> forced는 의사일 뿐 최종 상태는 서버가 확정한 거리로 정해진다
+        handler.handleMessage(session, runningFinish("{\"forced\":true}"));
+
+        // then
+        verify(finishRunningUsecase).handle(new FinishRunningCommand(ROOM_ID, USER_ID, true));
+    }
+
+    @Test
+    @DisplayName("다 뛰었다고 보고 누른 종료가 미뤄지면 ack 대신 남은 거리를 보낸다")
+    void sendsGoalPendingWhenUserFinishIsDeferred() throws Exception {
+        // given -> 화면으로는 다 뛰었지만 서버 확정 거리는 40m 모자란다
+        startedAndCleared();
+        given(finishRunningUsecase.handle(any())).willReturn(GoalCheck.pending(40));
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+
+        // then -> 확정하지 않았으니 RUNNING_FINISHED를 보내면 클라가 로컬 트랙을 지워 버린다
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("RUNNING_GOAL_PENDING");
+        assertThat(((Map<?, ?>) sent.data()).get("remainingMeters")).isEqualTo(40);
+    }
+
+    @Test
+    @DisplayName("RUNNING_START 없이 종료를 보내면 RUNNING_NOT_STARTED로 응답한다")
+    void rejectsFinishBeforeStart() throws Exception {
+        // when -> 시작 표시가 없으면 무엇을 끝낼지 모른다
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+
+        // then
+        assertThatError(captureSent(), "RUNNING_NOT_STARTED", "RUNNING_FINISH");
+        verifyNoInteractions(finishRunningUsecase);
+    }
+
+    @Test
+    @DisplayName("대기 입장만 한 소켓의 종료도 RUNNING_NOT_STARTED다")
+    void waitOnlySocketCannotFinish() throws Exception {
+        // given
+        givenWaitSucceeds();
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+        clearInvocations(session);
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"forced\":true}"));
+
+        // then -> 시작 표시는 RUNNING_START만 새긴다(D-119 3)
+        assertThatError(captureSent(), "RUNNING_NOT_STARTED", "RUNNING_FINISH");
+        verifyNoInteractions(finishRunningUsecase);
+    }
+
+    @Test
+    @DisplayName("forced가 없거나 타입이 틀리면 유스케이스를 태우지 않고 INVALID_REQUEST로 응답한다")
+    void respondsInvalidRequestWithoutForced() throws Exception {
+        startedAndCleared();
+        for (String data : List.of("{}", "{\"forced\":\"yes\"}", "null")) {
+            // given
+            clearInvocations(session);
+
+            // when -> WS에는 @Valid 파이프라인이 없어 핸들러가 직접 걸러야 한다
+            handler.handleMessage(session, runningFinish(data));
+
+            // then
+            assertThatError(captureSent(), "INVALID_REQUEST", "RUNNING_FINISH");
+        }
+        verifyNoInteractions(finishRunningUsecase);
+    }
+
+    @Test
+    @DisplayName("종료 유스케이스가 튕겨내면 그 에러 코드를 ERROR로 돌려준다")
+    void respondsFinishUsecaseErrorCode() throws Exception {
+        // given
+        startedAndCleared();
+        willThrow(new NotRoomPlayerException()).given(finishRunningUsecase).handle(any());
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+
+        // then -> ack 대신 코드가 나간다. 클라는 로컬 트랙을 지우지 않는다
+        assertThatError(captureSent(), "NOT_ROOM_PLAYER", "RUNNING_FINISH");
+    }
+
+    @Test
+    @DisplayName("다른 연결이 같은 러닝을 끝내는 중이면 RUNNING_TRACK_UNAVAILABLE로 응답한다")
+    void respondsTrackUnavailableWhileAnotherFinishRuns() throws Exception {
+        // given -> 다시 붙기 전 소켓 등이 끝내기 임대를 쥐고 있다
+        startedAndCleared();
+        willThrow(new RunningFinishInProgressException()).given(finishRunningUsecase).handle(any());
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+
+        // then -> 앱은 '다시 길게 눌러주세요'로 안내한다 — 다시 누르면 앞 요청이 끝나 ack가 나간다(D-82)
+        assertThatError(captureSent(), "RUNNING_TRACK_UNAVAILABLE", "RUNNING_FINISH");
+    }
+
+    @Test
+    @DisplayName("종료에 실린 runningRoomId도 무시하고 시작한 방을 끝낸다")
+    void ignoresClientSuppliedRoomIdOnFinish() throws Exception {
+        // given -> 남의 방을 지정해 끝내지 못하게 한다
+        startedAndCleared();
+        given(finishRunningUsecase.handle(any())).willReturn(GoalCheck.reached());
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"runningRoomId\":999999,\"forced\":false}"));
+
+        // then
+        verify(finishRunningUsecase).handle(new FinishRunningCommand(ROOM_ID, USER_ID, false));
+    }
+
+    @Test
+    @DisplayName("ack를 놓친 클라가 다시 보내도 RUNNING_FINISHED를 또 준다")
+    void acksRepeatedFinish() throws Exception {
+        // given -> 시작 표시를 지우면 재전송이 RUNNING_NOT_STARTED로 걸려 클라가 로컬 트랙을 영영 못 지운다.
+        //          멱등은 유스케이스가 책임진다
+        startedAndCleared();
+        given(finishRunningUsecase.handle(any())).willReturn(GoalCheck.reached());
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+        clearInvocations(session);
+
+        // when
+        handler.handleMessage(session, runningFinish("{\"forced\":false}"));
+
+        // then
+        assertThat(captureSent().event()).isEqualTo("RUNNING_FINISHED");
+        verify(finishRunningUsecase, times(2)).handle(new FinishRunningCommand(ROOM_ID, USER_ID, false));
+    }
+
+    // RUNNING_START로 시작 표시를 새긴 뒤 그때 나간 메시지는 비운다
+    private void startedAndCleared() throws Exception {
+        givenStartSucceeds();
+        handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
+        clearInvocations(session);
+    }
+
+    private static TextMessage runningFinish(String data) {
+        return new TextMessage("""
+                {"event":"RUNNING_FINISH","data":%s}""".formatted(data));
     }
 
     private void givenWaitSucceeds() {
