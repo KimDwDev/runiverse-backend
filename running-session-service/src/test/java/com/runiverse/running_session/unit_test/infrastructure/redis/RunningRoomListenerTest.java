@@ -1,6 +1,11 @@
 package com.runiverse.running_session.unit_test.infrastructure.redis;
 
 import ch.qos.logback.classic.Level;
+import com.runiverse.running_session.application.running.command.combo.BroadcastRunningComboCommand;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
+import com.runiverse.running_session.application.running.port.out.RunningComboRelation;
+import com.runiverse.running_session.application.running.port.out.RunningComboUpdate;
+import com.runiverse.running_session.infrastructure.redis.running.ComboMessage;
 import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
@@ -29,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
@@ -45,6 +51,8 @@ class RunningRoomListenerTest {
 
     private static final Long ROOM_ID = 42L;
     private static final UUID USER = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
+    private static final UUID SECOND = UUID.fromString("01a1ee0f-4fee-7d58-a7b2-925ef4d37f36");
+    private static final UUID THIRD = UUID.fromString("01a1ee0f-4fee-7d58-a7b2-925ef4d37f37");
     private static final Instant REGISTERED_AT = Instant.parse("2026-12-08T10:00:00.123Z");
     private static final String CHANNEL = "running-session:room:" + ROOM_ID;
 
@@ -54,6 +62,8 @@ class RunningRoomListenerTest {
     private CloseSupersededSessionUsecase closeSupersededSessionUsecase;
     @Mock
     private BroadcastRunningProgressUsecase broadcastRunningProgressUsecase;
+    @Mock
+    private BroadcastRunningComboUsecase broadcastRunningComboUsecase;
 
     // 두 줄을 따로 기록한다 — 넣은 일은 바로 돌려 왕복 검증이 그대로 통한다
     private final RecordingLane replaceable = new RecordingLane(true);
@@ -67,7 +77,7 @@ class RunningRoomListenerTest {
 
     private RunningRoomListener listenerWith(Executor replaceableLane, Executor controlLane) {
         return new RunningRoomListener(jsonMapper, closeSupersededSessionUsecase, broadcastRunningProgressUsecase,
-                replaceableLane, controlLane);
+                broadcastRunningComboUsecase, replaceableLane, controlLane);
     }
 
     @Test
@@ -85,6 +95,46 @@ class RunningRoomListenerTest {
         verify(broadcastRunningProgressUsecase).handle(captor.capture());
         assertThat(captor.getValue().runningRoomId()).isEqualTo(ROOM_ID);
         assertThat(captor.getValue().progress()).isEqualTo(progress);
+    }
+
+    @Test
+    @DisplayName("콤보 통은 방 채널을 건너도 수신자와 관계가 그대로 되살아나고 큰 줄에 선다")
+    void comboMessageRoundTrips() {
+        // given -> 관계 둘, 수신자 셋짜리 통
+        RunningComboUpdate update = new RunningComboUpdate(
+                Set.of(USER, SECOND, THIRD),
+                List.of(
+                        new RunningComboRelation(USER, SECOND, 18, 12, 30),
+                        new RunningComboRelation(SECOND, THIRD, -7, 4, 4)));
+
+        // when
+        listener.onMessage(published(RunningRoomMessageType.COMBO, ComboMessage.of(ROOM_ID, update)), null);
+
+        // then -> 다음 판정이 방 전체를 다시 나르므로 버려도 되는 줄이다
+        ArgumentCaptor<BroadcastRunningComboCommand> captor =
+                ArgumentCaptor.forClass(BroadcastRunningComboCommand.class);
+        verify(broadcastRunningComboUsecase).handle(captor.capture());
+        assertThat(captor.getValue().runningRoomId()).isEqualTo(ROOM_ID);
+        assertThat(captor.getValue().update()).isEqualTo(update);
+        assertThat(replaceable.events()).containsExactly("combo");
+        assertThat(control.events()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("겹치는 상대가 없는 통도 빈 관계 목록으로 되살아난다 — 목록이 비는 것이 곧 끊김 통지다")
+    void emptyComboMessageRoundTrips() {
+        // given
+        RunningComboUpdate update = new RunningComboUpdate(Set.of(USER), List.of());
+
+        // when
+        listener.onMessage(published(RunningRoomMessageType.COMBO, ComboMessage.of(ROOM_ID, update)), null);
+
+        // then
+        ArgumentCaptor<BroadcastRunningComboCommand> captor =
+                ArgumentCaptor.forClass(BroadcastRunningComboCommand.class);
+        verify(broadcastRunningComboUsecase).handle(captor.capture());
+        assertThat(captor.getValue().update().relations()).isEmpty();
+        assertThat(captor.getValue().update().recipients()).containsExactly(USER);
     }
 
     @Test
@@ -172,7 +222,7 @@ class RunningRoomListenerTest {
     void logsUnknownTypeAsError() {
         LogCapture log = LogCapture.of(RunningRoomListener.class);
         Message unknown = new DefaultMessage(CHANNEL.getBytes(StandardCharsets.UTF_8),
-                "{\"type\":\"COMBO\",\"data\":{}}".getBytes(StandardCharsets.UTF_8));
+                "{\"type\":\"NOPE\",\"data\":{}}".getBytes(StandardCharsets.UTF_8));
         try {
             // when & then
             assertThatCode(() -> listener.onMessage(unknown, null)).doesNotThrowAnyException();
