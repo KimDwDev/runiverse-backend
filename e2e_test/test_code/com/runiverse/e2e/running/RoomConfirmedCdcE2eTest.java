@@ -4,10 +4,8 @@ import com.runiverse.e2e.E2eTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,10 +13,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // run-e2e.sh가 엔진 스위치를 SESSION으로 켜고 커넥터가 RUNNING인 것까지 확인한 뒤 돈다
 @DisplayName("배포 이미지 대상 방 확정 · 사용자 변경 CDC E2E 테스트")
 class RoomConfirmedCdcE2eTest extends E2eTestSupport {
-
-    // 커넥터 poll · Kafka 전달 · 세션 처리까지 — 평소 1~2초, CI 러너가 느릴 때를 넉넉히 덮는다
-    private static final Duration ARRIVAL_TIMEOUT = Duration.ofSeconds(60);
-    private static final Duration POLL_INTERVAL = Duration.ofMillis(500);
 
     @Test
     @DisplayName("혼자 달리기 방을 만들면 세션 DB에 같은 번호의 방과 참가자가 생긴다")
@@ -64,21 +58,5 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
         // then
         assertThat(awaitRunningDb(playerNickname, rows -> rows.equals(List.of(newNickname))))
                 .containsExactly(newNickname);
-    }
-
-    // 조건을 만족할 때까지 다시 읽는다 — 끝까지 못 만나면 마지막 결과로 단언이 실패한다
-    private List<String> awaitRunningDb(String sql, Predicate<List<String>> condition) {
-        long deadline = System.nanoTime() + ARRIVAL_TIMEOUT.toNanos();
-        List<String> rows = queryRunningDbSql(sql);
-        while (!condition.test(rows) && System.nanoTime() < deadline) {
-            try {
-                Thread.sleep(POLL_INTERVAL.toMillis());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("기다리는 중 중단되었습니다", e);
-            }
-            rows = queryRunningDbSql(sql);
-        }
-        return rows;
     }
 }

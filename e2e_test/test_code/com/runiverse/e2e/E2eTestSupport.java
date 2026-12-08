@@ -2,7 +2,9 @@ package com.runiverse.e2e;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -12,11 +14,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,6 +43,11 @@ public abstract class E2eTestSupport {
             System.getenv().getOrDefault("E2E_POSTGRES_CONTAINER", "runiverse-e2e-postgres-1");
     private static final String RUNNING_DB_CONTAINER =
             System.getenv().getOrDefault("E2E_RUNNING_DB_CONTAINER", "runiverse-e2e-running-db-1");
+    private static final String KAFKA_CONTAINER =
+            System.getenv().getOrDefault("E2E_KAFKA_CONTAINER", "runiverse-e2e-kafka-1");
+    // 서비스 사이 Kafka 계약 픽스처 — 메인 · 세션 테스트와 같은 파일이다. Gradle은 e2e_test에서 돈다
+    private static final Path CONTRACTS_DIR =
+            Path.of(System.getenv().getOrDefault("E2E_CONTRACTS_DIR", "../contracts"));
     private static final String REDIS_CONTAINER =
             System.getenv().getOrDefault("E2E_REDIS_CONTAINER", "runiverse-e2e-redis-1");
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
@@ -374,6 +384,20 @@ public abstract class E2eTestSupport {
         return execPsql(command, sql).lines().filter(line -> !line.isBlank()).toList();
     }
 
+    /**
+     * 러닝 DB를 조건을 만족할 때까지 다시 읽는다 — 끝까지 못 만나면 마지막 결과를 돌려줘 단언이 실패한다.
+     * 커넥터 poll · Kafka 전달 · 세션 처리까지 평소 1~2초, CI 러너가 느릴 때를 넉넉히 덮는다
+     */
+    protected List<String> awaitRunningDb(String sql, Predicate<List<String>> condition) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        List<String> rows = queryRunningDbSql(sql);
+        while (!condition.test(rows) && System.nanoTime() < deadline) {
+            sleepQuietly(Duration.ofMillis(500));
+            rows = queryRunningDbSql(sql);
+        }
+        return rows;
+    }
+
     private String runPsql(String sql, String... options) {
         List<String> command = new ArrayList<>(List.of("docker", "exec", "-i", POSTGRES_CONTAINER,
                 "psql", "--quiet", "--username=runiverse", "--dbname=runiverse_e2e",
@@ -401,6 +425,36 @@ public abstract class E2eTestSupport {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("SQL 실행이 중단되었습니다", e);
         }
+    }
+
+    /**
+     * 계약 픽스처의 본문(value)을 고칠 수 있는 사본으로 읽는다 — "running-room.confirmed/solo".
+     * 방 번호 · 시각처럼 실행마다 달라야 하는 값은 테스트가 바꿔 넣는다
+     */
+    protected static ObjectNode contractValue(String name) {
+        Path path = CONTRACTS_DIR.resolve("kafka").resolve(name + ".json");
+        try {
+            JsonNode value = OBJECT_MAPPER.readTree(Files.readString(path)).get("value");
+            if (value == null || !value.isObject()) {
+                throw new IllegalStateException("계약 픽스처에 value가 없습니다: " + path);
+            }
+            return (ObjectNode) value.deepCopy();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Kafka에 메시지 하나를 직접 넣는다 — 헤더 id · key · 본문. 보내는 쪽이 아직 없는 이벤트나
+     * 같은 이벤트를 다시 보내는 경우(최소 한 번 전달)를 만든다. 브로커 컨테이너 안의 콘솔 프로듀서를 쓴다
+     */
+    protected void produceToKafka(String topic, String key, String eventId, JsonNode body) {
+        // 한 줄 = 헤더 \t key \t 본문 — 본문은 줄바꿈 · 탭 없는 한 줄 JSON이어야 한다
+        String line = "id:" + eventId + "\t" + key + "\t" + toJson(body) + "\n";
+        runWithInput(List.of("docker", "exec", "-i", KAFKA_CONTAINER,
+                "/opt/kafka/bin/kafka-console-producer.sh", "--bootstrap-server", "localhost:9092",
+                "--topic", topic, "--property", "parse.headers=true", "--property", "parse.key=true",
+                "--producer-property", "acks=all"), line, "Kafka 메시지 넣기");
     }
 
     /**
@@ -454,6 +508,26 @@ public abstract class E2eTestSupport {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("대기가 중단되었습니다", e);
+        }
+    }
+
+    private static String runWithInput(List<String> command, String input, String what) {
+        try {
+            Process process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .start();
+            process.getOutputStream().write(input.getBytes(StandardCharsets.UTF_8));
+            process.getOutputStream().close();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (process.waitFor() != 0) {
+                throw new IllegalStateException(what + "에 실패했습니다: " + output);
+            }
+            return output;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(what + "가 중단되었습니다", e);
         }
     }
 
