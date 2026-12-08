@@ -1,5 +1,6 @@
 package com.runiverse.running_session.infrastructure.persistence.running;
 
+import com.runiverse.running_session.application.running.port.out.FinishRunningPlayerPort;
 import com.runiverse.running_session.application.running.port.out.LoadRoomsOfActivePlayerPort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
@@ -30,7 +31,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class RunningRoomPersistenceAdapter
         implements SaveConfirmedRoomPort, LoadRoomsOfActivePlayerPort, UpdatePlayerProfilePort,
-        LockRunningRoomPort, UpdateRunningStatusPort, LoadRunningRoomPort {
+        LockRunningRoomPort, UpdateRunningStatusPort, LoadRunningRoomPort, FinishRunningPlayerPort {
 
     // 번호는 메인 것이라 PK 충돌이 곧 '이미 있는 방'이다. 충돌을 예외로 받으면 그 트랜잭션(inbox 기록)을 더 쓸 수 없어
     // ON CONFLICT로 넘긴다. 저장 시각은 JVM 타임존 값을 넣는다 — SQL now()는 DB 세션 타임존이다
@@ -141,6 +142,17 @@ public class RunningRoomPersistenceAdapter
                 .changeStatus(room.getStatus());
         entityManager.find(RunningPlayerJpaEntity.class, player.getRunningPlayerId().value())
                 .changeStatus(player.getStatus());
+    }
+
+    @Override
+    public void finish(RunningRoom room, RoomPlayer player) {
+        // 바로 앞의 lockById가 영속성 컨텍스트에 올려 둔 행이다 — 변경 감지로 저장된다.
+        // 방은 마지막 러너가 끝낼 때만 닫히고, 그 밖에는 STARTED 그대로라 건드리지 않는다
+        RunningRoomJpaEntity roomEntity = entityManager.find(RunningRoomJpaEntity.class, room.getRunningRoomId().value());
+        room.getCloseAt().ifPresent(closeAt -> roomEntity.close(room.getStatus(), closeAt));
+        entityManager.find(RunningPlayerJpaEntity.class, player.getRunningPlayerId().value())
+                .end(player.getStatus(), player.getEndReason().orElseThrow(), player.getCooldownUntil().orElse(null),
+                        player.getDeletedAt().orElseThrow());
     }
 
     private List<RunningPlayerJpaEntity> loadPlayers(List<Long> roomIds) {

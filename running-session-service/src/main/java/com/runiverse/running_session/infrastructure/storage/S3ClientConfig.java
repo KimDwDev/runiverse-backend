@@ -8,9 +8,12 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
-// 서명만 한다 — 서명은 로컬 계산이라 S3를 부르지 않는다. 올리기 · 지우기 클라이언트는 끝내기 단계에서 더한다
+import java.time.Duration;
+
+// 서명은 로컬 계산이라 S3를 부르지 않는다. 올리기 클라이언트는 끝내기의 원본 트랙 업로드가 쓴다
 @Configuration
 public class S3ClientConfig {
 
@@ -19,6 +22,16 @@ public class S3ClientConfig {
         return S3Presigner.builder()
                 .region(Region.of(properties.region()))
                 .credentialsProvider(credentialsProvider(properties))
+                .build();
+    }
+
+    // 시도마다 3초 — 메인과 같다. 업로드 한 건 전체의 상한은 어댑터가 요청에 건다(GpsTrackS3Adapter)
+    @Bean
+    public S3Client s3Client(S3Properties properties) {
+        return S3Client.builder()
+                .region(Region.of(properties.region()))
+                .credentialsProvider(credentialsProvider(properties))
+                .overrideConfiguration(c -> c.apiCallAttemptTimeout(Duration.ofSeconds(3)))
                 .build();
     }
 

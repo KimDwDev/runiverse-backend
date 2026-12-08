@@ -99,8 +99,14 @@ public class RunningRoomJpaEntity extends BaseTimeEntity {
                 leaveCooldownSeconds, earlyFinishCooldownSeconds);
     }
 
-    // 상태만 바꾼다 — 전이 규칙은 도메인이 지켰다. 닫힌 시각은 끝내기 · 강제 종료가 함께 쓴다(M3)
+    // 상태만 바꾼다 — 전이 규칙은 도메인이 지켰다
     public void changeStatus(RunningRoomStatus status) {
         this.status = status;
+    }
+
+    // 방이 닫혔다 — 상태와 닫힌 시각은 짝이다(ck_running_room_close_at)
+    public void close(RunningRoomStatus status, LocalDateTime closeAt) {
+        this.status = status;
+        this.closeAt = closeAt;
     }
 }

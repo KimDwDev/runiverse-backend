@@ -7,13 +7,13 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
 
-// 메인과 같은 값 이름이다 — 세션은 프로필 사진 보기 주소만 서명해 사용자 자산 버킷만 둔다.
-// GPS 원본 트랙 버킷은 끝내기 단계에서 더한다
+// 메인과 같은 값 이름이다 — 세션은 프로필 사진 보기 주소를 서명하고, 끝내기에서 GPS 원본 트랙을 올린다
 @ConfigurationProperties(prefix = "storage.s3")
 @Validated
 public record S3Properties(
         @NotBlank String region,
         @NotBlank String userAssetBucket,   // 프로필 사진 — 앱이 서명 주소로 직접 받는다
+        @NotBlank String gpsTrackBucket,    // GPS 원본 트랙 — 서버만 쓴다
         @NotNull Duration viewUrlTtl,
         String accessKeyId,                 // 비우면 기본 자격 증명 체인(IAM 역할)을 쓴다
         String secretAccessKey

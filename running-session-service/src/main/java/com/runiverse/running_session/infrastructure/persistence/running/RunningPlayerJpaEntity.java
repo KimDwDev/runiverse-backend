@@ -113,4 +113,17 @@ public class RunningPlayerJpaEntity extends BaseTimeEntity {
     public void changeStatus(RunningPlayerStatus status) {
         this.status = status;
     }
+
+    // 참가가 끝났다 — 끝난 이유 · 쿨다운 시각 · 끝난 시각을 남기고 사용자 사본을 지운다(D-97 · D-103).
+    // 값은 도메인이 정했다 — CHECK(ck_running_player_ended · ck_running_player_profile_cleared)가 마지막 그물이다
+    public void end(RunningPlayerStatus status, RunningPlayerEndReason endReason, LocalDateTime cooldownUntil,
+                    LocalDateTime deletedAt) {
+        this.status = status;
+        this.endReason = endReason;
+        this.cooldownUntil = cooldownUntil;
+        this.deletedAt = deletedAt;
+        this.nickname = null;
+        this.profileImageKey = null;
+        this.weightKg = null;
+    }
 }
