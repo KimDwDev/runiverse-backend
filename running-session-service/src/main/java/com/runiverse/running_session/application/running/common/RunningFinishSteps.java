@@ -4,12 +4,16 @@ import com.runiverse.running_session.application.running.exception.NotRoomPlayer
 import com.runiverse.running_session.application.running.exception.RunningNotStartableException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
 import com.runiverse.running_session.application.running.port.out.CreateRunningRecordPort;
+import com.runiverse.running_session.application.running.port.out.CreatedRunningRecord;
 import com.runiverse.running_session.application.running.port.out.DeleteRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.ExistsRunningRecordPort;
 import com.runiverse.running_session.application.running.port.out.FinishRunningPlayerPort;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
+import com.runiverse.running_session.application.running.port.out.ParticipantResult;
+import com.runiverse.running_session.application.running.port.out.ParticipantResult.FinalizedRecord;
+import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
 import com.runiverse.running_session.application.running.port.out.RecordRunningMetricPort;
 import com.runiverse.running_session.application.running.port.out.RunningTrack;
 import com.runiverse.running_session.domain.common.vo.UserId;
@@ -52,6 +56,7 @@ public class RunningFinishSteps {
     private final CreateRunningRecordPort createRunningRecordPort;
     private final ExistsRunningRecordPort existsRunningRecordPort;
     private final FinishRunningPlayerPort finishRunningPlayerPort;
+    private final PublishParticipantResultPort publishParticipantResultPort;
     private final DeleteRunningTrackPort deleteRunningTrackPort;
     private final LiveRunningStatusChanger liveRunningStatusChanger;
     private final RunningFinishProperties runningFinishProperties;
@@ -125,9 +130,10 @@ public class RunningFinishSteps {
             throw new RunningNotStartableException();
         }
         // 3. 기록은 만들 수 있을 때만 남긴다 — 상태 확정과 기록 생성은 별개다
-        sealed.ifPresent(record -> createRecord(runningRoomId, userIdValue, record));
-        // 4. 상태를 확정한다 — 확정 거리로만 판정한다
         LocalDateTime finishedAt = LocalDateTime.now();
+        Optional<FinalizedRecord> finalized = sealed.map(record -> createRecord(runningRoomId, userIdValue, record))
+                .map(created -> new FinalizedRecord(created.record(), created.ids(), finishedAt));
+        // 4. 상태를 확정한다 — 확정 거리로만 판정한다
         int confirmedMeters = sealed.map(record -> record.analysis().totalDistanceMeters()).orElse(0);
         room.finish(userId, confirmedMeters, onGoal, runningFinishProperties.penaltyDistanceRatio(), finishedAt);
         // 5. 방은 마지막 러너가 끝낼 때 닫힌다 — 방금 끝낸 자신은 이미 RUNNING이 아니다.
@@ -137,7 +143,11 @@ public class RunningFinishSteps {
             // 같은 트랜잭션에서 방금 만든 기록도 조회 앞의 자동 flush로 함께 보인다
             room.close(existsRunningRecordPort.existsInRoom(roomId), finishedAt);
         }
-        finishRunningPlayerPort.finish(room, room.playerOf(userId).orElseThrow());
+        RoomPlayer finished = room.playerOf(userId).orElseThrow();
+        finishRunningPlayerPort.finish(room, finished);
+        // 메인에 결과를 보낸다 — 같은 트랜잭션의 아웃박스라 확정이 롤백되면 결과도 나가지 않는다.
+        // 방 상태는 방금 닫혔으면 끝 상태, 아니면 진행 중이다
+        publishParticipantResultPort.publish(new ParticipantResult(room, finished, finalized));
         deleteTrackAfterCommit(runningRoomId, userId);
         // 6. 상대 화면에 종료를 알린다 — 이후로는 끊김·늦은 좌표가 와도 FINISHED 그대로다
         finishLiveStatusAfterCommit(runningRoomId, userId, room.getTargetDistance().map(Distance::meters).orElse(null));
@@ -150,9 +160,9 @@ public class RunningFinishSteps {
     }
 
     // S3 원본·날씨는 봉인이 잠금 밖에서 끝냈다 — 여기서는 저장만 한다
-    private void createRecord(Long runningRoomId, UUID userId, SealedRecord sealed) {
+    private CreatedRecord createRecord(Long runningRoomId, UUID userId, SealedRecord sealed) {
         TrackAnalysis analysis = sealed.analysis();
-        createRunningRecordPort.create(RunningRecord.finish()
+        RunningRecord record = RunningRecord.finish()
                 .runningRoomId(runningRoomId)
                 .userId(userId)
                 .avgPace(analysis.avgPaceSecondsPerKm())
@@ -170,7 +180,11 @@ public class RunningFinishSteps {
                 .avgCadence(avgCadence(analysis.splits()))
                 .totalElevationGain(analysis.totalElevationGainMeters())
                 .splits(analysis.splits())
-                .build());
+                .build();
+        return new CreatedRecord(record, createRunningRecordPort.create(record));
+    }
+
+    private record CreatedRecord(RunningRecord record, CreatedRunningRecord ids) {
     }
 
     // 러닝 전체 평균이라 구간 시간으로 가중한다 — 산술 평균은 오래 걸린 구간을 과소평가한다.
