@@ -1,5 +1,6 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
+import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
 import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
@@ -16,6 +17,7 @@ import com.runiverse.running_session.application.running.port.in.GetRunningSnaps
 import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
+import com.runiverse.running_session.application.running.port.in.StartRunningComboUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningUsecase;
 import com.runiverse.running_session.application.running.port.in.UpdateRunningLocationUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
@@ -92,6 +94,8 @@ class RunningWebSocketHandlerTest {
     private ChangeLiveRunningStatusUsecase changeLiveRunningStatusUsecase;
     @Mock
     private UpdateRunningLocationUsecase updateRunningLocationUsecase;
+    @Mock
+    private StartRunningComboUsecase startRunningComboUsecase;
 
     private Map<String, Object> attributes;
     private RunningWebSocketHandler handler;
@@ -100,7 +104,7 @@ class RunningWebSocketHandlerTest {
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
                 getRunningWaitingUsecase, registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
-                updateRunningLocationUsecase,
+                updateRunningLocationUsecase, startRunningComboUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -260,7 +264,7 @@ class RunningWebSocketHandlerTest {
     }
 
     @Test
-    @DisplayName("등록한 뒤 스냅샷 전에 본인을 RUNNING으로 바꾼다 — 다시 붙기면 상대 화면의 끊김도 풀린다")
+    @DisplayName("등록 → 본인 RUNNING → 콤보 기준선 → 스냅샷 순서다 — 다시 붙기면 상대 화면의 끊김도 풀린다")
     void changesToRunningBetweenRegisterAndSnapshot() throws Exception {
         // given
         givenStartSucceeds();
@@ -268,11 +272,14 @@ class RunningWebSocketHandlerTest {
         // when
         handler.handleMessage(session, runningStart("{\"runningRoomId\":125}"));
 
-        // then -> 등록 전이면 자기 통지를 놓치고, 스냅샷 뒤면 본인이 DISCONNECTED로 실린다
-        InOrder order = inOrder(registerRunningSessionUsecase, changeLiveRunningStatusUsecase, getRunningSnapshotUsecase);
+        // then -> 등록 전이면 자기 통지 · 자기가 만든 콤보 알림을 놓치고,
+        //         스냅샷 뒤면 본인이 DISCONNECTED로 실리고 방금 붙은 콤보가 ack에서 빠진다
+        InOrder order = inOrder(registerRunningSessionUsecase, changeLiveRunningStatusUsecase,
+                startRunningComboUsecase, getRunningSnapshotUsecase);
         order.verify(registerRunningSessionUsecase).handle(any());
         order.verify(changeLiveRunningStatusUsecase).handle(
                 new ChangeLiveRunningStatusCommand(USER_ID, ROOM_ID, 5000, LiveRunningStatus.RUNNING));
+        order.verify(startRunningComboUsecase).handle(new StartRunningComboCommand(ROOM_ID, USER_ID));
         order.verify(getRunningSnapshotUsecase).handle(any());
     }
 
@@ -422,7 +429,8 @@ class RunningWebSocketHandlerTest {
         assertThat(attributes).doesNotContainKeys(
                 RunningWebSocketHandler.RUNNING_ROOM_ID, RunningWebSocketHandler.TARGET_DISTANCE_METERS);
         // 상태는 바꾸지 않는다 — 화면 상태는 RUNNING_START부터 생긴다
-        verifyNoInteractions(startRunningUsecase, changeLiveRunningStatusUsecase, getRunningSnapshotUsecase);
+        verifyNoInteractions(startRunningUsecase, changeLiveRunningStatusUsecase, getRunningSnapshotUsecase,
+                startRunningComboUsecase);
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -18,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -90,6 +93,39 @@ class WebSocketRunningConnectionTest {
                 "{\"event\":\"RUNNING_PROGRESS_UPDATED\",\"data\":{\"userId\":\"" + userId
                         + "\",\"distanceMeters\":0,\"targetDistanceMeters\":5000,"
                         + "\"currentPaceSecondsPerKm\":null,\"status\":\"DISCONNECTED\"}}");
+    }
+
+    @Test
+    @DisplayName("콤보는 RUNNING_COMBO_UPDATED로 보낸다 — 빈 목록도 그대로 보내 앱이 화면을 비운다")
+    void sendsCombo() throws Exception {
+        // given
+        UUID peer = UUID.fromString("01a1ee0f-4fee-7d58-a7b2-925ef4d37f36");
+        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT);
+
+        // when
+        connection.sendCombo(List.of(new RunningComboPeer(peer, -12, 3, 5)));
+        connection.sendCombo(List.of());
+
+        // then
+        ArgumentCaptor<TextMessage> sent = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session, times(2)).sendMessage(sent.capture());
+        assertThat(sent.getAllValues()).extracting(message -> JSON_MAPPER.readTree(message.getPayload()).toString())
+                .containsExactly(
+                        "{\"event\":\"RUNNING_COMBO_UPDATED\",\"data\":{\"peers\":[{\"userId\":\"" + peer
+                                + "\",\"gapMeters\":-12,\"comboCount\":3,\"maxComboCount\":5}]}}",
+                        "{\"event\":\"RUNNING_COMBO_UPDATED\",\"data\":{\"peers\":[]}}");
+    }
+
+    @Test
+    @DisplayName("콤보 보내기가 소켓 오류로 실패해도 던지지 않는다 — 나머지 참가자의 알림이 멈추면 안 된다")
+    void swallowsComboSendFailure() throws Exception {
+        // given
+        given(session.getId()).willReturn("session-1");
+        willThrow(new IOException("broken pipe")).given(session).sendMessage(any());
+
+        // when & then
+        assertThatCode(() -> new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT)
+                .sendCombo(List.of())).doesNotThrowAnyException();
     }
 
     @Test
