@@ -300,7 +300,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [ ] 시작 — 방 확정으로 받은 행을 읽는다. 모르는 방이면 바로 `RUNNING_SESSION_UNAVAILABLE`(앱이 다시 보낸다, 당겨 오지 않는다 — D-98). 대기 입장도 같다
   - 12-08 1 · 2단계 — 시작 유스케이스(방 행 잠금 하나, 모르는 방 `RUNNING_SESSION_UNAVAILABLE`)와 세션 러닝 WS 골격(`HEALTH_CHECK` · `RUNNING_START` · WS 오류 변환기)을 넣었다. `RUNNING_STARTED`는 러닝 DB 값만 싣는다 — 순번 · 구간 · 거리 · 화면 상태 · 콤보는 0 · 빈 값, 사진 주소는 `null`
   - 12-08 3단계 앞 둘 — 세션 Redis 연결(D-117), 연결표 · 방 명부 · 방 채널 `running-session:room:*`(D-118 1) · `SUPERSEDE`. 갈아타기는 닫기 전에 연결표 · 명부에서 빼고, 통지보다 늦게 등록된 연결은 닫지 않는다(D-118 2 · 3). 방 채널 리스너 · 줄은 메인 구조 그대로다(D-87) — 지금은 작은 줄(`SUPERSEDE`)만 있다. compose에 두 번째 세션(`session2`, 8091, `multi` 프로필)을 두고 다중 인스턴스 E2E 197개 통과(같은 · 다른 인스턴스 갈아타기, 다른 인스턴스에 갔다 돌아오기)
-  - 남은 것 — 3단계: 화면 상태 · 끊김(`DISCONNECTED`) 알리기 · 스냅샷 채우기, S3 서명 사진 주소. 4단계: 대기 입장(api-spec 5에 계약 먼저)
+  - 12-08 3단계 셋째 — 화면 상태(`running-session:track:{방}:{사용자}:status`, 메인과 같은 Lua 원자 변경 · TTL 7h)와 `RUNNING_PROGRESS_UPDATED` 알리기 — 시작은 RUNNING, 자기 연결이 빠질 때만 DISCONNECTED라 갈아타기로 닫힌 연결은 끊김을 퍼뜨리지 않는다(D-118 2). 스냅샷은 상태를 세션 Redis에서 읽는다(없으면 DISCONNECTED). 방 채널 큰 줄(진행)을 더했고 상태 저장소 지표 `runiverse.running.state.access`도 메인과 같은 이름으로 낸다(PREREG K-SC0-1). 상태 통지의 거리 · 페이스는 좌표가 들어오는 위치 단계 전까지 0 · `null`이다. 두 사람 방 E2E는 메인 매칭으로 방을 만들고 확정만 Kafka에 직접 넣는다(메인 확정은 모집 마감 예약에서만 나간다). 다중 인스턴스 E2E 201개 통과
+  - 남은 것 — 3단계: S3 서명 사진 주소. 4단계: 대기 입장(api-spec 5에 계약 먼저)
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
 - [ ] 러닝 DB 예약 작업(행 점유 — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`) · 혼자 달리기 청소기 · 밀린 작업 훑기 (D-29 · D-99)
