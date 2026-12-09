@@ -1,5 +1,9 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
+import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
+import com.runiverse.running_session.application.running.port.out.RunningProgress;
+import com.runiverse.running_session.application.running.port.out.RunningReadyNotice;
 import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingResult;
 import com.runiverse.running_session.presentation.running.websocket.WebSocketRunningConnection;
 import org.junit.jupiter.api.DisplayName;
@@ -8,14 +12,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
-import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
-import com.runiverse.running_session.application.running.port.out.RunningReadyNotice;
-import com.runiverse.running_session.application.running.port.out.RunningProgress;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
-import org.springframework.web.socket.handler.SessionLimitExceededException;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.SessionLimitExceededException;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -65,6 +65,28 @@ class WebSocketRunningConnectionTest {
         ArgumentCaptor<CloseStatus> status = ArgumentCaptor.forClass(CloseStatus.class);
         verify(session).close(status.capture());
         assertThat(status.getValue().getCode()).isEqualTo(4001);
+    }
+
+    @Test
+    @DisplayName("탈퇴면 정상 종료(1000)로 닫는다 — 메인과 같다")
+    void closesNormallyOnAccountDeletion() throws Exception {
+        // when
+        new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT).closeForAccountDeletion();
+
+        // then
+        verify(session).close(CloseStatus.NORMAL);
+    }
+
+    @Test
+    @DisplayName("탈퇴 닫기가 소켓 오류로 실패해도 던지지 않는다 — 다른 메시지 처리가 멈추면 안 된다")
+    void swallowsAccountDeletionCloseFailure() throws Exception {
+        // given
+        given(session.getId()).willReturn("session-1");
+        willThrow(new IOException("broken pipe")).given(session).close(any(CloseStatus.class));
+
+        // when & then
+        assertThatCode(() -> new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT)
+                .closeForAccountDeletion()).doesNotThrowAnyException();
     }
 
     @Test

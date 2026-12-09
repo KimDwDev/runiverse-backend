@@ -1,22 +1,25 @@
 package com.runiverse.running_session.unit_test.infrastructure.redis;
 
-import com.runiverse.running_session.infrastructure.redis.running.MembersMessage;
-import com.runiverse.running_session.application.running.port.in.BroadcastRunningMembersUsecase;
-import com.runiverse.running_session.application.running.command.members.BroadcastRunningMembersCommand;
 import ch.qos.logback.classic.Level;
 import com.runiverse.running_session.application.running.command.combo.BroadcastRunningComboCommand;
-import com.runiverse.running_session.application.running.command.ready.BroadcastRunningReadyCommand;
-import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
-import com.runiverse.running_session.application.running.port.in.BroadcastRunningReadyUsecase;
-import com.runiverse.running_session.application.running.port.out.RunningComboRelation;
-import com.runiverse.running_session.application.running.port.out.RunningComboUpdate;
-import com.runiverse.running_session.infrastructure.redis.running.ComboMessage;
+import com.runiverse.running_session.application.running.command.members.BroadcastRunningMembersCommand;
 import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
+import com.runiverse.running_session.application.running.command.ready.BroadcastRunningReadyCommand;
+import com.runiverse.running_session.application.running.command.session.CloseAccountConnectionCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningMembersUsecase;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningReadyUsecase;
+import com.runiverse.running_session.application.running.port.in.CloseAccountConnectionUsecase;
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
+import com.runiverse.running_session.application.running.port.out.RunningComboRelation;
+import com.runiverse.running_session.application.running.port.out.RunningComboUpdate;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
+import com.runiverse.running_session.infrastructure.redis.running.AccountCloseMessage;
+import com.runiverse.running_session.infrastructure.redis.running.ComboMessage;
+import com.runiverse.running_session.infrastructure.redis.running.MembersMessage;
 import com.runiverse.running_session.infrastructure.redis.running.ProgressMessage;
 import com.runiverse.running_session.infrastructure.redis.running.ReadyMessage;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomListener;
@@ -75,6 +78,8 @@ class RunningRoomListenerTest {
     private BroadcastRunningReadyUsecase broadcastRunningReadyUsecase;
     @Mock
     private BroadcastRunningMembersUsecase broadcastRunningMembersUsecase;
+    @Mock
+    private CloseAccountConnectionUsecase closeAccountConnectionUsecase;
 
     // 두 줄을 따로 기록한다 — 넣은 일은 바로 돌려 왕복 검증이 그대로 통한다
     private final RecordingLane replaceable = new RecordingLane(true);
@@ -89,7 +94,7 @@ class RunningRoomListenerTest {
     private RunningRoomListener listenerWith(Executor replaceableLane, Executor controlLane) {
         return new RunningRoomListener(jsonMapper, closeSupersededSessionUsecase, broadcastRunningProgressUsecase,
                 broadcastRunningComboUsecase, broadcastRunningReadyUsecase, broadcastRunningMembersUsecase,
-                replaceableLane, controlLane);
+                closeAccountConnectionUsecase, replaceableLane, controlLane);
     }
 
     @Test
@@ -226,6 +231,18 @@ class RunningRoomListenerTest {
         // then
         verify(broadcastRunningMembersUsecase).handle(new BroadcastRunningMembersCommand(ROOM_ID));
         assertThat(control.events()).containsExactly("members");
+        assertThat(replaceable.tasks).isEmpty();
+    }
+
+    @Test
+    @DisplayName("탈퇴 연결 닫기는 작은 줄로 되살아난다")
+    void accountCloseRoundTripsOnControlLane() {
+        // when
+        listener.onMessage(published(RunningRoomMessageType.ACCOUNT_CLOSE, new AccountCloseMessage(USER)), null);
+
+        // then
+        verify(closeAccountConnectionUsecase).handle(new CloseAccountConnectionCommand(USER));
+        assertThat(control.events()).containsExactly("account-close");
         assertThat(replaceable.tasks).isEmpty();
     }
 

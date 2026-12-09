@@ -1,12 +1,12 @@
 package com.runiverse.running_session.unit_test.running.application;
 
 import ch.qos.logback.classic.Level;
+import com.runiverse.running_session.application.running.command.forcefinish.RunningForceFinishRequestedEvent;
 import com.runiverse.running_session.application.running.common.CalorieCalculator;
 import com.runiverse.running_session.application.running.common.GoalCheck;
 import com.runiverse.running_session.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_session.application.running.common.RunningComboArchiver;
 import com.runiverse.running_session.application.running.common.RunningFinishProperties;
-import com.runiverse.running_session.application.running.command.forcefinish.RunningForceFinishRequestedEvent;
 import com.runiverse.running_session.application.running.common.RunningFinishSteps;
 import com.runiverse.running_session.application.running.common.RunningFinisher;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
@@ -24,10 +24,11 @@ import com.runiverse.running_session.application.running.port.out.GpsTrackUpload
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.LoadWeatherPort;
+import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.MarkRunningComboFinishedPort;
 import com.runiverse.running_session.application.running.port.out.ParticipantResult;
+import com.runiverse.running_session.application.running.port.out.PublishAccountCleanupCompletedPort;
 import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
-import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.RecordRunningMetricPort;
 import com.runiverse.running_session.application.running.port.out.RunningTrack;
 import com.runiverse.running_session.application.running.port.out.SaveGpsTrackPort;
@@ -39,8 +40,8 @@ import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatu
 import com.runiverse.running_session.domain.running.record.RunningRecord;
 import com.runiverse.running_session.domain.running.record.RunningSplit;
 import com.runiverse.running_session.domain.running.room.RoomPlayer;
-import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.RunningRoom.PlayerDraft;
+import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomType;
@@ -77,6 +78,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
@@ -141,6 +143,9 @@ public class RunningFinisherTest {
     @Mock
     private PublishParticipantResultPort publishParticipantResultPort;
 
+    @Mock
+    private PublishAccountCleanupCompletedPort publishAccountCleanupCompletedPort;
+
     // 콤보 저장은 RunningComboArchiverTest가 본다 — 여기서는 방을 닫을 때 어느 쪽을 거는지만 본다
     @Mock
     private RunningComboArchiver runningComboArchiver;
@@ -189,6 +194,7 @@ public class RunningFinisherTest {
                         existsRunningRecordPort, // ExistsRunningRecordPort
                         finishRunningPlayerPort, // FinishRunningPlayerPort
                         publishParticipantResultPort, // PublishParticipantResultPort
+                        publishAccountCleanupCompletedPort, // PublishAccountCleanupCompletedPort
                         runningComboArchiver, // RunningComboArchiver
                         markRunningComboFinishedPort, // MarkRunningComboFinishedPort
                         deleteRunningTrackPort, // DeleteRunningTrackPort
@@ -1464,6 +1470,85 @@ public class RunningFinisherTest {
 
             // then -> 늦은 배치가 올 때마다 세면 확정 수가 부풀려진다
             verifyNoInteractions(recordRunningMetricPort);
+        }
+    }
+
+    @Nested
+    @DisplayName("탈퇴 정산 테스트 (D-89)")
+    class AccountDeletionTest {
+
+        private static final UUID SAGA = UUID.fromString("01a0f2d5-0000-7000-8000-000000000d01");
+
+        @Captor
+        private ArgumentCaptor<Optional<ParticipantResult>> cleanupCaptor;
+
+        private ParticipantResult cleanedUp() {
+            verify(publishAccountCleanupCompletedPort).publish(eq(SAGA), eq(USER_ID), cleanupCaptor.capture());
+            return cleanupCaptor.getValue().orElseThrow();
+        }
+
+        @Test
+        @DisplayName("뛰던 참가를 그 시점 거리로 확정하고 결과는 참가자 결과가 아니라 정리 완료에 싣는다")
+        void publishesCleanupInsteadOfResult() {
+            // given
+            RunningRoom room = room(RunningRoomType.MATCH, TARGET);
+            givenRoom(room);
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            boolean settled = finisher.finishForAccountDeletion(ROOM_ID, USER_ID, SAGA);
+
+            // then -> 따로 보내면 정리 완료가 먼저 닿아 삭제 뒤에 결과가 도착할 수 있다(D-91)
+            assertThat(settled).isTrue();
+            ParticipantResult result = cleanedUp();
+            assertThat(result.player()).isSameAs(me(room));
+            assertThat(result.player().getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+            assertThat(result.player().getEndReason()).contains(RunningPlayerEndReason.ACCOUNT_DELETION);
+            assertThat(result.record()).isPresent();
+            verifyNoInteractions(publishParticipantResultPort);
+            verify(deleteRunningTrackPort).delete(ROOM_ID, new UserId(USER_ID));
+        }
+
+        @Test
+        @DisplayName("목표에 못 미쳐도 미루지 않고 확정한다 — 제재 이탈 상태지만 쿨다운은 없다")
+        void doesNotDeferShortRun() {
+            // given -> 약 2,800m
+            RunningRoom room = room(RunningRoomType.MATCH, TARGET);
+            givenRoom(room);
+            givenTrack(track(1_001, 2.8));
+
+            // when
+            finisher.finishForAccountDeletion(ROOM_ID, USER_ID, SAGA);
+
+            // then
+            ParticipantResult result = cleanedUp();
+            assertThat(result.player().getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_PENALTY);
+            assertThat(result.player().getCooldownUntil()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("이미 끝난 참가면 확정하지 않고 false를 돌려준다 — 그 결과는 참가자 결과로 이미 나갔다")
+        void returnsFalseWhenAlreadyFinished() {
+            // given
+            givenRoom(room(RunningRoomType.MATCH, TARGET, 2, finished(RunningPlayerStatus.COMPLETED,
+                    RunningPlayerEndReason.COMPLETED, PAST.plusMinutes(20))));
+
+            // when & then
+            assertThat(finisher.finishForAccountDeletion(ROOM_ID, USER_ID, SAGA)).isFalse();
+            verifyNoInteractions(publishAccountCleanupCompletedPort, publishParticipantResultPort,
+                    finishRunningPlayerPort);
+        }
+
+        @Test
+        @DisplayName("다른 연결이 끝내는 중이면 잠그지 않고 처리 중 예외로 실패한다")
+        void rejectsWhileLeaseHeld() {
+            // given
+            given(finishLeasePort.tryAcquire(ROOM_ID, new UserId(USER_ID))).willReturn(Optional.empty());
+
+            // when & then -> 메인이 같은 saga로 다시 보내 그때 다시 정리한다
+            assertThatThrownBy(() -> finisher.finishForAccountDeletion(ROOM_ID, USER_ID, SAGA))
+                    .isInstanceOf(RunningFinishInProgressException.class);
+            verifyNoInteractions(lockRunningRoomPort, publishAccountCleanupCompletedPort);
         }
     }
 

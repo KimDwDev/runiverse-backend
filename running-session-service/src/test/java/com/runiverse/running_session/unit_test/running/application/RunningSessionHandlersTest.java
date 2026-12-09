@@ -1,12 +1,14 @@
 package com.runiverse.running_session.unit_test.running.application;
 
+import com.runiverse.running_session.application.running.command.session.CloseAccountConnectionCommand;
+import com.runiverse.running_session.application.running.command.session.CloseAccountConnectionHandler;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
-import com.runiverse.running_session.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionHandler;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionHandler;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionHandler;
+import com.runiverse.running_session.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.PublishSupersedePort;
 import com.runiverse.running_session.application.running.port.out.RunningRoomMembershipPort;
@@ -34,7 +36,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 // 연결표는 진짜(인스턴스 메모리)를 쓰고 명부 · 발행만 흉내 낸다 — 표의 값 비교가 판정의 핵심이다
 @ExtendWith(MockitoExtension.class)
-@DisplayName("러닝 연결 등록 · 제거 · 갈아타기 핸들러 단위 테스트")
+@DisplayName("러닝 연결 등록 · 제거 · 갈아타기 · 탈퇴 닫기 핸들러 단위 테스트")
 class RunningSessionHandlersTest {
 
     private static final long ROOM_ID = 125L;
@@ -54,6 +56,7 @@ class RunningSessionHandlersTest {
     private RegisterRunningSessionHandler registerHandler;
     private RemoveRunningSessionHandler removeHandler;
     private CloseSupersededSessionHandler closeHandler;
+    private CloseAccountConnectionHandler accountCloseHandler;
 
     @BeforeEach
     void setUp() {
@@ -61,6 +64,7 @@ class RunningSessionHandlersTest {
         registerHandler = new RegisterRunningSessionHandler(registry, membershipPort, publishSupersedePort);
         removeHandler = new RemoveRunningSessionHandler(registry, membershipPort, liveRunningStatusChanger);
         closeHandler = new CloseSupersededSessionHandler(registry, membershipPort);
+        accountCloseHandler = new CloseAccountConnectionHandler(registry, membershipPort);
     }
 
     @Nested
@@ -206,6 +210,46 @@ class RunningSessionHandlersTest {
         @DisplayName("이 인스턴스에 그 사용자의 연결이 없으면 아무것도 하지 않는다")
         void noConnectionHere() {
             closeHandler.handle(new CloseSupersededSessionCommand(USER, "s2", T0));
+
+            verify(membershipPort, never()).leave(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("탈퇴 연결 닫기")
+    class CloseAccount {
+
+        @Test
+        @DisplayName("그 사용자의 연결을 표 · 명부에서 먼저 빼고 정상 종료로 닫는다")
+        void removesThenCloses() {
+            FakeRunningConnection connection = new FakeRunningConnection("s1", T0);
+            registry.register(USER_ID, connection);
+
+            accountCloseHandler.handle(new CloseAccountConnectionCommand(USER));
+
+            assertThat(connection.accountDeletionCloses()).isEqualTo(1);
+            assertThat(connection.supersededCloses()).isZero();
+            assertThat(registry.find(USER_ID)).isEmpty();
+            verify(membershipPort).leave(USER_ID);
+        }
+
+        @Test
+        @DisplayName("먼저 뺐으므로 닫힌 소켓의 종료 처리는 상대에게 끊김을 퍼뜨리지 않는다")
+        void closedSocketRemovalIsNoop() {
+            FakeRunningConnection connection = new FakeRunningConnection("s1", T0);
+            registry.register(USER_ID, connection);
+            accountCloseHandler.handle(new CloseAccountConnectionCommand(USER));
+
+            removeHandler.handle(new RemoveRunningSessionCommand(USER, connection, ROOM_ID, TARGET));
+
+            verify(membershipPort).leave(USER_ID);
+            verifyNoInteractions(liveRunningStatusChanger);
+        }
+
+        @Test
+        @DisplayName("이 인스턴스에 그 사용자의 연결이 없으면 아무것도 하지 않는다")
+        void noConnectionHere() {
+            accountCloseHandler.handle(new CloseAccountConnectionCommand(USER));
 
             verify(membershipPort, never()).leave(any());
         }

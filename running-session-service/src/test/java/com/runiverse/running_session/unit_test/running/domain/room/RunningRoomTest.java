@@ -7,9 +7,9 @@ import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerEndReason;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_session.domain.running.room.RoomPlayer;
-import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.RunningRoom.ConfirmedPlayer;
 import com.runiverse.running_session.domain.running.room.RunningRoom.PlayerDraft;
+import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.exception.DuplicateRoomPlayerException;
 import com.runiverse.running_session.domain.running.room.exception.InvalidCloseAtException;
 import com.runiverse.running_session.domain.running.room.exception.InvalidPlayerCountException;
@@ -788,6 +788,118 @@ public class RunningRoomTest {
             assertThat(room.hasNoShow()).isFalse();
             assertThat(room.leaveNoShows(LEFT_AT)).isEmpty();
             assertThat(room.runners()).containsExactly(new UserId(USER_B), new UserId(USER_C));
+        }
+    }
+
+    @Nested
+    @DisplayName("탈퇴 정산 테스트")
+    class AccountDeletionTest {
+
+        private static final LocalDateTime LEFT_AT = START_AT.minusMinutes(5);
+        private static final LocalDateTime FINISHED_AT = START_AT.plusMinutes(40);
+
+        @Test
+        @DisplayName("시작 전 참가는 확정 뒤 이탈과 같이 나가지만 끝난 이유는 탈퇴 정산이고 쿨다운은 없다")
+        void leavesWithoutCooldown() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.MATCHED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.JOINED),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            RoomPlayer left = room.leaveForAccountDeletion(new UserId(USER_B), LEFT_AT);
+
+            // then -> 제재 여부는 최종 상태에만 남는다. 곧 지워질 사용자라 막을 다음 신청이 없다
+            assertThat(left.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+            assertThat(left.getEndReason()).contains(RunningPlayerEndReason.ACCOUNT_DELETION);
+            assertThat(left.getCooldownUntil()).isEmpty();
+            assertThat(left.getDeletedAt()).contains(LEFT_AT);
+            assertThat(left.getProfile()).isEmpty();
+            assertThat(room.getPlayerCount().current()).isEqualTo(1);
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
+        }
+
+        @Test
+        @DisplayName("혼자 남은 사람이 탈퇴하면 제재 없이 끝나고 방이 취소로 닫힌다")
+        void lastOneCancelsRoom() {
+            // given -> 혼자 달리기는 모집 마감 · 강제 종료 시각이 없다
+            RunningRoom room = RunningRoom.builder()
+                    .runningRoomId(125L).type(RunningRoomType.SOLO).status(RunningRoomStatus.MATCHED)
+                    .startAt(START_AT).currentPlayerCount(1).maxPlayerCount(1)
+                    .leaveCooldownSeconds(1200).earlyFinishCooldownSeconds(1200)
+                    .players(List.of(activeDraft(301, USER_A, RunningPlayerStatus.JOINED)))
+                    .build();
+
+            // when
+            RoomPlayer left = room.leaveForAccountDeletion(new UserId(USER_A), LEFT_AT);
+
+            // then
+            assertThat(left.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
+            assertThat(room.getCloseAt()).contains(LEFT_AT);
+        }
+
+        @Test
+        @DisplayName("뛰는 사람은 이탈로 정산하지 못한다 — 끝내기로 정산한다")
+        void runnerCannotLeave() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING)));
+
+            // when & then
+            assertThatThrownBy(() -> room.leaveForAccountDeletion(new UserId(USER_A), START_AT.plusMinutes(3)))
+                    .isInstanceOf(InvalidPlayerStatusTransitionException.class);
+            assertThat(room.getPlayerCount().current()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("뛰던 참가가 목표를 채웠으면 COMPLETED · 끝난 이유는 탈퇴 정산이다")
+        void runnerCompletes() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.RUNNING)));
+
+            // when
+            RoomPlayer finished = room.finishForAccountDeletion(new UserId(USER_A), 5000, 0.8, FINISHED_AT);
+
+            // then
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.COMPLETED);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.ACCOUNT_DELETION);
+            assertThat(finished.getCooldownUntil()).isEmpty();
+            assertThat(finished.getDeletedAt()).contains(FINISHED_AT);
+        }
+
+        @Test
+        @DisplayName("뛰던 참가가 80% 미만이면 제재 이탈 상태지만 쿨다운은 없다")
+        void runnerLeavesWithPenaltyStatusOnly() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.RUNNING)));
+
+            // when
+            RoomPlayer finished = room.finishForAccountDeletion(new UserId(USER_A), 3000, 0.8, FINISHED_AT);
+
+            // then -> 인원은 끝내기처럼 줄지 않는다
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_PENALTY);
+            assertThat(finished.getEndReason()).contains(RunningPlayerEndReason.ACCOUNT_DELETION);
+            assertThat(finished.getCooldownUntil()).isEmpty();
+            assertThat(room.getPlayerCount().current()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("혼자 뛰던 매칭 방에서 80% 미만이면 제재 없는 이탈이다")
+        void soleRunnerLeavesWithoutPenalty() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING)));
+
+            // when
+            RoomPlayer finished = room.finishForAccountDeletion(new UserId(USER_A), 1000, 0.8, FINISHED_AT);
+
+            // then
+            assertThat(finished.getStatus()).isEqualTo(RunningPlayerStatus.RUNNING_LEFT_NO_PENALTY);
         }
     }
 
