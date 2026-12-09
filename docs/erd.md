@@ -619,13 +619,13 @@
 
 ### cdc_heartbeats (CDC 하트비트)
 
-**앱이 쓰지 않는다 — 엔티티가 없다.** Debezium이 1분마다 한 줄 쓰는 테이블이다(`heartbeat.action.query`). 기록 카드가 만들어지지 않는 동안에도 Debezium이 publication 안의 변경을 받아 복제 슬롯 위치를 앞으로 밀게 한다 — 이것이 없으면 다른 테이블 쓰기로 늘어난 WAL을 슬롯이 계속 붙잡는다(docs/msa/cdc.md 「복제 슬롯」).
+**앱이 쓰지 않는다 — 엔티티가 없다.** Debezium이 1분마다 한 줄 쓰는 테이블이다(`heartbeat.action.query`). 메인 앱은 `max(created_at)`만 읽어 커넥터 heartbeat 나이 게이지를 낸다(D-129, `cdc.heartbeat-monitor.enabled`일 때) — 앱 DB 계정에 `SELECT` 권한이 있어야 한다. 기록 카드가 만들어지지 않는 동안에도 Debezium이 publication 안의 변경을 받아 복제 슬롯 위치를 앞으로 밀게 한다 — 이것이 없으면 다른 테이블 쓰기로 늘어난 WAL을 슬롯이 계속 붙잡는다(docs/msa/cdc.md 「복제 슬롯」).
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | created_at | timestamp | NOT NULL | 쓴 시각(KST 벽시계) |
 
-> **PK를 두지 않는다** — 조회하지 않고, 지울 때도 시각으로만 지운다. publication이 INSERT만 내보내므로(UPDATE·DELETE 없음) 복제용 키도 필요 없다
+> **PK를 두지 않는다** — 최신 시각 하나만 읽고, 지울 때도 시각으로만 지운다. publication이 INSERT만 내보내므로(UPDATE·DELETE 없음) 복제용 키도 필요 없다
 > **publication(`outbox_publication`)에 들어 있지만 커넥터의 `table.include.list`에는 없다** — 변경은 Debezium까지 가서 슬롯을 밀고, Kafka로는 나가지 않는다
 > **하루 지난 행은 Debezium이 같은 쿼리에서 지운다** — INSERT와 DELETE를 한 문장(CTE)으로 실행한다. DELETE는 publication이 내보내지 않는다
 > **권한**: 커넥터 DB 계정(`debezium`)에 이 테이블의 `SELECT`·`INSERT`·`DELETE`만 준다

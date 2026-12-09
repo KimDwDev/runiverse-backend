@@ -166,6 +166,7 @@
 | D-126 | 12-09 | 메인 | 탈퇴 saga 메인 끝 — 정리 완료(14-6)는 전용 설정으로 받고 넘기면 보관, 한 트랜잭션에 inbox → 사용자 · saga 잠금 → 결과 반영 → 남은 자리면 미룸 · 아니면 삭제, 삭제 단계를 옛 엔진 탈퇴와 공용으로 해 둘 다 사용자 삭제(14-2)를 보낸다 | 정함 · D-89 · D-93 · D-125 메인 3 |
 | D-127 | 12-09 | 메인 | 탈퇴 정리 요청 다시 보내기 — 인스턴스마다 도는 주기 작업이 잠그지 않고 집은 뒤 saga마다 사용자 → saga 잠금 아래 다시 보고 보낸다(새 의존성 없음), 간격은 설정(기준 1분 · 상한 30분), 1시간 넘은 처리 중 수를 게이지로 | 정함 · D-89 · D-93 메인 다시 보내기 |
 | D-128 | 12-09 | 메인 | D-99 배포 ① — 마감 때 스위치를 한 번 읽어 옛 엔진이면 러닝 셋을 걸고 세션이면 방 확정만, 밀린 예약은 인스턴스마다 30초 주기로 다시 돌리고 같은 행이 5번 실패하면 멈추고 알린다(`failed_attempts` 컬럼), 마감 누락은 게이지 | 정함 · D-99 ① · D-71 마감 실패 점검 |
+| D-129 | 12-09 | 공통 | 넘기기 지연 알람 — 메인은 `cdc_heartbeats` 최신 시각으로 heartbeat 나이 게이지(설정으로 켬), 세션은 방 확정 받기 지연 타이머 + Kafka 클라이언트 건수 지연, inbox 보관은 기존 ARCHIVED 알람 | 정함 · D-101 5 알람 |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -1425,3 +1426,15 @@
 - **이유** — D-99로 시작 · 강제 종료 예약이 마감이 빠진 방을 정리하던 길이 없어지므로(①에서는 아직 남는다), 마감을 놓치지 않는 길과 놓쳤을 때 아는 길을 ②보다 먼저 넣는다
 - **대가** — 운영 손 DDL(`failed_attempts` 컬럼)이 앱보다 먼저다 — 엔티티가 컬럼을 매핑해 없으면 예약 저장 · 조회가 실패한다. 인스턴스마다 30초에 조회 셋. 타이머가 늦을 때 다시 돌리기가 먼저 실행할 수 있다(실행은 한 번이라 해가 없다). ①인 동안 `SESSION`에서도 만들 때 건 러닝 셋이 메인에서 돈다 — ②가 고친다
 - **영향** — erd `scheduled_jobs`, metrics-convention `runiverse.scheduling.jobs.stuck` · `runiverse.match.close.overdue` · 알람, maintenance-checklist 손 DDL, migration M3, `application.properties`, `e2e_test/compose.yml`
+
+### D-129 넘기기 지연 알람 — heartbeat 나이 게이지, 방 확정 받기 지연 타이머 (2026-12-09)
+
+`공통` · **정함** — D-101 5의 세 알람을 만들며 정한 세부다
+- **결정**
+  1. **heartbeat 나이는 메인 게이지** — 메인 주기 작업(30초, `cdc.heartbeat-monitor.interval`)이 `max(cdc_heartbeats.created_at)`을 읽어 지금과의 차이를 `runiverse.cdc.heartbeat.age`(초)에 넣는다. 커넥터가 1분마다 쓰므로 알람은 `max ≥ 180초`, 2분 지속이다(D-101의 2분은 간격 1분 + 주기 30초에 너무 빠듯해 늘렸다). 한 줄도 없으면 +Inf로 두어 울린다. 로컬처럼 표가 없는 환경에서는 조회가 주기마다 실패하므로 `cdc.heartbeat-monitor.enabled`(기본 꺼짐)로 켠다 — E2E · test · 운영에서 켠다.
+  2. **세션 받기 지연은 타이머 + 건수 지연** — 세션이 방 확정을 처음 처리할 때 Kafka 레코드 시각부터 트랜잭션이 끝날 때까지를 `runiverse.running.room.confirmed.lag`(결과 태그)로 잰다(메인 `replica.lag`과 같은 모양). 컨슈머가 멈추면 표본이 없으므로, Spring Boot가 이미 붙이는 Kafka 클라이언트 지표 `kafka_consumer_fetch_manager_records_lag`(건수)가 2분 넘게 0보다 크면 함께 울린다.
+  3. **inbox 보관은 기존 알람** — `runiverse.kafka.messages{reason="ARCHIVED"}`가 `application`으로 세션도 본다. 새로 만들지 않는다.
+- **버린 대안** — Grafana가 메인 DB를 직접 조회 — 운영 Grafana에 DB 접속 · 계정을 새로 열어야 한다 / kafka-lag-exporter로 '가장 오래된 미처리 메시지의 나이'를 정확히 재기 — 새 인프라 도구다. 지금은 타이머 + 건수로 충분하다 / heartbeat 토픽을 세션이 받아 끝-끝으로 재기 — 토픽 · 권한이 더 들고, 커넥터 생존은 표로도 보인다
+- **이유** — 새 의존성 · 인프라 없이 D-101의 세 질문(커넥터가 살았나, 세션이 늦게 읽나, 못 읽고 보관했나)에 답한다
+- **대가** — heartbeat 나이는 커넥터가 DB에 쓰는지만 보고 Kafka 전달은 보지 않는다(그건 세션 알람이 본다). 주기 작업이 실패하면 게이지가 지난 값에 머문다(ERROR 로그). 운영에서 앱 계정에 `SELECT` 권한을 손으로 준다
+- **영향** — metrics-convention 지표 · 알람, erd `cdc_heartbeats`, maintenance-checklist, logging-convention `[CDC]`, `application.properties`, `e2e_test/compose.yml`
