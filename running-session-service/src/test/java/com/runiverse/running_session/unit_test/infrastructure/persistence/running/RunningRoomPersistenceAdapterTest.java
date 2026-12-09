@@ -282,6 +282,34 @@ class RunningRoomPersistenceAdapterTest {
         }
     }
 
+    @Nested
+    @DisplayName("오래된 혼자 달리기 방 찾기")
+    class LoadStale {
+
+        @Mock
+        private TypedQuery<Long> idQuery;
+
+        @Test
+        @DisplayName("닫히지 않은 혼자 달리기 방 가운데 기준보다 먼저 시작한 방을 번호 순으로 limit개까지 찾는다")
+        void loadsOpenSoloRoomsStartedBefore() {
+            // given
+            LocalDateTime startedBefore = START_AT.minusHours(6);
+            given(entityManager.createQuery(anyString(), eq(Long.class))).willReturn(idQuery);
+            given(idQuery.setParameter(anyString(), any())).willReturn(idQuery);
+            given(idQuery.setMaxResults(100)).willReturn(idQuery);
+            given(idQuery.getResultList()).willReturn(List.of(125L, 126L));
+
+            // when
+            List<RunningRoomId> stale = adapter.loadStale(startedBefore, 100);
+
+            // then -> 시작하지 않은 방(MATCHED)도 닫는다 — 혼자 달리기는 확정 뒤 나갈 길이 없다
+            assertThat(stale).containsExactly(new RunningRoomId(125L), new RunningRoomId(126L));
+            verify(idQuery).setParameter("solo", RunningRoomType.SOLO);
+            verify(idQuery).setParameter("open", List.of(RunningRoomStatus.MATCHED, RunningRoomStatus.STARTED));
+            verify(idQuery).setParameter("startedBefore", startedBefore);
+        }
+    }
+
     @Test
     @DisplayName("상태 저장은 방 상태와 그 참가 행의 상태만 바꾼다")
     void updatesStatus() {
