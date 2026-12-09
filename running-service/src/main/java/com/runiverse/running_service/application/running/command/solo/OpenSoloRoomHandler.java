@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.running.command.solo;
 
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.application.running.exception.AlreadyRunningException;
@@ -29,10 +31,15 @@ public class OpenSoloRoomHandler implements OpenSoloRoomUsecase {
     private final CreateRunningPlayerPort createRunningPlayerPort;
     private final CreateRunningRoomPort createRunningRoomPort;
     private final RoomConfirmedPublisher roomConfirmedPublisher;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Override
     public OpenSoloRoomResult handle(OpenSoloRoomCommand command) {
         UserId userId = new UserId(command.userId());
+        // 탈퇴 처리 중이면 자리를 잡지 않는다(D-125) — 계정이 곧 지워진다. 다른 기기의 access 토큰은 아직 살아 있다
+        if (checkAccountDeletingPort.isDeleting(userId)) {
+            throw new AccountDeletionInProgressException();
+        }
         // 1. "한 플레이어 = 최대 한 방"은 DB가 강제하지 않는다 — 앱이 막는다
         if (existsActiveRunningPlayerPort.existsActive(userId)) {
             throw new AlreadyRunningException();
