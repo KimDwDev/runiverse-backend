@@ -222,6 +222,31 @@ class RoomChatE2eTest extends E2eTestSupport {
     }
 
     @Test
+    @DisplayName("확정 후 대기 방이라도 시작 시각이 지났으면 409 ROOM_CHAT_CLOSED다")
+    void closedAfterStartTimeWhileMatched() {
+        // given - 세션 엔진이면 메인 사본은 STARTED를 몰라 MATCHED로 남는다 — 상태는 MATCHED로, 시작 시각만 1분 전(KST)으로 옮긴다
+        TestUser member = signUpAndOnboard();
+        int runningRoomId = apply(member).number("runningRoomId");
+        String roomFilter = " WHERE running_room_id = " + runningRoomId;
+        String originalStartAt = querySql("SELECT start_at FROM running_rooms" + roomFilter).get(0);
+        executeSql("UPDATE running_rooms SET status = 'MATCHED', "
+                + "start_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '1 minute'" + roomFilter);
+
+        try {
+            // when
+            Response response = post(chatsPath(runningRoomId), Map.of("content", "출발!"), member.accessToken());
+
+            // then
+            assertThat(response.status()).isEqualTo(409);
+            assertThat(response.text("code")).isEqualTo("ROOM_CHAT_CLOSED");
+        } finally {
+            // 다른 테스트가 같은 슬롯에 붙지 않도록 모집 중 · 원래 시각으로 되돌린 뒤 나간다
+            executeSql("UPDATE running_rooms SET status = 'MATCHING', start_at = '" + originalStartAt + "'" + roomFilter);
+            leave(member);
+        }
+    }
+
+    @Test
     @DisplayName("채팅 목록은 최신순 커서로 넘기고, 늦게 들어온 사람도 방의 첫 메시지까지 본다")
     void listPagesNewestFirstForLateJoiner() {
         // given - host 혼자 있는 방에 세 건이 쌓인 뒤 guest가 들어온다
