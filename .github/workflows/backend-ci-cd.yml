@@ -43,6 +43,11 @@ jobs:
         working-directory: .
         run: python3 .claude/skills/spec-check/scripts/check_db_boundary.py
 
+      # 경계 검사 6 — HTTP 클라이언트는 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 적힌 파일만 쓴다
+      - name: Check sync call allowlist
+        working-directory: .
+        run: python3 .claude/skills/spec-check/scripts/check_sync_calls.py
+
       # java 21 설치
       - name: Set up Java 21
         uses: actions/setup-java@v5
