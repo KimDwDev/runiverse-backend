@@ -4,11 +4,13 @@ import com.runiverse.running_session.application.running.command.combo.Broadcast
 import com.runiverse.running_session.application.running.command.members.BroadcastRunningMembersCommand;
 import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
 import com.runiverse.running_session.application.running.command.ready.BroadcastRunningReadyCommand;
+import com.runiverse.running_session.application.running.command.session.CloseAccountConnectionCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningMembersUsecase;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningReadyUsecase;
+import com.runiverse.running_session.application.running.port.in.CloseAccountConnectionUsecase;
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +38,7 @@ public class RunningRoomListener implements MessageListener {
     private final BroadcastRunningComboUsecase broadcastRunningComboUsecase;
     private final BroadcastRunningReadyUsecase broadcastRunningReadyUsecase;
     private final BroadcastRunningMembersUsecase broadcastRunningMembersUsecase;
+    private final CloseAccountConnectionUsecase closeAccountConnectionUsecase;
     private final Executor replaceableExecutor;
     private final Executor controlExecutor;
 
@@ -48,6 +51,7 @@ public class RunningRoomListener implements MessageListener {
                                BroadcastRunningComboUsecase broadcastRunningComboUsecase,
                                BroadcastRunningReadyUsecase broadcastRunningReadyUsecase,
                                BroadcastRunningMembersUsecase broadcastRunningMembersUsecase,
+                               @Lazy CloseAccountConnectionUsecase closeAccountConnectionUsecase,
                                @Qualifier("runningRoomListenerExecutor") Executor replaceableExecutor,
                                @Qualifier("runningRoomControlExecutor") Executor controlExecutor) {
         this.jsonMapper = jsonMapper;
@@ -56,6 +60,7 @@ public class RunningRoomListener implements MessageListener {
         this.broadcastRunningComboUsecase = broadcastRunningComboUsecase;
         this.broadcastRunningReadyUsecase = broadcastRunningReadyUsecase;
         this.broadcastRunningMembersUsecase = broadcastRunningMembersUsecase;
+        this.closeAccountConnectionUsecase = closeAccountConnectionUsecase;
         this.replaceableExecutor = replaceableExecutor;
         this.controlExecutor = controlExecutor;
     }
@@ -77,6 +82,7 @@ public class RunningRoomListener implements MessageListener {
                 case COMBO -> routeCombo(roomId, envelope.data());
                 case READY -> routeReady(roomId, envelope.data());
                 case MEMBERS -> routeMembers(roomId, envelope.data());
+                case ACCOUNT_CLOSE -> routeAccountClose(roomId, envelope.data());
             }
         } catch (JacksonException | IllegalArgumentException e) {
             // 깨진 메시지 한 건 때문에 이후 수신이 막히면 안 된다
@@ -125,5 +131,13 @@ public class RunningRoomListener implements MessageListener {
         MembersMessage payload = jsonMapper.convertValue(data, MembersMessage.class);
         controlExecutor.execute(new RunningRoomTask("members", roomId, () -> broadcastRunningMembersUsecase.handle(
                 new BroadcastRunningMembersCommand(payload.runningRoomId()))));
+    }
+
+    // 탈퇴한 사용자의 연결 닫기 — 한 번뿐이다. 놓치면 그 연결이 유휴 시간 제한까지 남는다.
+    // 연결 닫기는 명부를 거쳐 이 리스너로 고리가 지므로 갈아타기처럼 늦게 받는다
+    private void routeAccountClose(Long roomId, Object data) {
+        AccountCloseMessage payload = jsonMapper.convertValue(data, AccountCloseMessage.class);
+        controlExecutor.execute(new RunningRoomTask("account-close", roomId, () -> closeAccountConnectionUsecase.handle(
+                new CloseAccountConnectionCommand(payload.userId()))));
     }
 }

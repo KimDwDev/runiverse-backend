@@ -1,7 +1,7 @@
 package com.runiverse.running_session.infrastructure.kafka.outbox;
 
-import com.runiverse.running_session.application.running.port.out.ParticipantResult;
 import com.runiverse.running_session.application.running.port.out.ParticipantResult.FinalizedRecord;
+import com.runiverse.running_session.application.running.port.out.ParticipantResult;
 import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
 import com.runiverse.running_session.domain.running.record.RunningRecord;
 import com.runiverse.running_session.domain.running.record.RunningSegment;
@@ -42,34 +42,44 @@ public class ParticipantResultOutboxAdapter implements PublishParticipantResultP
 
     @Override
     public void publish(ParticipantResult result) {
-        RunningRoom room = result.room();
         RoomPlayer player = result.player();
-        Long roomId = room.getRunningRoomId().value();
-
-        Map<String, Object> roomBody = new LinkedHashMap<>();
-        roomBody.put("status", roomStatus(room.getStatus()));
-        roomBody.put("closed_at", OutboxEventWriter.offsetTime(room.getCloseAt().orElse(null)));
+        Long roomId = result.room().getRunningRoomId().value();
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("schema_version", SCHEMA_VERSION);
         payload.put("event_type", EVENT_TYPE);
         payload.put("running_room_id", roomId);
         payload.put("user_id", player.getUserId().value().toString());
-        payload.put("running_player_id", player.getRunningPlayerId().value());
-        payload.put("end_reason", player.getEndReason().orElseThrow().name());
-        payload.put("final_status", player.getStatus().name());
-        // 없으면 null — 키는 빼지 않는다
-        payload.put("cooldown_until", OutboxEventWriter.offsetTime(player.getCooldownUntil().orElse(null)));
-        payload.put("record", result.record().map(ParticipantResultOutboxAdapter::record).orElse(null));
-        payload.put("room", roomBody);
+        payload.putAll(resultFields(result));
 
         checkSize(payload, roomId, player);
         outboxEventWriter.write(AggregateType.RUNNING_ROOM, roomId.toString(), TOPIC, payload);
     }
 
+    // 결과 본문에서 schema_version · event_type · running_room_id · user_id를 뺀 나머지 — 탈퇴 정리 완료(14-6)의
+    // result도 이 모양이다(running_room_id는 그쪽이 result 안에 싣는다)
+    static Map<String, Object> resultFields(ParticipantResult result) {
+        RunningRoom room = result.room();
+        RoomPlayer player = result.player();
+
+        Map<String, Object> roomBody = new LinkedHashMap<>();
+        roomBody.put("status", roomStatus(room.getStatus()));
+        roomBody.put("closed_at", OutboxEventWriter.offsetTime(room.getCloseAt().orElse(null)));
+
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("running_player_id", player.getRunningPlayerId().value());
+        fields.put("end_reason", player.getEndReason().orElseThrow().name());
+        fields.put("final_status", player.getStatus().name());
+        // 없으면 null — 키는 빼지 않는다
+        fields.put("cooldown_until", OutboxEventWriter.offsetTime(player.getCooldownUntil().orElse(null)));
+        fields.put("record", result.record().map(ParticipantResultOutboxAdapter::record).orElse(null));
+        fields.put("room", roomBody);
+        return fields;
+    }
+
     // 넘는 본문은 쓰지 않고 확정을 실패시킨다 — 쓰면 커넥터가 멈춰 다른 방의 결과까지 막힌다.
     // 분석 상한(500km)이라 실제로는 닿지 않는 안전장치다. 재는 값은 압축 전 JSON이다(프로듀서 한도도 압축 전에 잰다)
-    private void checkSize(Map<String, Object> payload, Long roomId, RoomPlayer player) {
+    void checkSize(Map<String, Object> payload, Long roomId, RoomPlayer player) {
         int bytes = jsonMapper.writeValueAsBytes(payload).length;
         long limit = properties.maxPayloadSize().toBytes();
         if (bytes > limit) {

@@ -59,6 +59,15 @@ public final class WebSocketRunningConnection implements RunningConnection {
     }
 
     @Override
+    public void closeForAccountDeletion() {
+        try {
+            session.close(CloseStatus.NORMAL);
+        } catch (IOException e) {
+            log.warn("[러닝] 탈퇴 사용자 연결 종료 실패: 소켓 오류 - sessionId={}", session.getId(), e);
+        }
+    }
+
+    @Override
     public void sendProgress(RunningProgress progress) {
         try {
             session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(
