@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 // 참가자 한 명의 러닝을 확정한다 — RUNNING_FINISH와 목표 도달 자동 종료가 같은 규칙으로 끝나도록 한곳에 둔다.
 // 임대 → 판정(잠금) → 봉인(잠금 밖: 분석·S3·날씨) → 확정(잠금) 순서다(D-82).
@@ -46,16 +47,30 @@ public class RunningFinisher {
         return run(runningRoomId, userIdValue, true, true);
     }
 
+    // 탈퇴 정산(D-89) — 그 시점 거리로 바로 확정하고 결과는 참가자 결과가 아니라 정리 완료(14-6)에 싣는다.
+    // 확정했으면 true, 이미 끝나 있었으면 false다 — 그 결과는 참가자 결과로 이미 나갔다.
+    // 다른 연결이 끝내는 중이면 거절한다 — 메인이 같은 saga로 다시 보내 그때 다시 정리한다
+    public boolean finishForAccountDeletion(Long runningRoomId, UUID userIdValue, UUID sagaId) {
+        return withLease(runningRoomId, userIdValue, () -> {
+            log.info("[러닝] 탈퇴 정산 건너뜀: 다른 연결이 종료 처리 중 - roomId={}, userId={}",
+                    runningRoomId, userIdValue);
+            throw new RunningFinishInProgressException();
+        }, () -> {
+            FinishJudgement judgement = runningFinishSteps.judge(runningRoomId, userIdValue, false, false);
+            return switch (judgement) {
+                case FinishJudgement.AlreadyFinished ignored -> false;
+                // 미루지 않고 판정했다 — 여기 오면 판정 규칙이 샌 것이다
+                case FinishJudgement.Pending ignored -> throw new IllegalStateException(
+                        "미루지 않은 판정이 남은 거리를 돌려줬다 - roomId=" + runningRoomId);
+                case FinishJudgement.Reached reached -> runningFinishSteps.confirmForAccountDeletion(
+                        runningRoomId, userIdValue, sagaId, seal(runningRoomId, userIdValue, reached));
+            };
+        });
+    }
+
     // 이미 끝나 있었던 경우도 reached다 — RUNNING_FINISHED를 다시 보내 클라가 로컬 트랙을 지우게 한다
     private GoalCheck run(Long runningRoomId, UUID userIdValue, boolean onGoal, boolean deferIfShort) {
-        UserId userId = new UserId(userIdValue);
-        // 아무것도 쥐지 않은 채 잡는다 — 잠금을 쥔 채 임대를 기다리는 곳이 없어 교착이 없다.
-        // 판정 트랜잭션 안에서 잡으면 그 커밋이 실패할 때 토큰을 잃어 TTL까지 끝내기가 막힌다
-        Optional<String> token = finishLeasePort.tryAcquire(runningRoomId, userId);
-        if (token.isEmpty()) {
-            return inProgress(runningRoomId, userIdValue, onGoal);
-        }
-        try {
+        return withLease(runningRoomId, userIdValue, () -> inProgress(runningRoomId, userIdValue, onGoal), () -> {
             FinishJudgement judgement = runningFinishSteps.judge(runningRoomId, userIdValue, onGoal, deferIfShort);
             return switch (judgement) {
                 case FinishJudgement.AlreadyFinished ignored -> GoalCheck.reached();
@@ -63,6 +78,19 @@ public class RunningFinisher {
                 case FinishJudgement.Reached reached -> runningFinishSteps.confirm(
                         runningRoomId, userIdValue, onGoal, seal(runningRoomId, userIdValue, reached));
             };
+        });
+    }
+
+    private <T> T withLease(Long runningRoomId, UUID userIdValue, Supplier<T> onBusy, Supplier<T> body) {
+        UserId userId = new UserId(userIdValue);
+        // 아무것도 쥐지 않은 채 잡는다 — 잠금을 쥔 채 임대를 기다리는 곳이 없어 교착이 없다.
+        // 판정 트랜잭션 안에서 잡으면 그 커밋이 실패할 때 토큰을 잃어 TTL까지 끝내기가 막힌다
+        Optional<String> token = finishLeasePort.tryAcquire(runningRoomId, userId);
+        if (token.isEmpty()) {
+            return onBusy.get();
+        }
+        try {
+            return body.get();
         } finally {
             // 확정이 커밋된 뒤이거나 어느 단계가 실패한 뒤다 — 실패한 임대가 TTL까지 끝내기를 막지 않게 바로 놓는다
             release(runningRoomId, userId, token.get());

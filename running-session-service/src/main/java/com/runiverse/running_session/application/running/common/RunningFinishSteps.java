@@ -13,8 +13,9 @@ import com.runiverse.running_session.application.running.port.out.LiveRunningSta
 import com.runiverse.running_session.application.running.port.out.LoadRunningTrackPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.MarkRunningComboFinishedPort;
-import com.runiverse.running_session.application.running.port.out.ParticipantResult;
 import com.runiverse.running_session.application.running.port.out.ParticipantResult.FinalizedRecord;
+import com.runiverse.running_session.application.running.port.out.ParticipantResult;
+import com.runiverse.running_session.application.running.port.out.PublishAccountCleanupCompletedPort;
 import com.runiverse.running_session.application.running.port.out.PublishParticipantResultPort;
 import com.runiverse.running_session.application.running.port.out.RecordRunningMetricPort;
 import com.runiverse.running_session.application.running.port.out.RunningTrack;
@@ -22,8 +23,8 @@ import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.domain.running.metric.vo.Distance;
 import com.runiverse.running_session.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_session.domain.running.player.vo.Weight;
-import com.runiverse.running_session.domain.running.record.RunningRecord;
 import com.runiverse.running_session.domain.running.record.RunningRecord.SplitDraft;
+import com.runiverse.running_session.domain.running.record.RunningRecord;
 import com.runiverse.running_session.domain.running.room.RoomPlayer;
 import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomId;
@@ -60,6 +61,7 @@ public class RunningFinishSteps {
     private final ExistsRunningRecordPort existsRunningRecordPort;
     private final FinishRunningPlayerPort finishRunningPlayerPort;
     private final PublishParticipantResultPort publishParticipantResultPort;
+    private final PublishAccountCleanupCompletedPort publishAccountCleanupCompletedPort;
     private final RunningComboArchiver runningComboArchiver;
     private final MarkRunningComboFinishedPort markRunningComboFinishedPort;
     private final DeleteRunningTrackPort deleteRunningTrackPort;
@@ -122,6 +124,23 @@ public class RunningFinishSteps {
     // onGoal은 끝난 이유만 가른다(목표 도달 자동 종료 GOAL_REACHED) — 최종 상태는 확정 거리로만 정한다
     @Transactional
     public GoalCheck confirm(Long runningRoomId, UUID userIdValue, boolean onGoal, Optional<SealedRecord> sealed) {
+        settle(runningRoomId, userIdValue, onGoal, sealed, null);
+        return GoalCheck.reached();
+    }
+
+    // 탈퇴 정산(D-89) — 확정은 끝내기와 같고, 끝난 이유는 탈퇴 정산 · 쿨다운 없음이다.
+    // 결과는 참가자 결과로 따로 보내지 않고 같은 트랜잭션의 정리 완료(14-6)에 싣는다(D-91) — 따로 쓰다 죽으면
+    // 다시 온 요청이 '이미 정산함'으로 건너뛰어 그 결과가 메인에 가지 않는다.
+    // 확정했으면 true, 그 사이 다른 종료가 먼저 끝냈으면 false다
+    @Transactional
+    public boolean confirmForAccountDeletion(Long runningRoomId, UUID userIdValue, UUID sagaId,
+                                             Optional<SealedRecord> sealed) {
+        return settle(runningRoomId, userIdValue, false, sealed, sagaId);
+    }
+
+    // sagaId가 있으면 탈퇴 정산이다
+    private boolean settle(Long runningRoomId, UUID userIdValue, boolean onGoal, Optional<SealedRecord> sealed,
+                           UUID sagaId) {
         RunningRoomId roomId = new RunningRoomId(runningRoomId);
         UserId userId = new UserId(userIdValue);
         // 같은 방의 끝내기가 한 줄로 서야 마지막 사람이 앞사람의 확정을 보고 방을 닫는다
@@ -130,7 +149,7 @@ public class RunningFinishSteps {
         RoomPlayer player = room.playerOf(userId).orElseThrow(NotRoomPlayerException::new);
         if (!player.isActive()) {
             deleteTrackAfterCommit(runningRoomId, userId);
-            return GoalCheck.reached();
+            return false;
         }
         if (player.getStatus() != RunningPlayerStatus.RUNNING) {
             throw new RunningNotStartableException();
@@ -141,7 +160,12 @@ public class RunningFinishSteps {
                 .map(created -> new FinalizedRecord(created.record(), created.ids(), finishedAt));
         // 4. 상태를 확정한다 — 확정 거리로만 판정한다
         int confirmedMeters = sealed.map(record -> record.analysis().totalDistanceMeters()).orElse(0);
-        room.finish(userId, confirmedMeters, onGoal, runningFinishProperties.penaltyDistanceRatio(), finishedAt);
+        if (sagaId == null) {
+            room.finish(userId, confirmedMeters, onGoal, runningFinishProperties.penaltyDistanceRatio(), finishedAt);
+        } else {
+            room.finishForAccountDeletion(userId, confirmedMeters, runningFinishProperties.penaltyDistanceRatio(),
+                    finishedAt);
+        }
         // 5. 방은 마지막 러너가 끝낼 때 닫힌다 — 방금 끝낸 자신은 이미 RUNNING이 아니다.
         //    강제 종료가 먼저 닫았으면 그 사람도 끝나 있어 여기까지 오지 않는다.
         //    한 번도 시작하지 않은 참가자(JOINED)는 여기서 끝내지 않는다 — 커밋 뒤 강제 종료와 같은 정리가 끝낸다
@@ -169,11 +193,16 @@ public class RunningFinishSteps {
         finishRunningPlayerPort.finish(room, finished);
         // 메인에 결과를 보낸다 — 같은 트랜잭션의 아웃박스라 확정이 롤백되면 결과도 나가지 않는다.
         // 방 상태는 방금 닫혔으면 끝 상태, 아니면 진행 중이다
-        publishParticipantResultPort.publish(new ParticipantResult(room, finished, finalized));
+        ParticipantResult result = new ParticipantResult(room, finished, finalized);
+        if (sagaId == null) {
+            publishParticipantResultPort.publish(result);
+        } else {
+            publishAccountCleanupCompletedPort.publish(sagaId, userIdValue, Optional.of(result));
+        }
         deleteTrackAfterCommit(runningRoomId, userId);
         // 6. 상대 화면에 종료를 알린다 — 이후로는 끊김·늦은 좌표가 와도 FINISHED 그대로다
         finishLiveStatusAfterCommit(runningRoomId, userId, room.getTargetDistance().map(Distance::meters).orElse(null));
-        return GoalCheck.reached();
+        return true;
     }
 
     // 솔로 방은 목표 거리가 없다 — 상한을 넘겨 실측 트랙을 자르지 않고 그대로 분석한다
