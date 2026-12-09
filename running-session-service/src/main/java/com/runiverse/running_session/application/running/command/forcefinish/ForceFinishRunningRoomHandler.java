@@ -8,6 +8,7 @@ import com.runiverse.running_session.domain.running.room.vo.RunningRoomId;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -15,10 +16,13 @@ import java.util.Optional;
 
 // 강제 종료 시각 — 그때까지 닫히지 않은 방을 서버가 닫는다. 예약은 '알람'이다(D-83, 메인과 같다).
 // 잠금 없이 보고 고칠 것이 있을 때만 잠근다 → 뛰던 사람이 남았으면 다시 깨 달라고 답하고 러너마다 워커에 넘긴다.
-// 트랜잭션은 여기서 열지 않는다 — 예약 실행기(또는 리스너)의 트랜잭션 안에서 돈다
+// 예약 실행기(또는 리스너)의 트랜잭션이 있으면 합류하고, 혼자 달리기 청소기처럼 없으면 방마다 새로 연다 —
+// 잠금 없는 조회도 트랜잭션 안이어야 한다(참가자를 스트림으로 읽어 트랜잭션 밖이면 결과 집합이 닫힌다).
+// 혼자 달리기는 강제 종료 시각이 없어 다시 걸기 상한이 시작 + 7시간이다 — 청소기는 돌려준 시각을 쓰지 않는다
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class ForceFinishRunningRoomHandler implements ForceFinishRunningRoomUsecase {
 
     private final LoadRunningRoomPort loadRunningRoomPort;
