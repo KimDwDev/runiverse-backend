@@ -4,6 +4,7 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.match.common.AccountDeletionMatchLeaver;
 import com.runiverse.running_service.application.saga.port.out.GenerateSagaIdPort;
 import com.runiverse.running_service.application.saga.port.out.SaveSagaInstancePort;
+import com.runiverse.running_service.application.user.command.accountdeletion.AccountCleanupRetryProperties;
 import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionRequester;
 import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
 import com.runiverse.running_service.application.user.port.out.PublishAccountCleanupRequestedPort;
@@ -11,12 +12,12 @@ import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.saga.SagaInstance;
 import com.runiverse.running_service.domain.saga.vo.SagaState;
 import com.runiverse.running_service.domain.saga.vo.SagaType;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -50,8 +51,14 @@ class AccountDeletionRequesterTest {
     @Mock
     private PublishAccountCleanupRequestedPort publishAccountCleanupRequestedPort;
 
-    @InjectMocks
     private AccountDeletionRequester requester;
+
+    @BeforeEach
+    void setUp() {
+        requester = new AccountDeletionRequester(checkAccountDeletingPort, accountDeletionMatchLeaver,
+                generateSagaIdPort, saveSagaInstancePort, publishAccountCleanupRequestedPort,
+                new AccountCleanupRetryProperties(Duration.ofMinutes(1), Duration.ofMinutes(30), Duration.ofHours(1)));
+    }
 
     @Test
     @DisplayName("매칭 중인 신청을 정리한 뒤 정리 대기 saga를 열고 같은 saga ID로 정리 요청을 쓴다")
@@ -77,7 +84,7 @@ class AccountDeletionRequesterTest {
         assertThat(saved.getTargetId()).isEqualTo(USER_ID.value().toString());
         assertThat(saved.getState()).isEqualTo(SagaState.PENDING);
         assertThat(saved.getAttempts()).isOne();
-        // 첫 다시 보내기는 요청 1분 뒤다(D-89 주기의 첫 칸)
+        // 첫 다시 보내기는 요청 뒤 간격의 첫 칸(1분)이다(D-89 · D-127)
         assertThat(requestedAt.getValue()).isAfterOrEqualTo(before);
         assertThat(saved.getNextRetryAt()).contains(requestedAt.getValue().plus(Duration.ofMinutes(1)));
     }

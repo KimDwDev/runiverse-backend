@@ -3,6 +3,7 @@ package com.runiverse.running_service.unit_test.saga.domain;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.saga.SagaInstance;
+import com.runiverse.running_service.domain.saga.vo.SagaRetryBackoff;
 import com.runiverse.running_service.domain.saga.exception.InvalidSagaAttemptsException;
 import com.runiverse.running_service.domain.saga.exception.InvalidSagaStateException;
 import com.runiverse.running_service.domain.saga.exception.InvalidSagaTargetException;
@@ -22,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("saga 진행표 도메인 테스트")
 class SagaInstanceTest {
 
+    private static final SagaRetryBackoff BACKOFF = new SagaRetryBackoff(Duration.ofMinutes(1), Duration.ofMinutes(30));
+
     private static final UUID SAGA_ID = UuidCreator.getTimeOrderedEpoch();
     private static final UUID USER_ID = UuidCreator.getTimeOrderedEpoch();
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2026, 12, 9, 21, 30);
@@ -31,7 +34,7 @@ class SagaInstanceTest {
     void startsAccountDeletion() {
         // when
         SagaInstance saga = SagaInstance.startAccountDeletion(
-                SAGA_ID, new UserId(USER_ID), REQUESTED_AT, Duration.ofMinutes(1));
+                SAGA_ID, new UserId(USER_ID), REQUESTED_AT, BACKOFF);
 
         // then
         assertThat(saga.getSagaId()).isEqualTo(SAGA_ID);
@@ -88,7 +91,7 @@ class SagaInstanceTest {
     @DisplayName("끝내면 다시 보낼 시각을 지운다")
     void completes() {
         SagaInstance saga = SagaInstance.startAccountDeletion(
-                SAGA_ID, new UserId(USER_ID), REQUESTED_AT, Duration.ofMinutes(1));
+                SAGA_ID, new UserId(USER_ID), REQUESTED_AT, BACKOFF);
 
         saga.complete();
 
@@ -124,6 +127,44 @@ class SagaInstanceTest {
 
         assertThat(saga.isAccountDeletionOf(new UserId(USER_ID))).isTrue();
         assertThat(saga.isAccountDeletionOf(new UserId(UuidCreator.getTimeOrderedEpoch()))).isFalse();
+    }
+
+    @Test
+    @DisplayName("다시 보내면 시도를 하나 올리고 다음 시각을 그 시도의 간격만큼 미룬다 — 두 번째 요청 뒤는 2분이다")
+    void retriesWithBackoff() {
+        SagaInstance saga = base().build();
+        LocalDateTime now = REQUESTED_AT.plusMinutes(1);
+
+        saga.retry(now, BACKOFF);
+
+        assertThat(saga.getAttempts()).isEqualTo(2);
+        assertThat(saga.getNextRetryAt()).contains(now.plusMinutes(2));
+        assertThat(saga.getState()).isEqualTo(SagaState.PENDING);
+    }
+
+    @Test
+    @DisplayName("끝난 saga는 다시 보내지 못한다")
+    void rejectsRetryingCompleted() {
+        SagaInstance saga = base().state(SagaState.COMPLETED).nextRetryAt(null).build();
+
+        assertThatThrownBy(() -> saga.retry(REQUESTED_AT, BACKOFF)).isInstanceOf(InvalidSagaStateException.class);
+    }
+
+    @Test
+    @DisplayName("다시 보낼 시각이 되면(같은 시각 포함) 보낼 때고, 끝난 saga는 보낼 때가 아니다")
+    void isDueAtRetryTime() {
+        SagaInstance saga = base().build();
+
+        assertThat(saga.isDueAt(REQUESTED_AT.plusMinutes(1).minusNanos(1))).isFalse();
+        assertThat(saga.isDueAt(REQUESTED_AT.plusMinutes(1))).isTrue();
+        assertThat(base().state(SagaState.COMPLETED).nextRetryAt(null).build().isDueAt(REQUESTED_AT.plusDays(1)))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("탈퇴 saga의 대상은 사용자다")
+    void exposesAccountDeletionUser() {
+        assertThat(base().build().accountDeletionUserId()).isEqualTo(new UserId(USER_ID));
     }
 
     private static SagaInstance.SagaInstanceBuilder base() {

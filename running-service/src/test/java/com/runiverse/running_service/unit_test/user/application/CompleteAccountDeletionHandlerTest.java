@@ -20,6 +20,7 @@ import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_service.domain.saga.SagaInstance;
+import com.runiverse.running_service.domain.saga.vo.SagaRetryBackoff;
 import com.runiverse.running_service.domain.saga.vo.SagaState;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("탈퇴 정리 완료 반영 단위 테스트")
 class CompleteAccountDeletionHandlerTest {
+
+    private static final SagaRetryBackoff BACKOFF = new SagaRetryBackoff(Duration.ofMinutes(1), Duration.ofMinutes(30));
 
     private static final String TOPIC = "test.account-cleanup.completed";
     private static final String EVENT_ID = "01a1ee0f-4fee-7741-a7b1-7eeb86bb36b2";
@@ -224,7 +227,7 @@ class CompleteAccountDeletionHandlerTest {
     }
 
     private static SagaInstance pendingSaga(UUID target) {
-        return SagaInstance.startAccountDeletion(SAGA_ID, new UserId(target), REQUESTED_AT, Duration.ofMinutes(1));
+        return SagaInstance.startAccountDeletion(SAGA_ID, new UserId(target), REQUESTED_AT, BACKOFF);
     }
 
     private static CompleteAccountDeletionCommand command(Optional<ParticipantResult> result) {
