@@ -26,7 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 다 뛰었다고 보고 누른 종료(forced=false)가 목표에 못 미치면 RUNNING_GOAL_PENDING으로 미루고,
 // 조기 종료(forced=true)는 바로 확정한다. 두 사람 매칭 방에서 목표의 80% 미만이면 페널티(쿨다운)가 붙는다.
 // 마지막 러너가 끝내면 방이 닫힌다 — 기록이 하나라도 있으면 FINISHED.
-// 결과 이벤트(14-3) · 콤보 보관(14-4) · 목표 도달 자동 종료는 다음 단계라 보지 않는다.
+// 목표 도달 자동 종료, 결과 이벤트(14-3)의 메인 반영 · 대조 수(D-131), 결과를 나르는 러닝 DB 커넥터의
+// heartbeat 나이(D-134)도 여기서 본다. 콤보 보관(14-4)은 SessionRunningComboE2eTest가 본다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
 @SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 끝내기 E2E 테스트")
@@ -40,6 +41,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     private static final int DISTANCE = 3000;
     private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
     private static final String RECONCILE_COUNT = "runiverse_running_reconcile_count";
+    private static final String HEARTBEAT_AGE = "runiverse_cdc_heartbeat_age_seconds";
     // 5m × 60구간 = 300m · 120초 — 기록 최소 기준(100m · 60초, running-finish.*)은 넘고 3km 목표의 80%에는 한참 못 미친다
     private static final int POINTS_PER_BATCH = 61;
     // 기록 최소 기준에 못 미치는 트랙 — 5m × 10구간 = 50m · 20초
@@ -189,6 +191,16 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
         for (String kind : List.of("records", "segments", "splits")) {
             assertThat(awaitReconciled(kind)).as(() -> reconcileMismatch(kind)).isTrue();
         }
+    }
+
+    @Test
+    @DisplayName("세션은 러닝 DB 커넥터 heartbeat 나이를 게이지로 낸다 — 커넥터가 돌면 3분보다 작다")
+    void sessionExposesRunningConnectorHeartbeatAge() {
+        // when - 러닝 DB 커넥터는 E2E에서 10초마다 러닝 DB cdc_heartbeats에 쓰고, 세션은 1초마다 잰다(D-134)
+        double age = awaitSessionHeartbeatAge();
+
+        // then - 알람(≥ 180초)이 울리지 않는 값이다
+        assertThat(age).isFinite().isBetween(0.0, 180.0);
     }
 
     @Test
@@ -414,6 +426,22 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
                 kind, sessionMetric(RECONCILE_COUNT, tags), mainMetricPerInstance(RECONCILE_COUNT, tags),
                 running.stream().filter(id -> !main.contains(id)).toList(),
                 main.stream().filter(id -> !running.contains(id)).toList());
+    }
+
+    // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다
+    private static double awaitSessionHeartbeatAge() {
+        long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+        double age = sessionMetric(HEARTBEAT_AGE, Map.of());
+        while (!(age >= 0 && age < 180) && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(1_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("heartbeat 나이를 기다리다 중단됨", e);
+            }
+            age = sessionMetric(HEARTBEAT_AGE, Map.of());
+        }
+        return age;
     }
 
     private static boolean awaitReconciled(String kind) {
