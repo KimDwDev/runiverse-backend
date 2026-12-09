@@ -84,6 +84,48 @@ class SagaInstanceTest {
         assertThatThrownBy(() -> base().attempts(0).build()).isInstanceOf(InvalidSagaAttemptsException.class);
     }
 
+    @Test
+    @DisplayName("끝내면 다시 보낼 시각을 지운다")
+    void completes() {
+        SagaInstance saga = SagaInstance.startAccountDeletion(
+                SAGA_ID, new UserId(USER_ID), REQUESTED_AT, Duration.ofMinutes(1));
+
+        saga.complete();
+
+        assertThat(saga.getState()).isEqualTo(SagaState.COMPLETED);
+        assertThat(saga.getNextRetryAt()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("끝난 saga는 다시 끝내거나 미루지 못한다")
+    void rejectsChangingCompleted() {
+        SagaInstance saga = base().state(SagaState.COMPLETED).nextRetryAt(null).build();
+
+        assertThatThrownBy(saga::complete).isInstanceOf(InvalidSagaStateException.class);
+        assertThatThrownBy(() -> saga.defer("까닭")).isInstanceOf(InvalidSagaStateException.class);
+    }
+
+    @Test
+    @DisplayName("미루면 정리 대기 그대로 까닭만 남고 다시 보낼 시각은 바뀌지 않는다")
+    void defersKeepingRetryTime() {
+        SagaInstance saga = base().build();
+
+        saga.defer("넘긴 자리가 남아 있다");
+
+        assertThat(saga.getState()).isEqualTo(SagaState.PENDING);
+        assertThat(saga.getLastError()).contains("넘긴 자리가 남아 있다");
+        assertThat(saga.getNextRetryAt()).contains(REQUESTED_AT.plusMinutes(1));
+    }
+
+    @Test
+    @DisplayName("그 사용자의 탈퇴 saga인지 가린다")
+    void matchesAccountDeletionTarget() {
+        SagaInstance saga = base().build();
+
+        assertThat(saga.isAccountDeletionOf(new UserId(USER_ID))).isTrue();
+        assertThat(saga.isAccountDeletionOf(new UserId(UuidCreator.getTimeOrderedEpoch()))).isFalse();
+    }
+
     private static SagaInstance.SagaInstanceBuilder base() {
         return SagaInstance.builder()
                 .sagaId(SAGA_ID)

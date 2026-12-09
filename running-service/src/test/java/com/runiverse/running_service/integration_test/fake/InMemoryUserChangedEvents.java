@@ -14,10 +14,21 @@ public class InMemoryUserChangedEvents implements PublishUserChangedPort {
     }
 
     private final List<Event> events = new ArrayList<>();
+    private final List<UUID> deletedUserIds = new ArrayList<>();
 
     @Override
     public void publishChanged(UserId userId, String nickname, String profileImageKey) {
         events.add(new Event(userId.value(), nickname, profileImageKey));
+    }
+
+    @Override
+    public void publishDeleted(UserId userId) {
+        deletedUserIds.add(userId.value());
+    }
+
+    // 탈퇴 끝(deleted)으로 알린 사용자
+    public List<UUID> deletedUserIds() {
+        return List.copyOf(deletedUserIds);
     }
 
     public List<Event> events() {

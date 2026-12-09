@@ -246,6 +246,23 @@ class KafkaConsumerConfigTest {
     }
 
     @Test
+    @DisplayName("탈퇴 정리 완료를 넘길 때도 보관 표에 남긴다 — 잃으면 계정이 탈퇴 처리 중에 멈춘다")
+    void archivesAccountCleanupCompleted() throws IOException {
+        // given
+        IllegalStateException cause = new IllegalStateException("saga가 없다");
+        ConsumerRecord<?, ?> record = new ConsumerRecord<>("dev.account-cleanup.completed", 0, 4L,
+                "01a0f2d4-6180-7000-8000-446655440000", "{}");
+
+        // when
+        boolean recovered = handler().handleOne(wrapped(cause), record, mock(Consumer.class), runningContainer());
+
+        // then
+        assertThat(recovered).isTrue();
+        verify(archiveAdapter).archive(same((ConsumerRecord<String, String>) record), same(cause));
+        assertThat(failures("user", "account-cleanup.completed", "ARCHIVED")).isEqualTo(1.0);
+    }
+
+    @Test
     @DisplayName("음악 완료는 보관하지 않고 지금처럼 건너뛴다")
     void doesNotArchiveMusicGenerated() throws IOException {
         // when

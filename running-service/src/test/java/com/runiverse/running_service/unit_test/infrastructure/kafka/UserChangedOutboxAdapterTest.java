@@ -34,6 +34,7 @@ import static org.mockito.Mockito.verify;
 class UserChangedOutboxAdapterTest {
 
     private static final Fixture CHANGED = ContractFixtures.load("user.changed/changed");
+    private static final Fixture DELETED = ContractFixtures.load("user.changed/deleted");
 
     private static final UUID USER_ID = UUID.fromString("01a0f2d4-6180-7000-8000-446655440015");
     private static final String PROFILE_IMAGE_KEY =
@@ -87,6 +88,23 @@ class UserChangedOutboxAdapterTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> profile = (Map<String, Object>) persisted().getPayload().get("profile");
         assertThat(profile).containsEntry("profile_image_key", null);
+    }
+
+    @Test
+    @DisplayName("삭제 본문이 계약 픽스처와 같다 — deleted true · profile null, 바뀐 시각은 형식만 본다")
+    void deletedPayloadEqualsContract() throws Exception {
+        // when
+        adapter.publishDeleted(new UserId(USER_ID));
+
+        // then
+        OutboxEventJpaEntity event = persisted();
+        assertThat(event.getTopic()).isEqualTo("test." + DELETED.topic());
+        assertThat(event.getAggregateId()).isEqualTo(DELETED.key());
+        Map<String, Object> payload = event.getPayload();
+        JSONAssert.assertEquals(DELETED.valueJson(), JsonMapper.builder().build().writeValueAsString(payload),
+                new CustomComparator(JSONCompareMode.STRICT, new Customization("changed_at", (expected, actual) -> true)));
+        assertThat((String) payload.get("changed_at"))
+                .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}");
     }
 
     private OutboxEventJpaEntity persisted() {
