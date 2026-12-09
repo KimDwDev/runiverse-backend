@@ -3,7 +3,6 @@ package com.runiverse.running_service.application.user.command.accountdeletion;
 import com.runiverse.running_service.application.auth.port.out.BlockAccessTokenPort;
 import com.runiverse.running_service.application.auth.port.out.DeleteRefreshTokenPort;
 import com.runiverse.running_service.application.common.port.out.LockUserPort;
-import com.runiverse.running_service.application.device.port.out.DeleteUserDevicesPort;
 import com.runiverse.running_service.application.running.command.accountdeletion.SettleRunningForAccountDeletionCommand;
 import com.runiverse.running_service.application.running.exception.RunningFinishInProgressException;
 import com.runiverse.running_service.application.running.exception.RunningTrackUnavailableException;
@@ -13,16 +12,9 @@ import com.runiverse.running_service.application.user.exception.AccountDeletionU
 import com.runiverse.running_service.application.user.exception.UserNotFoundException;
 import com.runiverse.running_service.application.user.port.in.DeleteAccountUsecase;
 import com.runiverse.running_service.application.user.port.out.AccountSnapshot;
-import com.runiverse.running_service.application.user.port.out.DeleteUserPort;
 import com.runiverse.running_service.application.user.port.out.LoadAccountSnapshotPort;
-import com.runiverse.running_service.application.user.port.out.SaveDeletedUserPort;
 import com.runiverse.running_service.domain.common.vo.UserId;
-import com.runiverse.running_service.domain.user.DeletedUser;
-import com.runiverse.running_service.domain.user.vo.LoginType;
-import com.runiverse.running_service.domain.user.vo.Provider;
-import com.runiverse.running_service.domain.user.vo.ProviderId;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,14 +26,11 @@ public class DeleteAccountHandler implements DeleteAccountUsecase {
     private final LockUserPort lockUserPort;
     private final LoadAccountSnapshotPort loadAccountSnapshotPort;
     private final SettleRunningForAccountDeletionUsecase settleRunningForAccountDeletionUsecase;
-    private final SaveDeletedUserPort saveDeletedUserPort;
-    private final DeleteUserDevicesPort deleteUserDevicesPort;
-    private final DeleteUserPort deleteUserPort;
     private final DeleteRefreshTokenPort deleteRefreshTokenPort;
     private final BlockAccessTokenPort blockAccessTokenPort;
-    private final ApplicationEventPublisher eventPublisher;
     private final LoadRunningEnginePort loadRunningEnginePort;
     private final AccountDeletionRequester accountDeletionRequester;
+    private final AccountRemover accountRemover;
 
     @Override
     public void handle(DeleteAccountCommand command) {
@@ -66,35 +55,14 @@ public class DeleteAccountHandler implements DeleteAccountUsecase {
         } catch (RunningTrackUnavailableException | RunningFinishInProgressException e) {
             throw new AccountDeletionUnavailableException();
         }
-        // 4. 스냅샷을 남긴 뒤 계정을 지운다. 기기는 FK CASCADE에 기대지 않고 먼저 지운다
-        saveDeletedUserPort.saveDeletedUser(toDeletedUser(snapshot));
-        deleteUserDevicesPort.deleteAll(userId);
-        deleteUserPort.deleteUser(userId);
-        // 5. 토큰을 폐기한다
-        revokeTokens(userId, command.accessTokenId());
-        // 6. 카카오 연동은 커밋 뒤에 끊는다 — 여기서 끊으면 탈퇴가 롤백돼도 되살릴 수 없다
-        if (snapshot.provider() == Provider.KAKAO) {
-            eventPublisher.publishEvent(
-                    new KakaoUnlinkRequestedEvent(new ProviderId(snapshot.providerId())));
-        }
+        // 4. 계정을 지우고(스냅샷 · 기기 · 사용자 · refresh · 탈퇴 끝 알림 · 카카오) 요청 access를 막는다
+        accountRemover.remove(snapshot);
+        blockAccessTokenPort.block(command.accessTokenId());
     }
 
     // 로그아웃과 같은 두 단계 — refresh를 지우고 지금 access를 막는다
     private void revokeTokens(UserId userId, String accessTokenId) {
         deleteRefreshTokenPort.delete(userId);
         blockAccessTokenPort.block(accessTokenId);
-    }
-
-    private DeletedUser toDeletedUser(AccountSnapshot snapshot) {
-        LoginType loginType = LoginType.from(snapshot.provider());
-        if (!snapshot.hasOnboarded()) {
-            return DeletedUser.ofNotOnboarded(
-                    snapshot.userId(), snapshot.email(), loginType, snapshot.joinedAt());
-        }
-        return DeletedUser.ofOnboarded(
-                snapshot.userId(), snapshot.email(),
-                snapshot.nickname(), snapshot.gender(), snapshot.birthday(),
-                snapshot.avgPace(), snapshot.weight(), snapshot.height(),
-                loginType, snapshot.joinedAt());
     }
 }
