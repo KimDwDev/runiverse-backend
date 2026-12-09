@@ -6,6 +6,7 @@ import com.runiverse.running_session.application.running.port.out.LoadRunningRoo
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.SaveConfirmedRoomPort;
 import com.runiverse.running_session.application.running.port.out.UpdatePlayerProfilePort;
+import com.runiverse.running_session.application.running.port.out.UpdateRunningRoomStatusPort;
 import com.runiverse.running_session.application.running.port.out.UpdateRunningStatusPort;
 import com.runiverse.running_session.domain.common.vo.UserId;
 import com.runiverse.running_session.domain.running.metric.vo.Distance;
@@ -31,7 +32,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class RunningRoomPersistenceAdapter
         implements SaveConfirmedRoomPort, LoadRoomsOfActivePlayerPort, UpdatePlayerProfilePort,
-        LockRunningRoomPort, UpdateRunningStatusPort, LoadRunningRoomPort, FinishRunningPlayerPort {
+        LockRunningRoomPort, UpdateRunningStatusPort, LoadRunningRoomPort, FinishRunningPlayerPort,
+        UpdateRunningRoomStatusPort {
 
     // 번호는 메인 것이라 PK 충돌이 곧 '이미 있는 방'이다. 충돌을 예외로 받으면 그 트랜잭션(inbox 기록)을 더 쓸 수 없어
     // ON CONFLICT로 넘긴다. 저장 시각은 JVM 타임존 값을 넣는다 — SQL now()는 DB 세션 타임존이다
@@ -142,6 +144,13 @@ public class RunningRoomPersistenceAdapter
                 .changeStatus(room.getStatus());
         entityManager.find(RunningPlayerJpaEntity.class, player.getRunningPlayerId().value())
                 .changeStatus(player.getStatus());
+    }
+
+    @Override
+    public void updateRoomStatus(RunningRoom room) {
+        // 바로 앞의 lockById가 영속성 컨텍스트에 올려 둔 행이다 — 변경 감지로 저장된다
+        entityManager.find(RunningRoomJpaEntity.class, room.getRunningRoomId().value())
+                .changeStatus(room.getStatus());
     }
 
     @Override

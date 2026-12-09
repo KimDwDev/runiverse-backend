@@ -4,5 +4,7 @@ package com.runiverse.running_session.infrastructure.redis.running;
 public enum RunningRoomMessageType {
     SUPERSEDE,
     PROGRESS,
-    COMBO
+    COMBO,
+    // 곧 시작 통지(D-122) — 한 번뿐이라 작은 줄로 보낸다
+    READY
 }

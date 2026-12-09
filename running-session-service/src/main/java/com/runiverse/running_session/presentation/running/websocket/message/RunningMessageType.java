@@ -21,6 +21,8 @@ public enum RunningMessageType {
     // S -> C
     HEALTH_CHECKED,
     RUNNING_WAITING,
+    // 곧 시작 통지 — 대기 입장 연결이 받는다(D-122). 매칭 SSE의 RUNNING_READY와 같은 data다
+    RUNNING_READY,
     RUNNING_STARTED,
     RUNNING_PROGRESS_UPDATED,
     RUNNING_COMBO_UPDATED,

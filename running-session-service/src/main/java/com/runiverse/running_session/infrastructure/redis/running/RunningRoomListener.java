@@ -3,7 +3,9 @@ package com.runiverse.running_session.infrastructure.redis.running;
 import com.runiverse.running_session.application.running.command.progress.BroadcastRunningProgressCommand;
 import com.runiverse.running_session.application.running.command.session.CloseSupersededSessionCommand;
 import com.runiverse.running_session.application.running.command.combo.BroadcastRunningComboCommand;
+import com.runiverse.running_session.application.running.command.ready.BroadcastRunningReadyCommand;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningReadyUsecase;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningProgressUsecase;
 import com.runiverse.running_session.application.running.port.in.CloseSupersededSessionUsecase;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
@@ -30,6 +32,7 @@ public class RunningRoomListener implements MessageListener {
     private final CloseSupersededSessionUsecase closeSupersededSessionUsecase;
     private final BroadcastRunningProgressUsecase broadcastRunningProgressUsecase;
     private final BroadcastRunningComboUsecase broadcastRunningComboUsecase;
+    private final BroadcastRunningReadyUsecase broadcastRunningReadyUsecase;
     private final Executor replaceableExecutor;
     private final Executor controlExecutor;
 
@@ -40,12 +43,14 @@ public class RunningRoomListener implements MessageListener {
                                @Lazy CloseSupersededSessionUsecase closeSupersededSessionUsecase,
                                BroadcastRunningProgressUsecase broadcastRunningProgressUsecase,
                                BroadcastRunningComboUsecase broadcastRunningComboUsecase,
+                               BroadcastRunningReadyUsecase broadcastRunningReadyUsecase,
                                @Qualifier("runningRoomListenerExecutor") Executor replaceableExecutor,
                                @Qualifier("runningRoomControlExecutor") Executor controlExecutor) {
         this.jsonMapper = jsonMapper;
         this.closeSupersededSessionUsecase = closeSupersededSessionUsecase;
         this.broadcastRunningProgressUsecase = broadcastRunningProgressUsecase;
         this.broadcastRunningComboUsecase = broadcastRunningComboUsecase;
+        this.broadcastRunningReadyUsecase = broadcastRunningReadyUsecase;
         this.replaceableExecutor = replaceableExecutor;
         this.controlExecutor = controlExecutor;
     }
@@ -65,6 +70,7 @@ public class RunningRoomListener implements MessageListener {
                 case SUPERSEDE -> routeSupersede(roomId, envelope.data());
                 case PROGRESS -> routeProgress(roomId, envelope.data());
                 case COMBO -> routeCombo(roomId, envelope.data());
+                case READY -> routeReady(roomId, envelope.data());
             }
         } catch (JacksonException | IllegalArgumentException e) {
             // 깨진 메시지 한 건 때문에 이후 수신이 막히면 안 된다
@@ -99,5 +105,12 @@ public class RunningRoomListener implements MessageListener {
         ComboMessage payload = jsonMapper.convertValue(data, ComboMessage.class);
         replaceableExecutor.execute(new RunningRoomTask("combo", roomId, () -> broadcastRunningComboUsecase.handle(
                 new BroadcastRunningComboCommand(payload.runningRoomId(), payload.toUpdate()))));
+    }
+
+    // 곧 시작 통지 — 예약이 한 번만 낸다. 버리면 앱은 시작 시각까지 카운트다운 없이 기다린다
+    private void routeReady(Long roomId, Object data) {
+        ReadyMessage payload = jsonMapper.convertValue(data, ReadyMessage.class);
+        controlExecutor.execute(new RunningRoomTask("ready", roomId, () -> broadcastRunningReadyUsecase.handle(
+                new BroadcastRunningReadyCommand(payload.runningRoomId(), payload.scheduledStartAt()))));
     }
 }
