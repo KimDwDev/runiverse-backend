@@ -3,12 +3,14 @@ package com.runiverse.running_service.application.match.command.close;
 import com.runiverse.running_service.application.match.common.MatchPushRequester;
 import com.runiverse.running_service.application.match.common.MatchRoomChangedEvent;
 import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
+import com.runiverse.running_service.application.match.common.RunningJobScheduler;
 import com.runiverse.running_service.application.match.port.in.CloseMatchingUsecase;
 import com.runiverse.running_service.application.match.port.out.LockMatchRoomPort;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
 import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
+import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
@@ -36,6 +38,8 @@ public class CloseMatchingHandler implements CloseMatchingUsecase {
     private final MatchPushRequester matchPushRequester;
     private final ApplicationEventPublisher eventPublisher;
     private final RoomConfirmedPublisher roomConfirmedPublisher;
+    private final LoadRunningEnginePort loadRunningEnginePort;
+    private final RunningJobScheduler runningJobScheduler;
 
     @Override
     public void handle(CloseMatchingCommand command) {
@@ -57,8 +61,14 @@ public class CloseMatchingHandler implements CloseMatchingUsecase {
         }
         room.closeMatching();
         updateMatchRoomPort.update(room);
-        // 확정과 같은 트랜잭션에 아웃박스를 쓴다 — 마감이 롤백되면 세션에도 가지 않는다
-        roomConfirmedPublisher.publishIfSession(room);
+        // 누가 이 방을 돌릴지는 마감하는 이 순간 엔진 스위치를 한 번만 보고 정한다(D-99) — 만들 때 정하면
+        // 전환 전에 만든 방이 전환 뒤에 마감될 때 두 엔진이 같은 방을 돈다.
+        // 세션이면 확정과 같은 트랜잭션에 아웃박스를 쓴다 — 마감이 롤백되면 세션에도 가지 않는다
+        if (loadRunningEnginePort.load().isSession()) {
+            roomConfirmedPublisher.publish(room);
+        } else {
+            runningJobScheduler.scheduleRunning(room);
+        }
         // 빈 방은 leave()가 이미 CANCELLED로 닫아 여기 오지 않지만,
         // 받을 사람이 없으면 쏘지 않는 규칙은 취소 핸들러와 맞춘다
         if (room.getPlayerCount().current() > 0) {

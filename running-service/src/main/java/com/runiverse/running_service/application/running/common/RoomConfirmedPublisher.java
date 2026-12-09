@@ -43,9 +43,13 @@ public class RoomConfirmedPublisher {
 
     // 방은 저장이 끝나 번호가 있는 상태로 받는다
     public void publishIfSession(RunningRoom room) {
-        if (!loadRunningEnginePort.load().isSession()) {
-            return;
+        if (loadRunningEnginePort.load().isSession()) {
+            publish(room);
         }
+    }
+
+    // 스위치를 이미 본 쪽이 부른다 — 모집 마감은 같은 값으로 예약까지 가르므로 다시 읽지 않는다(D-99)
+    public void publish(RunningRoom room) {
         RunningRoomId roomId = room.getRunningRoomId().orElseThrow();
         List<RoomConfirmed.Player> players = players(roomId, room);
         if (players.isEmpty()) {
