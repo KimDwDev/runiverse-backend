@@ -4,6 +4,7 @@ import com.runiverse.e2e.E2eTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -55,6 +56,49 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
         // then
         assertThat(awaitMetricAbove(() -> sessionMetric("runiverse_kafka_messages_total", success), before))
                 .isGreaterThan(before);
+    }
+
+    @Test
+    @DisplayName("세션은 방 확정 받기 지연을 타이머로 잰다 — 처리하면 성공 표본이 는다")
+    void roomConfirmedLagIsTimedInSession() {
+        // given
+        Map<String, String> success = Map.of("result", "success");
+        double before = sessionMetric("runiverse_running_room_confirmed_lag_seconds_count", success);
+        TestUser user = signUpAndOnboard();
+
+        // when
+        assertThat(post("/running-rooms/solo", Map.of(), user.accessToken()).status()).isEqualTo(201);
+
+        // then - 레코드 시각(메인 커넥터가 처리한 때)부터 세션 커밋까지를 잰다(D-129)
+        assertThat(awaitMetricAbove(
+                () -> sessionMetric("runiverse_running_room_confirmed_lag_seconds_count", success), before))
+                .isGreaterThan(before);
+    }
+
+    @Test
+    @DisplayName("메인은 커넥터 heartbeat 나이를 게이지로 낸다 — 커넥터가 돌면 3분보다 작다")
+    void mainExposesConnectorHeartbeatAge() {
+        // when - 커넥터는 1분마다 cdc_heartbeats에 쓰고, 메인은 E2E에서 1초마다 잰다(D-129)
+        double age = awaitHeartbeatAge();
+
+        // then
+        assertThat(age).isFinite().isBetween(0.0, 180.0);
+    }
+
+    // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다(커넥터 간격 1분)
+    private static double awaitHeartbeatAge() {
+        long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+        double age = mainMetric("runiverse_cdc_heartbeat_age_seconds", Map.of());
+        while (!(age >= 0 && age < 180) && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(1_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("heartbeat 나이를 기다리다 중단됨", e);
+            }
+            age = mainMetric("runiverse_cdc_heartbeat_age_seconds", Map.of());
+        }
+        return age;
     }
 
     @Test

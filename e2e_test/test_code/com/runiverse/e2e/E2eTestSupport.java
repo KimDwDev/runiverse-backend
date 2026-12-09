@@ -612,8 +612,17 @@ public abstract class E2eTestSupport {
                 .filter(line -> line.startsWith(name + "{") || line.startsWith(name + " "))
                 .filter(line -> tags.entrySet().stream()
                         .allMatch(tag -> line.contains(tag.getKey() + "=\"" + tag.getValue() + "\"")))
-                .mapToDouble(line -> Double.parseDouble(line.substring(line.lastIndexOf(' ') + 1)))
+                .mapToDouble(line -> parseSample(line.substring(line.lastIndexOf(' ') + 1)))
                 .sum();
+    }
+
+    // Prometheus 표기의 무한대(+Inf · -Inf)는 Double.parseDouble이 읽지 못한다 — 게이지가 '없음'을 +Inf로 낸다(D-129)
+    private static double parseSample(String value) {
+        return switch (value) {
+            case "+Inf" -> Double.POSITIVE_INFINITY;
+            case "-Inf" -> Double.NEGATIVE_INFINITY;
+            default -> Double.parseDouble(value);
+        };
     }
 
     private String runPsql(String sql, String... options) {
