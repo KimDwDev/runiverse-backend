@@ -37,6 +37,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     private static final LocalDate RESULT_SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(10);
     private static final int DISTANCE = 3000;
     private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
+    private static final String RECONCILE_COUNT = "runiverse_running_reconcile_count";
     // 5m × 60구간 = 300m · 120초 — 기록 최소 기준(100m · 60초, running-finish.*)은 넘고 3km 목표의 80%에는 한참 못 미친다
     private static final int POINTS_PER_BATCH = 61;
     // 기록 최소 기준에 못 미치는 트랙 — 5m × 10구간 = 50m · 20초
@@ -160,6 +161,31 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
             assertThat(playerRow(room, runner)).isEqualTo("COMPLETED|COMPLETED|false");
             assertThat(recordRows(room, runner)).isEqualTo(List.of("1|true"));
             assertThat(roomStatus(room)).isEqualTo("FINISHED");
+        }
+    }
+
+    @Test
+    @DisplayName("[같은 인스턴스] 끝낸 기록이 메인에 반영되면 대조 창의 기록 · 조각 · 구간 수가 러닝 DB와 메인 사본에서 같다")
+    void reconcileCountsMatchAfterFinish() {
+        // given - E2E는 대조 유예를 0초, 주기를 1초로 둔다(compose, D-131)
+        TestUser runner = signUpAndOnboard();
+        long room = openSoloRoomOnSession(runner);
+        double before = sessionMetric(RECONCILE_COUNT, Map.of("kind", "records"));
+
+        try (RunningWebSocket socket = connectSessionRunningWebSocket(runner.accessToken())) {
+            start(socket, room);
+            sendBatch(socket);
+
+            // when
+            socket.send("RUNNING_FINISH", Map.of("forced", false));
+            socket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+        }
+
+        // then - 세션이 먼저 센 뒤 결과가 반영되면 메인이 따라온다. 둘 다 1초마다 세므로 같아질 때까지 기다린다
+        assertThat(awaitMetricAbove(() -> sessionMetric(RECONCILE_COUNT, Map.of("kind", "records")), before))
+                .isGreaterThan(before);
+        for (String kind : List.of("records", "segments", "splits")) {
+            assertThat(awaitReconciled(kind)).as("대조 창의 " + kind + " 수가 두 DB에서 다르다").isTrue();
         }
     }
 
@@ -371,5 +397,23 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> data(Map<String, Object> envelope) {
         return (Map<String, Object>) envelope.get("data");
+    }
+
+    // 두 앱의 같은 kind 게이지가 같아질 때까지 기다린다 — 다른 테스트가 같은 때 기록을 만들어도 결국 같아진다
+    private static boolean awaitReconciled(String kind) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (System.nanoTime() < deadline) {
+            Map<String, String> tags = Map.of("kind", kind);
+            if (sessionMetric(RECONCILE_COUNT, tags) == mainMetric(RECONCILE_COUNT, tags)) {
+                return true;
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
     }
 }

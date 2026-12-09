@@ -87,6 +87,9 @@ services:
       # 메인 커넥터 heartbeat 나이 게이지(D-129) — E2E는 CDC가 붙어 있어 켠다. 주기를 줄여 테스트가 기다리지 않게 한다
       CDC_HEARTBEAT_MONITOR_ENABLED: "true"
       CDC_HEARTBEAT_MONITOR_INTERVAL: 1s
+      # 대조 창(D-131) — 막 끝낸 기록도 세고 1초마다 센다. 세션도 같은 값이어야 견줄 수 있다
+      RECONCILE_GRACE: 0s
+      RECONCILE_INTERVAL: 1s
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
     depends_on:
@@ -149,6 +152,9 @@ services:
       REDIS_HOST: session-redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD}
+      # 대조 창(D-131) — 메인과 같은 값이어야 견줄 수 있다
+      RECONCILE_GRACE: 0s
+      RECONCILE_INTERVAL: 1s
     depends_on:
       running-db:
         condition: service_healthy
