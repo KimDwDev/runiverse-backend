@@ -27,12 +27,14 @@ import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 // 다른 서비스의 이벤트 구독 설정 — 구독을 켰을 때만 만든다.
 // 접속 값은 빈 기본값이라(끈 환경도 떠야 해서) 켰는데 비어 있으면 여기서 기동을 막는다 — 조용히 구독하지 않는 일을 막는다.
 // 처리 실패: 잠깐 생긴 DB · Redis 문제만 오프셋을 커밋하지 않고 끝없이 다시 받는다.
 // 그 밖의 예외는 모두 ERROR를 남기고 넘어간다 — 다시 받아도 같아서, 파티션이 하나라 멈추면 뒤 이벤트가 모두 밀린다.
-// 러닝 결과 · 방 콤보는 넘기기 전에 보관 표(inbox_archived_events)에 남긴다 — 넘긴 결과는 메인 사본에 없어 사람이 다시 넣어야 한다.
+// 러닝 결과 · 방 콤보 · 탈퇴 정리 완료는 넘기기 전에 보관 표(inbox_archived_events)에 남긴다 — 넘긴 결과는 메인 사본에 없고
+// 넘긴 정리 완료는 사용자를 탈퇴 처리 중에 남겨 사람이 다시 넣어야 한다.
 // 보관이 실패하면(DB 끊김) 넘기지 않고 다시 받는다 — 한 바퀴가 커넥션 대기(5초)만큼 걸린다. 음악 완료는 지금처럼 로그만 남긴다
 @Slf4j
 @Configuration
@@ -47,18 +49,20 @@ public class KafkaConsumerConfig {
     private static final int MAX_CAUSE_DEPTH = 20;
 
     private static final String RUNNING_ROOM_RESULT_TOPIC = "running-room.result";
+    private static final String ACCOUNT_CLEANUP_COMPLETED_TOPIC = "account-cleanup.completed";
     private static final String PLAINTEXT = "PLAINTEXT";
 
     private final InboxArchivedEventAdapter inboxArchivedEventAdapter;
     private final KafkaMessageMeter kafkaMessageMeter;
-    private final String runningRoomResultTopic;
+    private final Set<String> archivedTopics;
 
     public KafkaConsumerConfig(KafkaProperties kafkaProperties, KafkaNamingProperties kafkaNamingProperties,
                                InboxArchivedEventAdapter inboxArchivedEventAdapter, MeterRegistry meterRegistry) {
         requireConnection(kafkaProperties);
         this.inboxArchivedEventAdapter = inboxArchivedEventAdapter;
         this.kafkaMessageMeter = new KafkaMessageMeter(meterRegistry, kafkaNamingProperties);
-        this.runningRoomResultTopic = kafkaNamingProperties.topic(RUNNING_ROOM_RESULT_TOPIC);
+        this.archivedTopics = Set.of(kafkaNamingProperties.topic(RUNNING_ROOM_RESULT_TOPIC),
+                kafkaNamingProperties.topic(ACCOUNT_CLEANUP_COMPLETED_TOPIC));
     }
 
     // Spring Boot가 이 빈을 리스너 컨테이너에 건다
@@ -80,11 +84,11 @@ public class KafkaConsumerConfig {
         return new KafkaMessageMetricsInterceptor(kafkaMessageMeter);
     }
 
-    // 다시 받지 않을 메시지 — 러닝 결과 토픽이면 보관하고, 모두 위치를 남기고 넘긴다(토픽에서 찾을 수 있다)
+    // 다시 받지 않을 메시지 — 러닝 결과 · 탈퇴 정리 완료 토픽이면 보관하고, 모두 위치를 남기고 넘긴다(토픽에서 찾을 수 있다)
     @SuppressWarnings("unchecked")
     private void recover(ConsumerRecord<?, ?> record, Exception e) {
         Throwable cause = unwrap(e);
-        if (runningRoomResultTopic.equals(record.topic())) {
+        if (archivedTopics.contains(record.topic())) {
             inboxArchivedEventAdapter.archive((ConsumerRecord<String, String>) record, cause);
             // 보관이 실패하면 예외가 올라가 다시 받는다 — 세지 않는다
             kafkaMessageMeter.failure(record.topic(), KafkaMessageMeter.Reason.ARCHIVED);

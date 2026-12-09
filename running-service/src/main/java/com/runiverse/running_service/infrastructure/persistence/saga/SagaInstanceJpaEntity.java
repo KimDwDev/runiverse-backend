@@ -72,4 +72,24 @@ public class SagaInstanceJpaEntity extends BaseTimeEntity {
     public static SagaInstanceJpaEntity from(SagaInstance saga) {
         return new SagaInstanceJpaEntity(saga);
     }
+
+    public SagaInstance toDomain() {
+        return SagaInstance.builder()
+                .sagaId(sagaId)
+                .type(sagaType)
+                .targetId(targetId)
+                .state(state)
+                .attempts(attempts)
+                .nextRetryAt(nextRetryAt)
+                .lastError(lastError)
+                .build();
+    }
+
+    // 바뀌는 칸만 옮긴다 — ID · 종류 · 대상은 고치지 않는다
+    public void update(SagaInstance saga) {
+        this.state = saga.getState();
+        this.attempts = saga.getAttempts();
+        this.nextRetryAt = saga.getNextRetryAt().orElse(null);
+        this.lastError = saga.getLastError().orElse(null);
+    }
 }

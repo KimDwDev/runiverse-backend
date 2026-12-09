@@ -286,6 +286,8 @@ public class GlobalExceptionHandler {
                  PASSWORD_NOT_SET -> HttpStatus.CONFLICT;
             case ACCOUNT_DELETION_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case ACCOUNT_DELETION_IN_PROGRESS -> HttpStatus.FORBIDDEN;
+            // Kafka 처리에서만 난다 — REST로 올 일이 없어 내부 오류로 둔다
+            case ACCOUNT_CLEANUP_NOT_APPLICABLE -> HttpStatus.INTERNAL_SERVER_ERROR;
             // 계정 존재 여부를 숨기려고 노출하지 않는다 — ErrorExposurePolicy에서도 제외돼 500으로 응답한다
             case USER_NOT_FOUND -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

@@ -78,7 +78,26 @@ public class RunningRoomResultMessageMapper {
             throw new InvalidRunningRoomResultMessageException("참가자 필수 값 없음");
         }
         UserId userId = new UserId(message.userId());
-        ParticipantEndReason endReason = endReason(message.endReason());
+        ParticipantResult result = toResult(message, roomId, userId, endReason(message.endReason()));
+        return new ApplyParticipantResultCommand(record.topic(), eventId, result, participantSummary(result),
+                occurredAt(record));
+    }
+
+    // 탈퇴 정리 완료(14-6)의 result — 모양은 14-3에서 user_id를 뺀 것이라 봉투의 사용자로 채운다.
+    // 정리 완료에 실린 정산은 언제나 탈퇴로 끝났다(D-124). key가 사용자라 방 번호는 key와 대지 않는다
+    public ParticipantResult toAccountDeletionResult(ParticipantResultMessage message, UserId userId) {
+        if (message.runningRoomId() == null || message.runningPlayerId() == null) {
+            throw new InvalidRunningRoomResultMessageException("참가자 필수 값 없음");
+        }
+        ParticipantEndReason endReason = parse(ParticipantEndReason.class, message.endReason(), "모르는 end_reason");
+        if (endReason != ParticipantEndReason.ACCOUNT_DELETION) {
+            throw new InvalidRunningRoomResultMessageException("정리 완료의 end_reason이 ACCOUNT_DELETION이 아니다");
+        }
+        return toResult(message, new RunningRoomId(message.runningRoomId()), userId, endReason);
+    }
+
+    private ParticipantResult toResult(ParticipantResultMessage message, RunningRoomId roomId, UserId userId,
+                                       ParticipantEndReason endReason) {
         RunningPlayerStatus finalStatus = finalStatus(message.finalStatus());
 
         // 5. 결과 뒤 방 상태 — 닫힌 시각은 끝 상태와 짝이다
@@ -90,10 +109,8 @@ public class RunningRoomResultMessageMapper {
                 ? null
                 : toReplica(message.record(), roomId, userId);
 
-        ParticipantResult result = new ParticipantResult(roomId, userId, message.runningPlayerId(), endReason,
+        return new ParticipantResult(roomId, userId, message.runningPlayerId(), endReason,
                 finalStatus, toLocal(message.cooldownUntil()), replica, roomStatus, toLocal(room.closedAt()));
-        return new ApplyParticipantResultCommand(record.topic(), eventId, result, participantSummary(result),
-                occurredAt(record));
     }
 
     public ApplyRoomCombosCommand toCommand(ConsumerRecord<String, String> record, RoomCombosMessage message) {

@@ -38,4 +38,17 @@ public class UserChangedOutboxAdapter implements PublishUserChangedPort {
         payload.put("changed_at", OutboxEventWriter.offsetTime(LocalDateTime.now()));
         outboxEventWriter.write(AggregateType.USER, userId.value().toString(), TOPIC, payload);
     }
+
+    // 탈퇴 끝 — 프로필은 null로 싣는다(키는 빼지 않는다, 14-2)
+    @Override
+    public void publishDeleted(UserId userId) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("schema_version", SCHEMA_VERSION);
+        payload.put("event_type", EVENT_TYPE);
+        payload.put("user_id", userId.value().toString());
+        payload.put("deleted", true);
+        payload.put("profile", null);
+        payload.put("changed_at", OutboxEventWriter.offsetTime(LocalDateTime.now()));
+        outboxEventWriter.write(AggregateType.USER, userId.value().toString(), TOPIC, payload);
+    }
 }
