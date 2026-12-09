@@ -119,7 +119,7 @@ runiverse-backend/
 - **3** — 옛 엔진 목록은 [running-service/legacy-engine.txt](../../../running-service/legacy-engine.txt)(파일 219개, 12-02 점검 — 넣는 기준: 지금 엔진만 쓰고 분리 뒤 메인도 쓰지 않는 클래스, 얽힌 클래스는 빼고 M8에 줄인다). 검사는 [check_legacy_engine.py](../../../.claude/skills/spec-check/scripts/check_legacy_engine.py) — 목록의 `@baseline`(b4e3c37f, A′) 뒤에 새로 생긴 `src/main` 파일이 목록 클래스를 쓰면(import · static · `*` · FQCN · 같은 패키지 이름) 종료 코드 1이다. check_conventions.py와 달리 CI 관문이라 따로 둔다. `local-ci`(기능 브랜치 push)와 `backend-ci-cd`(dev push — dev로 가는 PR은 local-ci가 돌지 않는다)의 테스트 job 맨 앞에서 돈다.
 - **4** — PR 템플릿 「🔀 옛 엔진」 체크 상자(사람이 확인). PR마다 바뀐 파일을 자동으로 보지는 않는다.
 - **5** — [check_db_boundary.py](../../../.claude/skills/spec-check/scripts/check_db_boundary.py)(12-08, M2). 두 앱 `src/main`의 문자열 리터럴 · 텍스트 블록에서 `FROM` · `JOIN` · `INTO` · `UPDATE` · `TABLE` 뒤 이름을 뽑아, 다른 쪽 DB에만 있는 테이블 · 엔티티 이름이면 종료 코드 1이다. 테이블 목록은 코드에서 뽑는다(`@Table` · `@Entity` 클래스 · `src/main/resources/*.sql`의 `CREATE TABLE` · 메인은 `e2e_test/sql/main-cdc.sql`) — 손 목록은 없다. 두 쪽에 다 있는 이름(사본 · inbox 등)은 위반이 아니다. 지금 세션에만 있는 표는 0개라 메인 쪽은 M3에 세션 표가 늘면서 걸리기 시작한다. 이어 붙여 만든 SQL은 조각마다 보므로 조각이 갈라 놓은 이름은 놓친다. 규칙 3과 같은 두 CI job에서 그 바로 뒤에 돈다.
-- **6** — 세션에 호출 클라이언트가 생기는 M3에서 넣는다.
+- **6** — [check_sync_calls.py](../../../.claude/skills/spec-check/scripts/check_sync_calls.py)(12-09, M3, D-130). 두 앱 `src/main`에서 HTTP 클라이언트(`RestClient` · `WebClient` · `RestTemplate` · `java.net.http.HttpClient` · `HttpURLConnection` · `@HttpExchange` · `@FeignClient`)를 쓰는 파일이 스크립트의 허용 목록에 없으면, 또는 목록의 파일이 더는 쓰지 않으면 종료 코드 1이다. 목록 항목마다 분류(`외부` 또는 architecture 「동기 호출 허용 목록」 `#번호`)를 붙인다 — 지금은 외부 API 4개(메인 OAuth · 날씨, 세션 날씨)뿐이다. CI(`local-ci` · `backend-ci-cd`) 관문.
 
 | # | 규칙 | 막는 것 |
 |---|---|---|
@@ -333,7 +333,8 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
   - 12-09 세션 쪽 — 정리 요청(14-5)을 받아 시작 전 참가는 확정 뒤 이탈과 같이, 뛰는 참가는 끝내기와 같은 길로 정산하고(끝난 이유 `ACCOUNT_DELETION`, 쿨다운 없음) 그 트랜잭션에 정리 완료(14-6)를 쓴다. 참가가 둘이면 시작이 이른 하나만, inbox는 처리 전에 따로 기록한다(D-124). 계약 픽스처 `account-cleanup.*`. E2E `SessionAccountCleanupE2eTest`는 14-5를 Kafka에 직접 넣고 러닝 DB 아웃박스 · 연결 닫힘(다른 인스턴스 포함)을 본다 — 다중 인스턴스 E2E 241 통과 · 0 실패. 메인 쪽은 정리 완료 받기 · 삭제 미루기 · 다시 보내기 · 1시간 알람이 남았다
   - 12-09 메인 접수 — 엔진이 `SESSION`이면 12-4가 모집 중 신청만 닫고 진행표 `saga_instances`(정리 대기) · 정리 요청(14-5)을 쓴 뒤 토큰을 막는다(응답 `204` 그대로). 처리 중이면 로그인 · 소셜 재가입 · 재발급 · 자리 네 길이 `403 ACCOUNT_DELETION_IN_PROGRESS`(D-125). 손 DDL은 maintenance-checklist. 기존 탈퇴 E2E는 엔진이 `SESSION`이라 계정 삭제가 정리 완료 받기 뒤로 밀려, E2E는 그 단계와 함께 돌린다
 - [ ] 골든 트랙 동등성 테스트, E2E를 두 구성(메인 하나 · compose 두 앱)으로, 두 구성 모두 `MultiInstanceE2eTest`
-- [ ] WS 오류 변환기(M1에서 옮김) · 경계 검사 규칙 6(동기 호출 허용 목록)
+- [x] WS 오류 변환기(M1에서 옮김) · 경계 검사 규칙 6(동기 호출 허용 목록)
+  - 12-09 WS 오류 변환기는 12-08 세션 WS 골격과 함께 들어가 있었다(`RunningWebSocketErrorCode` · `ErrorPayload`, 코드 · 문구는 메인과 같다). 규칙 6은 `check_sync_calls.py`를 CI 관문으로 넣었다(D-130, 「경계 검사」)
 - [x] E2E가 직접 보는 컨테이너 · 로그 · DB · Redis를 서비스별로 나눈다 — 지금 `E2eTestSupport`는 메인 컨테이너 로그(인증 메일 코드)와 메인 Postgres · Redis를 직접 본다. 러닝 쪽 확인은 세션의 것을 보게 바꾼다 (12-02, 사용자)
   - 12-09 조사해 보니 잘못 보는 곳은 없었다 — 세션 E2E가 메인 Redis를 보는 곳(쿨다운)은 쿨다운이 메인 것이고, 메인 DB는 메인 사본 확인, 러닝 DB는 따로 본다. 이름만 서비스를 드러내게 바꿨다(`queryMainDb` · `executeMainDb` · `awaitMainDb` · `queryRunningDb` · `awaitRunningDb` · `mainRedisCommand` · `mainContainerLogs`). 세션 Redis · 로그 헬퍼는 쓸 테스트가 생길 때 넣는다. 지원 클래스를 서비스별로 쪼개는 것은 별도 저장소로 옮길 때(M6)
 - [x] 경로 프록시의 러닝 WS(20번 규칙)를 세션으로 돌린다 — 메인 엔진 스위치와 함께
