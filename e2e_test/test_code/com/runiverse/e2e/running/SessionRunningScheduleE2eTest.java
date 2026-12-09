@@ -35,9 +35,11 @@ class SessionRunningScheduleE2eTest extends E2eTestSupport {
     private static final Duration STARTS_IN = Duration.ofSeconds(20);
     private static final Duration READY_TIMEOUT = Duration.ofSeconds(25);
     private static final long READY_OFFSET_MS = 10_000;
+    // READY 뒤 두 번째 통지가 오지 않는지 보는 시간 — 두 인스턴스의 타이머가 같은 예약을 겨루면 몇 ms 안에 온다
+    private static final Duration QUIET_WINDOW = Duration.ofSeconds(3);
 
     @Test
-    @DisplayName("[같은 인스턴스] 대기 입장한 두 사람이 RUNNING_READY를 받고, 시작 시각이 지나면 방만 STARTED가 된다")
+    @DisplayName("[같은 인스턴스] 대기 입장한 두 사람이 RUNNING_READY를 한 번만 받고, 시작 시각이 지나면 방만 STARTED가 된다")
     void readyThenRoomStarts() {
         // given
         TestUser chulsu = signUpAndOnboard();
@@ -59,6 +61,8 @@ class SessionRunningScheduleE2eTest extends E2eTestSupport {
                     .containsExactly("STARTED");
             assertThat(queryRunningDb("SELECT status FROM running_players WHERE running_room_id = " + room))
                     .containsOnly("JOINED");
+            assertNoSecondReady(chulsuSocket, QUIET_WINDOW);
+            assertNoSecondReady(youngheeSocket, Duration.ofMillis(100));
         }
     }
 
@@ -68,7 +72,7 @@ class SessionRunningScheduleE2eTest extends E2eTestSupport {
     class CrossInstance {
 
         @Test
-        @DisplayName("[다른 인스턴스] 다른 세션에 대기 입장한 사람도 방 채널을 건너 RUNNING_READY를 받는다")
+        @DisplayName("[다른 인스턴스] 다른 세션에 대기 입장한 사람도 방 채널을 건너 RUNNING_READY를 한 번만 받는다")
         void readyCrossesInstances() {
             // given
             TestUser chulsu = signUpAndOnboard();
@@ -83,9 +87,14 @@ class SessionRunningScheduleE2eTest extends E2eTestSupport {
                 waitOn(chulsuSocket, room);
                 waitOn(youngheeSocket, room);
 
-                // then - 예약은 한 인스턴스에서만 돈다(행 잠금). 다른 인스턴스는 방 채널로 받는다
+                // then - 예약은 한 인스턴스에서만 돈다(행 잠금). 다른 인스턴스는 방 채널로 받는다.
+                // 두 세션 모두 타이머를 들고 겨룬다 — 시작까지 지켜본 뒤에도 READY는 한 번이다
                 assertReady(chulsuSocket, room, startAt);
                 assertReady(youngheeSocket, room, startAt);
+                assertThat(awaitRunningDb(roomStatus(room), rows -> rows.equals(List.of("STARTED"))))
+                        .containsExactly("STARTED");
+                assertNoSecondReady(chulsuSocket, QUIET_WINDOW);
+                assertNoSecondReady(youngheeSocket, Duration.ofMillis(100));
             }
         }
     }
@@ -105,6 +114,14 @@ class SessionRunningScheduleE2eTest extends E2eTestSupport {
         assertThat(ready.get("scheduledStartAt"))
                 .isEqualTo(startAt.toLocalDateTime().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
         assertThat(((Number) ready.get("startsInMs")).longValue()).isBetween(0L, READY_OFFSET_MS);
+    }
+
+    // READY 뒤 쌓인 것과 그 뒤 window 동안 온 것을 본다 — 소켓이 닫히면 drainFor가 일찍 끝나므로 닫힘도 없어야 한다.
+    // 방이 STARTED면 READY 예약이 다시 돌아도 내지 않는다(NotifyRunningReadyHandler) — 두 번째 READY는 겨룸에서만 온다
+    private static void assertNoSecondReady(RunningWebSocket socket, Duration window) {
+        assertThat(socket.drainFor(window))
+                .extracting(message -> message.get("event"))
+                .doesNotContain("RUNNING_READY", RunningWebSocket.CLOSED_EVENT);
     }
 
     private static String roomStatus(long room) {

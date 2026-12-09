@@ -157,7 +157,8 @@ class SessionRunningWaitE2eTest extends E2eTestSupport {
         }
     }
 
-    // 확정 뒤 대기 두 건 중 '다른 인스턴스로 다시 붙기'(migration M3 나가는 조건). 'READY 한 번'은 예약 작업 단계에서 더한다
+    // 확정 뒤 대기 두 건 중 '다른 인스턴스로 다시 붙기'(migration M3 나가는 조건). '다른 인스턴스에서 대기 입장 → READY 한 번'은
+    // SessionRunningScheduleE2eTest.CrossInstance가 본다
     @Nested
     @EnabledIfEnvironmentVariable(named = "E2E_SECOND_SESSION_DIRECT_URL", matches = ".+")
     @DisplayName("다른 인스턴스")
