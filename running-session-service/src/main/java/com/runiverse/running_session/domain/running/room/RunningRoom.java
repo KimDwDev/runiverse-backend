@@ -143,6 +143,17 @@ public class RunningRoom {
         return player;
     }
 
+    // 시작 예약(RUNNING_START) — 시작 시각에 아무도 시작 메시지를 보내지 않은 방을 STARTED로 올린다.
+    // 참가자는 올리지 않는다 — 각자 RUNNING_START를 보낸 사람만 RUNNING이다. MATCHED가 아니면 핸들러가 먼저 거른다
+    public void startOnSchedule() {
+        this.status = status.transitionTo(RunningRoomStatus.STARTED);
+    }
+
+    // 아직 끝나지 않은 참가가 하나라도 있는가 — 받을 사람이 없는 방에는 시작 통지를 보내지 않는다
+    public boolean hasActivePlayer() {
+        return players.stream().anyMatch(RoomPlayer::isActive);
+    }
+
     // 끝내기 — 확정 거리로만 완주 · 이탈을 가른다. 어느 길로 끝났는지(RUNNING_FINISH의 forced, 자동 종료)는
     // 최종 상태를 정하지 않고 끝난 이유만 가른다. 인원은 줄이지 않는다 — 시작 뒤 인원은 미출석자의 이탈로만 준다.
     // RUNNING이 아닌 참가는 핸들러가 먼저 거른다 — 여기서 터지면 그 검사가 샌 것이다

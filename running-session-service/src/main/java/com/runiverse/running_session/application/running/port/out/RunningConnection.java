@@ -23,4 +23,7 @@ public interface RunningConnection {
     // 콤보를 밀어 넣는다. 받는 사람이 낀 관계 전부를 담으며,
     // 빈 목록은 아무와도 겹치지 않았다는 뜻이다. 실패해도 던지지 않는다
     void sendCombo(List<RunningComboPeer> peers);
+
+    // 곧 시작 통지를 밀어 넣는다(D-122). 실패해도 던지지 않는다 — 앱은 시작 시각에 스스로 시작한다
+    void sendReady(RunningReadyNotice notice);
 }
