@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 // 확정 뒤 방 — 방 확정(14-1)으로만 태어난다. 메인 RunningRoom의 모집 규칙(합류 · 초대 · 평균 페이스)은 없고,
 // 참가자를 자식으로 갖는다. 태어나기 · 프로필 사본 바꾸기 · 시작 · 끝내기 · 방 닫기를 한다 — 이탈은 M3에서 더한다
@@ -161,20 +162,39 @@ public class RunningRoom {
     public RoomPlayer finish(UserId userId, int confirmedMeters, boolean onGoal, double penaltyDistanceRatio,
                              LocalDateTime finishedAt) {
         RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
-        // 목표가 없는 솔로 러닝은 사용자가 끝낸 것이 곧 완주다 — 비율을 잴 기준이 없다
-        if (targetDistance == null || confirmedMeters >= targetDistance.meters()) {
+        if (reachedGoal(confirmedMeters)) {
             player.complete(onGoal ? RunningPlayerEndReason.GOAL_REACHED : RunningPlayerEndReason.COMPLETED,
                     finishedAt);
             return player;
         }
-        double ratio = (double) confirmedMeters / targetDistance.meters();
-        // 제재는 매칭 방에만 있다 — 친구끼리인 초대 방은 약속 장치가 필요 없다.
-        // 혼자 남은 방에서 그만두는 것도 제재하지 않는다 — 곤란해지는 상대가 없다(메인과 같은 기준)
-        boolean penalty = type == RunningRoomType.MATCH
-                && ratio < penaltyDistanceRatio
-                && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
+        boolean penalty = earlyFinishPenalty(confirmedMeters, penaltyDistanceRatio);
         player.leaveRunning(penalty ? finishedAt.plusSeconds(cooldowns.earlyFinishSeconds()) : null, finishedAt);
         return player;
+    }
+
+    // 탈퇴 정산(D-89) — 뛰던 참가를 끝내기와 같은 판정으로 끝낸다. 끝난 이유는 탈퇴 정산이고 쿨다운은 걸지 않는다.
+    // RUNNING이 아닌 참가는 핸들러가 먼저 거른다
+    public RoomPlayer finishForAccountDeletion(UserId userId, int confirmedMeters, double penaltyDistanceRatio,
+                                               LocalDateTime finishedAt) {
+        RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
+        boolean completed = reachedGoal(confirmedMeters);
+        player.finishForAccountDeletion(completed,
+                !completed && earlyFinishPenalty(confirmedMeters, penaltyDistanceRatio), finishedAt);
+        return player;
+    }
+
+    // 목표가 없는 솔로 러닝은 사용자가 끝낸 것이 곧 완주다 — 비율을 잴 기준이 없다
+    private boolean reachedGoal(int confirmedMeters) {
+        return targetDistance == null || confirmedMeters >= targetDistance.meters();
+    }
+
+    // 제재는 매칭 방에만 있다 — 친구끼리인 초대 방은 약속 장치가 필요 없다.
+    // 혼자 남은 방에서 그만두는 것도 제재하지 않는다 — 곤란해지는 상대가 없다(메인과 같은 기준)
+    private boolean earlyFinishPenalty(int confirmedMeters, double penaltyDistanceRatio) {
+        double ratio = (double) confirmedMeters / targetDistance.meters();
+        return type == RunningRoomType.MATCH
+                && ratio < penaltyDistanceRatio
+                && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
     }
 
     // 확정 뒤 이탈(RUNNING_LEAVE) — 시작하지 않은 참가가 나가고 인원이 하나 준다. 0명이 되면 방을 취소로 닫는다.
@@ -182,6 +202,17 @@ public class RunningRoom {
     // 제재는 매칭 방이고 나가기 전 인원이 둘 이상일 때만이다 — 확정 뒤라 모집 마감 조건은 늘 참이다.
     // 닫힌 방 · 뛰는 사람은 핸들러가 먼저 거른다 — 여기서 터지면 그 검사가 샌 것이다
     public RoomPlayer leave(UserId userId, LocalDateTime leftAt) {
+        return leaveJoined(userId, leftAt, (player, penalty) ->
+                player.leaveAfterConfirm(penalty ? leftAt.plusSeconds(cooldowns.leaveSeconds()) : null, leftAt));
+    }
+
+    // 탈퇴 정산(D-89) — 시작하지 않은 참가가 나간다. 판정은 확정 뒤 이탈과 같고 끝난 이유만 다르다.
+    // 쿨다운은 걸지 않는다 — 곧 지워질 사용자라 막을 다음 신청이 없다. 제재 여부는 최종 상태에만 남긴다
+    public RoomPlayer leaveForAccountDeletion(UserId userId, LocalDateTime leftAt) {
+        return leaveJoined(userId, leftAt, (player, penalty) -> player.leaveForAccountDeletion(penalty, leftAt));
+    }
+
+    private RoomPlayer leaveJoined(UserId userId, LocalDateTime leftAt, BiConsumer<RoomPlayer, Boolean> end) {
         RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
         if (status.isTerminal()) {
             throw new InvalidRoomStatusTransitionException();
@@ -191,7 +222,7 @@ public class RunningRoom {
         boolean lastOne = left.current() == 0;
         RunningRoomStatus next = lastOne ? status.transitionTo(RunningRoomStatus.CANCELLED) : status;
         boolean penalty = type == RunningRoomType.MATCH && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
-        player.leaveAfterConfirm(penalty ? leftAt.plusSeconds(cooldowns.leaveSeconds()) : null, leftAt);
+        end.accept(player, penalty);
         this.playerCount = left;
         this.status = next;
         if (lastOne) {

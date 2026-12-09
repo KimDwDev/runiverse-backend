@@ -103,6 +103,21 @@ public class RoomPlayer {
         end(status.leaveWith(cooldownUntil != null), RunningPlayerEndReason.LEFT_AFTER_CONFIRM, cooldownUntil, leftAt);
     }
 
+    // 탈퇴 정산(D-89) — 시작하지 않은 참가가 계정과 함께 나간다. 제재 여부는 최종 상태에만 남기고 쿨다운은 걸지 않는다 —
+    // 곧 지워질 사용자라 막을 다음 신청이 없다. 뛰는 사람은 끝내기로 정산한다 — 핸들러가 먼저 거른다
+    void leaveForAccountDeletion(boolean penalty, LocalDateTime leftAt) {
+        if (status != RunningPlayerStatus.JOINED) {
+            throw new InvalidPlayerStatusTransitionException();
+        }
+        end(status.leaveWith(penalty), RunningPlayerEndReason.ACCOUNT_DELETION, null, leftAt);
+    }
+
+    // 탈퇴 정산 — 뛰던 참가를 마지막 좌표까지로 끝낸다. 완주 · 이탈 판정은 끝내기와 같고 쿨다운은 걸지 않는다
+    void finishForAccountDeletion(boolean completed, boolean penalty, LocalDateTime finishedAt) {
+        RunningPlayerStatus next = completed ? RunningPlayerStatus.COMPLETED : status.leaveWith(penalty);
+        end(next, RunningPlayerEndReason.ACCOUNT_DELETION, null, finishedAt);
+    }
+
     private void end(RunningPlayerStatus next, RunningPlayerEndReason endReason, LocalDateTime cooldownUntil,
                      LocalDateTime finishedAt) {
         this.status = status.transitionTo(next);
