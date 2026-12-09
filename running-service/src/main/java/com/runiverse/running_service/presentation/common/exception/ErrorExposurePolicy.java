@@ -33,6 +33,7 @@ public final class ErrorExposurePolicy {
             CommonErrorCode.INVALID_ADMIN_KEY.getCode(),
             UserErrorCode.INVALID_PROFILE_IMAGE.getCode(),
             UserErrorCode.ACCOUNT_DELETION_UNAVAILABLE.getCode(),
+            UserErrorCode.ACCOUNT_DELETION_IN_PROGRESS.getCode(),
             AuthErrorCode.INVALID_CREDENTIALS.getCode(),
             AuthErrorCode.OAUTH_LOGIN_FAILED.getCode(),
             AuthErrorCode.OAUTH_PROVIDER_UNAVAILABLE.getCode(),
