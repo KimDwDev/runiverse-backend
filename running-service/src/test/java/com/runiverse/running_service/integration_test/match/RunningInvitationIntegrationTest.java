@@ -19,6 +19,7 @@ import com.runiverse.running_service.application.match.command.invitesend.SendIn
 import com.runiverse.running_service.application.match.common.InviteProperties;
 import com.runiverse.running_service.application.match.common.InviteStartPolicy;
 import com.runiverse.running_service.application.match.common.MatchProperties;
+import com.runiverse.running_service.application.match.common.RunningJobScheduler;
 import com.runiverse.running_service.application.match.common.MatchPushRequester;
 import com.runiverse.running_service.application.match.common.MatchRoomChangedEvent;
 import com.runiverse.running_service.application.match.common.RecruitmentClosePolicy;
@@ -183,7 +184,9 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
         // 모집 마감 예약이 깨워 부르는 핸들러 — 테스트는 시각을 기다리지 않고 바로 부른다
         closeHandler = new CloseMatchingHandler(
                 runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher,
-                RoomConfirmedPublishers.legacy());
+                RoomConfirmedPublishers.legacy(), new FakeRunningEngineSwitch(),
+                new RunningJobScheduler(new ScheduleJobHandler(new InMemoryScheduledJobStore(), event -> {
+                }), MATCH_PROPERTIES));
     }
 
     @Test

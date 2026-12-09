@@ -219,6 +219,20 @@ class RoomConfirmedPublisherTest {
         verifyNoInteractions(publishRoomConfirmedPort);
     }
 
+    @Test
+    @DisplayName("스위치를 이미 본 쪽이 부르는 publish는 스위치를 다시 읽지 않는다 — 모집 마감이 한 번 읽은 값을 쓴다(D-99)")
+    void publishDoesNotReadSwitch() {
+        // given
+        givenPlayer(ALICE, "완두콩", "profiles/a.jpg", new BigDecimal("68.5"));
+
+        // when
+        publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
+
+        // then
+        assertThat(published().runningRoomId()).isEqualTo(new RunningRoomId(ROOM_ID));
+        verifyNoInteractions(loadRunningEnginePort);
+    }
+
     private void givenSession() {
         given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
     }

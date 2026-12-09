@@ -2,6 +2,7 @@ package com.runiverse.running_service.unit_test.scheduling.domain;
 
 import com.runiverse.running_service.domain.scheduling.ScheduledJob;
 import com.runiverse.running_service.domain.scheduling.exception.ExecuteAtRequiredException;
+import com.runiverse.running_service.domain.scheduling.exception.InvalidFailedAttemptsException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidJobTargetException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidScheduledJobIdException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidSentAtException;
@@ -270,6 +271,48 @@ class ScheduledJobTest {
             // when & then
             assertThatThrownBy(() -> new ScheduledJobId(0L))
                     .isInstanceOf(InvalidScheduledJobIdException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("다시 돌리기 실패 수")
+    class FailedAttempts {
+
+        @Test
+        @DisplayName("새 예약은 실패 0이다")
+        void startsAtZero() {
+            assertThat(ScheduledJob.reserve(ScheduledJobType.MATCH_CLOSE, ROOM_ID, EXECUTE_AT).getFailedAttempts())
+                    .isZero();
+        }
+
+        @Test
+        @DisplayName("실패 수가 음수면 복원하지 않는다")
+        void rejectsNegative() {
+            assertThatThrownBy(() -> ScheduledJob.builder()
+                    .target(JobTarget.of(ScheduledJobType.MATCH_CLOSE, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .failedAttempts(-1)
+                    .build())
+                    .isInstanceOf(InvalidFailedAttemptsException.class);
+        }
+
+        @Test
+        @DisplayName("실행되지 않았는데 실패가 상한에 닿으면 멈춘 예약이다 — 실행된 예약은 멈추지 않는다")
+        void stuckAtMaxFailures() {
+            assertThat(job(false, 4).isStuck(5)).isFalse();
+            assertThat(job(false, 5).isStuck(5)).isTrue();
+            assertThat(job(true, 5).isStuck(5)).isFalse();
+        }
+
+        private ScheduledJob job(boolean sent, int failedAttempts) {
+            return ScheduledJob.builder()
+                    .scheduledJobId(1L)
+                    .target(JobTarget.of(ScheduledJobType.MATCH_CLOSE, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .sent(sent)
+                    .sentAt(sent ? EXECUTE_AT : null)
+                    .failedAttempts(failedAttempts)
+                    .build();
         }
     }
 }
