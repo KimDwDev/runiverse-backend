@@ -2,9 +2,10 @@ package com.runiverse.running_session.infrastructure.persistence.running;
 
 import com.runiverse.running_session.application.running.port.out.CloseRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.FinishRunningPlayerPort;
+import com.runiverse.running_session.application.running.port.out.LeaveRunningPlayerPort;
 import com.runiverse.running_session.application.running.port.out.LoadRoomsOfActivePlayerPort;
-import com.runiverse.running_session.application.running.port.out.LoadStaleSoloRoomsPort;
 import com.runiverse.running_session.application.running.port.out.LoadRunningRoomPort;
+import com.runiverse.running_session.application.running.port.out.LoadStaleSoloRoomsPort;
 import com.runiverse.running_session.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_session.application.running.port.out.SaveConfirmedRoomPort;
 import com.runiverse.running_session.application.running.port.out.UpdatePlayerProfilePort;
@@ -15,8 +16,8 @@ import com.runiverse.running_session.domain.running.metric.vo.Distance;
 import com.runiverse.running_session.domain.running.player.vo.PlayerProfile;
 import com.runiverse.running_session.domain.running.player.vo.Weight;
 import com.runiverse.running_session.domain.running.room.RoomPlayer;
-import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.RunningRoom.PlayerDraft;
+import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomType;
@@ -37,7 +38,7 @@ import java.util.stream.Collectors;
 public class RunningRoomPersistenceAdapter
         implements SaveConfirmedRoomPort, LoadRoomsOfActivePlayerPort, UpdatePlayerProfilePort,
         LockRunningRoomPort, UpdateRunningStatusPort, LoadRunningRoomPort, FinishRunningPlayerPort,
-        UpdateRunningRoomStatusPort, CloseRunningRoomPort, LoadStaleSoloRoomsPort {
+        UpdateRunningRoomStatusPort, CloseRunningRoomPort, LoadStaleSoloRoomsPort, LeaveRunningPlayerPort {
 
     // 번호는 메인 것이라 PK 충돌이 곧 '이미 있는 방'이다. 충돌을 예외로 받으면 그 트랜잭션(inbox 기록)을 더 쓸 수 없어
     // ON CONFLICT로 넘긴다. 저장 시각은 JVM 타임존 값을 넣는다 — SQL now()는 DB 세션 타임존이다
@@ -179,6 +180,17 @@ public class RunningRoomPersistenceAdapter
         // 바로 앞의 lockById가 영속성 컨텍스트에 올려 둔 행이다 — 변경 감지로 저장된다
         entityManager.find(RunningRoomJpaEntity.class, room.getRunningRoomId().value())
                 .close(room.getStatus(), room.getCloseAt().orElseThrow());
+    }
+
+    @Override
+    public void leave(RunningRoom room, RoomPlayer player) {
+        // 바로 앞의 lockById가 영속성 컨텍스트에 올려 둔 행이다 — 변경 감지로 저장된다
+        RunningRoomJpaEntity roomEntity = entityManager.find(RunningRoomJpaEntity.class, room.getRunningRoomId().value());
+        roomEntity.changeCurrentPlayerCount(room.getPlayerCount().current());
+        room.getCloseAt().ifPresent(closeAt -> roomEntity.close(room.getStatus(), closeAt));
+        entityManager.find(RunningPlayerJpaEntity.class, player.getRunningPlayerId().value())
+                .end(player.getStatus(), player.getEndReason().orElseThrow(), player.getCooldownUntil().orElse(null),
+                        player.getDeletedAt().orElseThrow());
     }
 
     @Override

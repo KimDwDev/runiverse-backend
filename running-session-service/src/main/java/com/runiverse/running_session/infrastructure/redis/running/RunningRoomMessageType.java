@@ -6,5 +6,7 @@ public enum RunningRoomMessageType {
     PROGRESS,
     COMBO,
     // 곧 시작 통지(D-122) — 한 번뿐이라 작은 줄로 보낸다
-    READY
+    READY,
+    // 대기 멤버 변화(D-123) — 방 번호만 싣고 받는 인스턴스가 방을 다시 읽는다
+    MEMBERS
 }

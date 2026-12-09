@@ -4,10 +4,12 @@ import com.runiverse.running_session.application.running.port.out.RunningComboPe
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
 import com.runiverse.running_session.application.running.port.out.RunningReadyNotice;
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingResult;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningComboUpdatedPayload;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningProgressPayload;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningReadyPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningWaitingPayload;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -92,6 +94,19 @@ public final class WebSocketRunningConnection implements RunningConnection {
         } catch (IOException | RuntimeException e) {
             // 한 명에게 못 보냈다고 나머지 참가자에게 못 가면 안 된다 — 앱은 시작 시각에 스스로 시작한다
             log.warn("[러닝] 시작 통지 전송 실패: 소켓 오류 - sessionId={}", session.getId(), e);
+        }
+    }
+
+    @Override
+    public void sendMembers(GetRunningWaitingResult members) {
+        try {
+            session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(
+                    RunningMessageType.RUNNING_MEMBERS_UPDATED.message(RunningWaitingPayload.from(members)))));
+        } catch (SessionLimitExceededException e) {
+            closeUnreliable(e);
+        } catch (IOException | RuntimeException e) {
+            // 한 명에게 못 보냈다고 나머지 참가자에게 못 가면 안 된다 — 다음 대기 입장 · 시작 ack에서 목록을 다시 받는다
+            log.warn("[러닝] 대기 멤버 변화 전송 실패: 소켓 오류 - sessionId={}", session.getId(), e);
         }
     }
 

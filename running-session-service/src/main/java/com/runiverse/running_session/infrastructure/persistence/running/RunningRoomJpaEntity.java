@@ -104,6 +104,11 @@ public class RunningRoomJpaEntity extends BaseTimeEntity {
         this.status = status;
     }
 
+    // 확정 뒤 이탈로 인원이 줄었다 — 범위는 도메인이 지켰다
+    public void changeCurrentPlayerCount(int currentPlayerCount) {
+        this.currentPlayerCount = currentPlayerCount;
+    }
+
     // 방이 닫혔다 — 상태와 닫힌 시각은 짝이다(ck_running_room_close_at)
     public void close(RunningRoomStatus status, LocalDateTime closeAt) {
         this.status = status;

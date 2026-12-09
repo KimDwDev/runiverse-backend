@@ -2,20 +2,22 @@ package com.runiverse.running_session.presentation.running.websocket;
 
 import com.runiverse.running_session.application.common.exception.BusinessException;
 import com.runiverse.running_session.application.common.exception.ErrorCode;
+import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
+import com.runiverse.running_session.application.running.command.finish.FinishRunningCommand;
+import com.runiverse.running_session.application.running.command.leave.LeaveRunningRoomCommand;
+import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
+import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.session.RegisterRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.session.RemoveRunningSessionCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningCommand;
 import com.runiverse.running_session.application.running.command.start.StartRunningResult;
-import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
-import com.runiverse.running_session.application.running.command.finish.FinishRunningCommand;
-import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationCommand;
-import com.runiverse.running_session.application.running.command.location.UpdateRunningLocationResult;
 import com.runiverse.running_session.application.running.command.status.ChangeLiveRunningStatusCommand;
 import com.runiverse.running_session.application.running.common.GoalCheck;
 import com.runiverse.running_session.application.running.port.in.ChangeLiveRunningStatusUsecase;
 import com.runiverse.running_session.application.running.port.in.FinishRunningUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningSnapshotUsecase;
 import com.runiverse.running_session.application.running.port.in.GetRunningWaitingUsecase;
+import com.runiverse.running_session.application.running.port.in.LeaveRunningRoomUsecase;
 import com.runiverse.running_session.application.running.port.in.RegisterRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.RemoveRunningSessionUsecase;
 import com.runiverse.running_session.application.running.port.in.StartRunningComboUsecase;
@@ -34,6 +36,7 @@ import com.runiverse.running_session.presentation.common.websocket.WebSocketEnve
 import com.runiverse.running_session.presentation.running.websocket.message.ErrorPayload;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningFinishRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningGoalPendingPayload;
+import com.runiverse.running_session.presentation.running.websocket.message.RunningLeaveRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningLocationUpdateRequest;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningMessageType;
 import com.runiverse.running_session.presentation.running.websocket.message.RunningStartRequest;
@@ -58,7 +61,8 @@ import java.time.Instant;
 import java.util.List;
 
 // 러닝 WS — 메시지 계약은 메인과 같다(api-spec 5). 지금은 HEALTH_CHECK · RUNNING_WAIT · RUNNING_START ·
-// RUNNING_LOCATION_UPDATE · RUNNING_PAUSE · RUNNING_RESUME을 받는다. RUNNING_WAIT(확정 뒤 대기 입장)는 세션에만 있다(D-119).
+// RUNNING_LOCATION_UPDATE · RUNNING_PAUSE · RUNNING_RESUME · RUNNING_FINISH · RUNNING_LEAVE를 받는다.
+// RUNNING_WAIT(확정 뒤 대기 입장, D-119) · RUNNING_LEAVE(확정 뒤 이탈, D-123)는 세션에만 있다.
 // 끝내기는 그 기능과 함께 더한다. 콤보는 RUNNING_START에서 세우고 알림(RUNNING_COMBO_UPDATED)은 방 채널로 나간다
 @Slf4j
 @Component
@@ -85,6 +89,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
     private final UpdateRunningLocationUsecase updateRunningLocationUsecase;
     private final StartRunningComboUsecase startRunningComboUsecase;
     private final FinishRunningUsecase finishRunningUsecase;
+    private final LeaveRunningRoomUsecase leaveRunningRoomUsecase;
     private final RunningWebSocketProperties properties;
 
     @Override
@@ -123,6 +128,7 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
                 case RUNNING_PAUSE -> handleLiveStatus(session, envelope, LiveRunningStatus.PAUSED);
                 case RUNNING_RESUME -> handleLiveStatus(session, envelope, LiveRunningStatus.RUNNING);
                 case RUNNING_FINISH -> handleRunningFinish(session, envelope);
+                case RUNNING_LEAVE -> handleRunningLeave(session, envelope);
                 // HEALTH_CHECKED · RUNNING_WAITING · RUNNING_STARTED · RUNNING_FINISHED · ERROR 등은 S→C 전용이다
                 default -> sendError(session, RunningWebSocketErrorCode.UNSUPPORTED_MESSAGE_TYPE, event);
             }
@@ -164,6 +170,34 @@ public class RunningWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         send(session, RunningMessageType.RUNNING_WAITING.message(RunningWaitingPayload.from(waiting)));
+    }
+
+    // 확정 뒤 이탈 — 시작하지 않은 참가만 나간다(D-123). 나간 연결은 방에서 빼고 ack를 보낸다.
+    // 대기 입장만 한 연결이라 방 번호를 새기지 않아 끊김(DISCONNECTED)은 알리지 않는다
+    private void handleRunningLeave(WebSocketSession session, WebSocketEnvelope envelope) throws IOException {
+        RunningLeaveRequest request;
+        try {
+            request = jsonMapper.convertValue(envelope.data(), RunningLeaveRequest.class);
+        } catch (JacksonException | IllegalArgumentException e) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        if (request == null || !request.isValid()) {
+            sendError(session, RunningWebSocketErrorCode.INVALID_REQUEST, envelope.event());
+            return;
+        }
+        UserId userId = userId(session);
+        try {
+            leaveRunningRoomUsecase.handle(new LeaveRunningRoomCommand(userId.value(), request.runningRoomId()));
+        } catch (BusinessException e) {
+            log.info("[러닝] 확정 뒤 이탈 거절 - userId={}, runningRoomId={}, code={}",
+                    userId, request.runningRoomId(), e.getErrorCode().getCode());
+            sendError(session, e.getErrorCode(), envelope.event());
+            return;
+        }
+        // 이 연결이 명부에 없으면(대기 입장 없이 보냈다) 빼는 것이 없다
+        removeRunningSessionUsecase.handle(new RemoveRunningSessionCommand(userId.value(), connection(session), null, null));
+        send(session, RunningMessageType.RUNNING_LEFT.message());
     }
 
     // 방 시작 · 참가자 시작을 하고 스냅샷을 ack로 돌려준다 — 첫 진입과 다시 붙기가 같다

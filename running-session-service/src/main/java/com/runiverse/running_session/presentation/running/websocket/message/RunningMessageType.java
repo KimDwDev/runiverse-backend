@@ -17,6 +17,8 @@ public enum RunningMessageType {
     RUNNING_PAUSE,
     RUNNING_RESUME,
     RUNNING_FINISH,
+    // 확정 뒤 이탈 — 세션에만 있다(D-123). 시작하지 않은 참가만 나간다
+    RUNNING_LEAVE,
 
     // S -> C
     HEALTH_CHECKED,
@@ -30,6 +32,10 @@ public enum RunningMessageType {
     RUNNING_FINISHED,
     // 다 뛰었다고 보고 누른 끝내기(forced=false)의 확정 거리가 목표에 못 미쳤다 — ack가 아니다
     RUNNING_GOAL_PENDING,
+    // 확정 뒤 이탈 ack — data는 비운다
+    RUNNING_LEFT,
+    // 대기 멤버 변화 — 누가 나갔다. data는 RUNNING_WAITING과 같은 모양이다(D-123)
+    RUNNING_MEMBERS_UPDATED,
     ERROR;
 
     // 모르는 타입은 예외가 아니라 빈 값이다 — 연결을 끊지 않고 ERROR로 돌려주기 위해서다
