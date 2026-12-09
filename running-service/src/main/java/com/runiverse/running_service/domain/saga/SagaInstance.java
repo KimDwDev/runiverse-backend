@@ -5,12 +5,12 @@ import com.runiverse.running_service.domain.saga.exception.InvalidSagaAttemptsEx
 import com.runiverse.running_service.domain.saga.exception.InvalidSagaStateException;
 import com.runiverse.running_service.domain.saga.exception.InvalidSagaTargetException;
 import com.runiverse.running_service.domain.saga.exception.SagaIdRequiredException;
+import com.runiverse.running_service.domain.saga.vo.SagaRetryBackoff;
 import com.runiverse.running_service.domain.saga.vo.SagaState;
 import com.runiverse.running_service.domain.saga.vo.SagaType;
 import lombok.Builder;
 import lombok.Getter;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,22 +52,42 @@ public class SagaInstance {
         this.lastError = lastError;
     }
 
-    // 탈퇴 접수 — 정리 요청을 처음 쓰는 순간이라 시도 1회로 시작하고, 첫 다시 보내기는 firstRetryDelay 뒤다
+    // 탈퇴 접수 — 정리 요청을 처음 쓰는 순간이라 시도 1회로 시작하고, 첫 다시 보내기는 간격의 첫 칸 뒤다
     public static SagaInstance startAccountDeletion(UUID sagaId, UserId userId, LocalDateTime requestedAt,
-                                                    Duration firstRetryDelay) {
+                                                    SagaRetryBackoff backoff) {
         return SagaInstance.builder()
                 .sagaId(sagaId)
                 .type(SagaType.ACCOUNT_DELETION)
                 .targetId(userId.value().toString())
                 .state(SagaState.PENDING)
                 .attempts(1)
-                .nextRetryAt(requestedAt.plus(firstRetryDelay))
+                .nextRetryAt(requestedAt.plus(backoff.delayAfter(1)))
                 .build();
     }
 
     // 이 saga가 그 사용자의 탈퇴인가 — 정리 완료(14-6)의 saga ID와 사용자가 짝이 맞는지 본다
     public boolean isAccountDeletionOf(UserId userId) {
         return type == SagaType.ACCOUNT_DELETION && targetId.equals(userId.value().toString());
+    }
+
+    // 탈퇴 saga의 대상 사용자 — 다른 종류면 대상이 사용자가 아니다
+    public UserId accountDeletionUserId() {
+        if (type != SagaType.ACCOUNT_DELETION) {
+            throw new InvalidSagaTargetException();
+        }
+        return new UserId(UUID.fromString(targetId));
+    }
+
+    // 다시 보낼 때가 됐는가 — 끝난 saga는 보내지 않는다
+    public boolean isDueAt(LocalDateTime now) {
+        return state.isPending() && !nextRetryAt.isAfter(now);
+    }
+
+    // 같은 saga ID로 요청을 한 번 더 썼다 — 시도를 하나 올리고 다음 시각을 간격만큼 미룬다
+    public void retry(LocalDateTime now, SagaRetryBackoff backoff) {
+        requirePending();
+        this.attempts++;
+        this.nextRetryAt = now.plus(backoff.delayAfter(attempts));
     }
 
     // 끝 — 더 보내지 않으니 다시 보낼 시각을 지운다. 끝난 saga를 다시 끝내는 것은 부르는 쪽 실수다
