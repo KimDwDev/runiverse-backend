@@ -65,6 +65,30 @@ public class SagaInstance {
                 .build();
     }
 
+    // 이 saga가 그 사용자의 탈퇴인가 — 정리 완료(14-6)의 saga ID와 사용자가 짝이 맞는지 본다
+    public boolean isAccountDeletionOf(UserId userId) {
+        return type == SagaType.ACCOUNT_DELETION && targetId.equals(userId.value().toString());
+    }
+
+    // 끝 — 더 보내지 않으니 다시 보낼 시각을 지운다. 끝난 saga를 다시 끝내는 것은 부르는 쪽 실수다
+    public void complete() {
+        requirePending();
+        this.state = SagaState.COMPLETED;
+        this.nextRetryAt = null;
+    }
+
+    // 끝내지 못했다 — 정리 대기로 두고 까닭만 남긴다. 다시 보낼 시각은 그대로라 다시 보내기가 이어서 보낸다(D-93)
+    public void defer(String reason) {
+        requirePending();
+        this.lastError = reason;
+    }
+
+    private void requirePending() {
+        if (!state.isPending()) {
+            throw new InvalidSagaStateException();
+        }
+    }
+
     public Optional<LocalDateTime> getNextRetryAt() {
         return Optional.ofNullable(nextRetryAt);
     }
