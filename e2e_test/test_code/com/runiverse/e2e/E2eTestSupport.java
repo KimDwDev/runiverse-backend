@@ -197,8 +197,8 @@ public abstract class E2eTestSupport {
     }
 
     /**
-     * 탈퇴(12-4)하고 계정이 실제로 지워질 때까지 기다린다. E2E는 세션 엔진이라 204는 접수일 뿐이다 —
-     * 세션이 정리 완료(14-6)를 보내고 메인이 받아 saga를 끝내야 계정이 지워진다(D-125)
+     * 탈퇴(12-4)하고 계정이 실제로 지워질 때까지 기다린다. 세션 엔진 구성에서 204는 접수일 뿐이다 —
+     * 세션이 정리 완료(14-6)를 보내고 메인이 받아 saga를 끝내야 계정이 지워진다(D-125). 옛 엔진 구성은 요청 안에서 지운다
      */
     protected void deleteAccountAndAwait(TestUser user) {
         Response deleted = delete("/users/me", user.accessToken());
@@ -208,8 +208,18 @@ public abstract class E2eTestSupport {
         awaitAccountDeleted(user);
     }
 
-    /** 탈퇴 saga가 끝나고 계정 행이 사라질 때까지 기다린다 — 끝까지 못 만나면 실패한다. */
+    /**
+     * 계정 행이 사라졌는지 본다 — 세션 엔진 구성은 탈퇴 saga가 끝날 때까지 기다리고(끝까지 못 만나면 실패),
+     * 옛 엔진 구성은 saga 없이 204 응답 전에 지웠다.
+     */
     protected void awaitAccountDeleted(TestUser user) {
+        if (!isSessionEngine()) {
+            List<String> users = queryMainDb("SELECT count(*) FROM users WHERE user_id = '" + user.userId() + "'");
+            if (!users.equals(List.of("0"))) {
+                throw new IllegalStateException("옛 엔진 탈퇴가 끝났는데 계정이 남았습니다: " + users);
+            }
+            return;
+        }
         List<String> state = awaitMainDb("SELECT state FROM saga_instances WHERE saga_type = 'ACCOUNT_DELETION' "
                 + "AND target_id = '" + user.userId() + "'", rows -> rows.equals(List.of("COMPLETED")));
         if (!state.equals(List.of("COMPLETED"))) {
@@ -219,6 +229,12 @@ public abstract class E2eTestSupport {
         if (!users.equals(List.of("0"))) {
             throw new IllegalStateException("saga는 끝났는데 계정이 남았습니다: " + users);
         }
+    }
+
+    // 구성 — run-e2e.sh가 E2E_ENGINE(SESSION · LEGACY)으로 넣는다(D-133). 두 엔진에서 같은 흐름의 결과가 다를 때만 쓴다 —
+    // 한 구성에서만 도는 테스트는 @SessionEngineOnly · @LegacyEngineOnly를 붙인다
+    protected static boolean isSessionEngine() {
+        return "SESSION".equals(System.getenv("E2E_ENGINE"));
     }
 
     // ---------- 다중 인스턴스 — 로드 밸런서 대신 테스트가 붙을 앱 인스턴스를 고른다 ----------
@@ -577,6 +593,17 @@ public abstract class E2eTestSupport {
         double sum = scrapeMetric(APP_DIRECT_URL, name, tags);
         String second = secondBaseUrl();
         return second == null ? sum : sum + scrapeMetric(second, name, tags);
+    }
+
+    /**
+     * 메인 인스턴스마다 따로 읽는다 — 인스턴스마다 같은 표를 세어 같은 값을 내는 게이지(대조 수 등)는 더하면 인스턴스 수만큼 커진다.
+     * 첫 인스턴스부터 차례로, 두 번째가 떠 있을 때만 두 값이다
+     */
+    protected static List<Double> mainMetricPerInstance(String name, Map<String, String> tags) {
+        String second = secondBaseUrl();
+        return second == null
+                ? List.of(scrapeMetric(APP_DIRECT_URL, name, tags))
+                : List.of(scrapeMetric(APP_DIRECT_URL, name, tags), scrapeMetric(second, name, tags));
     }
 
     protected static double sessionMetric(String name, Map<String, String> tags) {

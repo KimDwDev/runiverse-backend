@@ -2,6 +2,7 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
+import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 판정은 배치가 올 때만 하고 방 상태를 읽은 뒤 쓴다 — 두 사람의 배치가 동시에 판정되면 서로 상대의 옛 값을 봐
 // 그 배치에서는 붙지 않는다(다음 배치가 붙인다, 메인과 같다). 그래서 한쪽 판정 결과를 받은 뒤에 다른 쪽이 보낸다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
+@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 콤보 E2E 테스트")
 class SessionRunningComboE2eTest extends E2eTestSupport {
 

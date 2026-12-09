@@ -2,6 +2,7 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
+import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.within;
 // 다시 붙으면 RUNNING_STARTED가 이어 쓸 번호 · 일시정지 구간 · 거리를 돌려준다.
 // 콤보 · 목표 도달 종료 · 일시정지는 뒤 단계라 여기서 보지 않는다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
+@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 좌표 E2E 테스트")
 class SessionRunningLocationE2eTest extends E2eTestSupport {
 

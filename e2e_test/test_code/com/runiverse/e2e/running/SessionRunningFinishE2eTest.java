@@ -2,6 +2,7 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
+import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 마지막 러너가 끝내면 방이 닫힌다 — 기록이 하나라도 있으면 FINISHED.
 // 결과 이벤트(14-3) · 콤보 보관(14-4) · 목표 도달 자동 종료는 다음 단계라 보지 않는다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
+@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 끝내기 E2E 테스트")
 class SessionRunningFinishE2eTest extends E2eTestSupport {
 
@@ -185,7 +187,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
         assertThat(awaitMetricAbove(() -> sessionMetric(RECONCILE_COUNT, Map.of("kind", "records")), before))
                 .isGreaterThan(before);
         for (String kind : List.of("records", "segments", "splits")) {
-            assertThat(awaitReconciled(kind)).as("대조 창의 " + kind + " 수가 두 DB에서 다르다").isTrue();
+            assertThat(awaitReconciled(kind)).as(() -> reconcileMismatch(kind)).isTrue();
         }
     }
 
@@ -400,11 +402,27 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     }
 
     // 두 앱의 같은 kind 게이지가 같아질 때까지 기다린다 — 다른 테스트가 같은 때 기록을 만들어도 결국 같아진다
+    // 실패하면 두 수와 창 안의 기록 번호가 어느 쪽에만 있는지 보여 준다 — 원인이 된 테스트를 찾게
+    private String reconcileMismatch(String kind) {
+        Map<String, String> tags = Map.of("kind", kind);
+        String window = "end_at >= (now() AT TIME ZONE 'Asia/Seoul') - interval '6 hours'";
+        List<String> running = queryRunningDb("SELECT running_record_id FROM running_records WHERE " + window
+                + " ORDER BY 1");
+        List<String> main = queryMainDb("SELECT running_record_id FROM running_records WHERE running_record_id >= 1000000 AND "
+                + window + " ORDER BY 1");
+        return "대조 창의 %s 수가 두 DB에서 다르다 — 세션 %s · 메인(인스턴스별) %s, 러닝 DB에만 있는 기록 %s, 메인에만 있는 기록 %s".formatted(
+                kind, sessionMetric(RECONCILE_COUNT, tags), mainMetricPerInstance(RECONCILE_COUNT, tags),
+                running.stream().filter(id -> !main.contains(id)).toList(),
+                main.stream().filter(id -> !running.contains(id)).toList());
+    }
+
     private static boolean awaitReconciled(String kind) {
         long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (System.nanoTime() < deadline) {
             Map<String, String> tags = Map.of("kind", kind);
-            if (sessionMetric(RECONCILE_COUNT, tags) == mainMetric(RECONCILE_COUNT, tags)) {
+            // 인스턴스마다 같은 표를 세는 게이지라 더하지 않고, 메인의 모든 인스턴스가 세션과 같은지 본다
+            double session = sessionMetric(RECONCILE_COUNT, tags);
+            if (mainMetricPerInstance(RECONCILE_COUNT, tags).stream().allMatch(main -> main == session)) {
                 return true;
             }
             try {

@@ -1,6 +1,7 @@
 package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
+import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 메인 아웃박스 → Debezium → Kafka → 세션 구독 → 러닝 DB 한 바퀴(M2).
 // run-e2e.sh가 엔진 스위치를 SESSION으로 켜고 커넥터가 RUNNING인 것까지 확인한 뒤 돈다
+@SessionEngineOnly
 @DisplayName("배포 이미지 대상 방 확정 · 사용자 변경 CDC E2E 테스트")
 class RoomConfirmedCdcE2eTest extends E2eTestSupport {
 
@@ -85,10 +87,16 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
         assertThat(age).isFinite().isBetween(0.0, 180.0);
     }
 
-    // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다(커넥터 간격 1분)
+    // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다(커넥터 간격 1분).
+    // 인스턴스마다 같은 표를 재는 게이지라 더하지 않고 알람처럼 가장 큰 값을 본다(NaN이 섞이면 NaN)
+    private static double heartbeatAge() {
+        return mainMetricPerInstance("runiverse_cdc_heartbeat_age_seconds", Map.of()).stream()
+                .reduce(Double.NEGATIVE_INFINITY, Math::max);
+    }
+
     private static double awaitHeartbeatAge() {
         long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
-        double age = mainMetric("runiverse_cdc_heartbeat_age_seconds", Map.of());
+        double age = heartbeatAge();
         while (!(age >= 0 && age < 180) && System.nanoTime() < deadline) {
             try {
                 Thread.sleep(1_000);
@@ -96,7 +104,7 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("heartbeat 나이를 기다리다 중단됨", e);
             }
-            age = mainMetric("runiverse_cdc_heartbeat_age_seconds", Map.of());
+            age = heartbeatAge();
         }
         return age;
     }
