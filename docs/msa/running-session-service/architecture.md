@@ -277,7 +277,7 @@
 | 7-1 · 홈 활동 · 친구 추천 | 모양 그대로, 반영 뒤 보인다 — api-spec 7-1에 메모를 단다(전환 때, [migration.md](migration.md) 「단계마다 고칠 문서」) | 정함 (D-92) |
 | 9-1 ~ 9-6 · 9-5 이벤트 | 본문 그대로 — `weather_code`는 지금처럼 기록에 이미 있다 | 정함 (D-63) |
 | `POST /match-rooms/leave` | **바뀜** — 모집 중 방만 받는다. 확정된 방이면 409 새 코드(이름 정하지 않음) — 도메인별 `*ErrorCode` enum · `GlobalExceptionHandler.toStatus()` · `ErrorExposurePolicy.EXPOSED_CODES`에 함께 넣는다 | 정함 (D-73) |
-| 확정 뒤 이탈 (새) | 세션이 받는다 — 러닝 WS 메시지 또는 `POST /running-rooms/{runningRoomId}/leave` | 정함 (D-73) — 형식은 정하지 않음 |
+| 확정 뒤 이탈 (새) | 세션이 받는다 — 러닝 WS 메시지 `RUNNING_LEAVE`(ack `RUNNING_LEFT`), 남은 사람에게 `RUNNING_MEMBERS_UPDATED` | 정함 (D-73 · D-123) |
 | 최소 버전 | iOS · 안드로이드 모두 M4에서 올리고 ALB 차단을 건다 — 운영 전환(M7) 전 | 정함 (D-74, D-78) |
 | JWT HS256 → ES256 | 서버만 — 두 키 기간 | 제안 (D-30) |
 | `RUNNING_READY` (5-C) · 확정 뒤 `MATCH_ROOM_UPDATED` (5-B) | 매칭 SSE에서 러닝 WS로 옮긴다 | 정함 (D-73) |
@@ -294,7 +294,7 @@ ALB 경로 규칙의 단일 집이다. 순위 1 · 2 · 10은 운영 중인 규�
 | 10 | `/api/v1/running-matches`, `/api/v1/running-matches/*` | 고정 404 (JSON `NOT_FOUND`) | 운영 중 |
 | 20 | `/api/v1/ws/running` | 세션 대상 그룹 | 정함 (D-26) |
 | 21 | ~~`/api/v1/running-rooms/*/results`, `…/split-results`~~ | — | 버림 (D-92) — 메인이 응답한다 |
-| 22 | `/api/v1/running-rooms/*/leave` — 확정 뒤 이탈을 REST로 정하면 | 세션 대상 그룹 | 정하지 않음 (D-73) |
+| 22 | ~~`/api/v1/running-rooms/*/leave` — 확정 뒤 이탈을 REST로 정하면~~ | — | 쓰지 않는다 — 러닝 WS로 정했다 (D-123) |
 | 나머지 | 그 밖의 `/api/v1/*` | 메인 대상 그룹 | 운영 중 (지금은 앱 하나) |
 
 - **세션 규칙을 `/api/v1/running-rooms/*`로 넓히지 않는다** — 넓히면 `/running-rooms/solo`가 세션으로 간다. 넓혀야 하면 solo 규칙을 더 앞 순위로 메인에 둔다.
@@ -312,4 +312,4 @@ ALB 경로 규칙의 단일 집이다. 순위 1 · 2 · 10은 운영 중인 규�
 6. ~~`RUNNING_READY`가 메인 SSE를 탄다~~ — **정했다 → D-73 · D-74**: 러닝 WS로 옮기고 최소 버전을 올린다.
 7. **관리자 방 숨김** — `running_rooms.deleted_at`(손 SQL)이 7-1·함께 뛴 사람·카드 잠금을 거른다. 분리 뒤 두 DB에 있다: 두 DB를 모두 고치는 절차 vs 관리자 방 숨김 이벤트.
 8. **결과 이벤트 계약이 저장소를 나눈 뒤 사는 곳** — 메인 저장소의 api-spec 14장 하나에 두고 세션 저장소는 공개 픽스처로 따를지, 양쪽에 둘지.
-9. **확정 뒤 이탈 요청의 형식** — 러닝 WS 메시지 vs `POST /running-rooms/{runningRoomId}/leave`(「공개 경로」 22), ~~메인 옛 경로가 확정된 방에 답할 409 코드 이름~~(정했다 → D-113: `MATCH_LEAVE_UNAVAILABLE`), 세션이 못 받을 때의 오류 — api-spec을 쓸 때 정한다 (D-73).
+9. ~~**확정 뒤 이탈 요청의 형식**~~ — 정했다 → D-123: 러닝 WS `RUNNING_LEAVE`(ack `RUNNING_LEFT`), 대기 멤버 변화 `RUNNING_MEMBERS_UPDATED`, 뛰는 중 거절 `RUNNING_LEAVE_UNAVAILABLE`, 팀 평균 페이스는 앱이 계산. 메인 옛 경로의 409는 D-113 `MATCH_LEAVE_UNAVAILABLE`.

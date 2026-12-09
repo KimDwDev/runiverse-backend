@@ -91,7 +91,7 @@ runiverse-backend/
 |---|---|---|
 | 메인 `running-service` | 8080 | |
 | 세션 `running-session-service` | 8090 | 8081은 관리 포트(「선행 조건」) |
-| 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS · (정하면) 확정 뒤 이탈 → 세션, 나머지(6-1 · 6-2 포함, D-92) → 메인 ([architecture.md](architecture.md) 「공개 경로」). 메인 엔진 스위치가 옛 엔진이면 러닝 WS도 메인으로 보낸다 — 세션에 엔진이 생기는 M3에서 스위치와 함께 바꾼다 |
+| 경로 프록시 (nginx) | 80 | 운영 ALB 경로 규칙을 흉내 낸다 — 러닝 WS(확정 뒤 이탈 `RUNNING_LEAVE` 포함, D-123) → 세션, 나머지(6-1 · 6-2 포함, D-92) → 메인 ([architecture.md](architecture.md) 「공개 경로」). 메인 엔진 스위치가 옛 엔진이면 러닝 WS도 메인으로 보낸다 — 세션에 엔진이 생기는 M3에서 스위치와 함께 바꾼다 |
 | Postgres 둘 | | 서비스 DB · 러닝 DB |
 | Redis 둘 | | 메인 · 세션 (D-49) |
 | Kafka + Debezium | | 방 확정 · 참가자 결과가 실제로 오간다 |
@@ -306,7 +306,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
   - 12-08 5단계 첫째 좌표 받기 — `RUNNING_LOCATION_UPDATE`를 메인과 같은 흐름으로 받는다(일시정지 구간 검사 → 좌표 저장 → 누적 거리 → `RUNNING_PROGRESS_UPDATED`, 새 좌표가 오면 화면 상태 RUNNING). 좌표 · 누적 거리는 세션 Redis `running-session:track:{방}:{사용자}` 아래 메인과 같은 형식이다. 시작 표시가 없는 연결(대기 입장만 한 연결 포함)은 `RUNNING_NOT_STARTED`(D-119 3). 다시 붙기 스냅샷의 이어 쓸 번호 · 일시정지 구간 · 거리 · 페이스와 화면 상태 통지의 거리 · 페이스가 실제 값이 됐다. 콤보 · 목표 도달 자동 종료 · 일시정지/재개는 뒤 단계다. 다중 인스턴스 E2E 210개 통과(앱 한 대 188 통과 · 22 건너뜀)
   - 12-08 5단계 둘째 일시정지 · 재개 — `RUNNING_PAUSE` · `RUNNING_RESUME`을 메인과 같이 받아 화면 상태를 PAUSED · RUNNING으로 바꾸고 진행 통지로 알린다(ack 없음, data 안 봄, 시작 표시가 없으면 `RUNNING_NOT_STARTED`). 상태 변경 · 알리기는 3단계 셋째 것을 그대로 쓴다. 처음 보는 좌표가 멈춤을 풀고 재전송분만 온 배치는 그대로인 것도 E2E로 확인했다. 다중 인스턴스 E2E 214개 통과(앱 한 대 191 통과 · 23 건너뜀)
   - 12-08 5단계 셋째 콤보(러닝 중) — 메인 판정을 그대로 옮겼다. `RUNNING_START`에서 기준선(등록 → 화면 상태 → 콤보 → 스냅샷), 처음 보는 좌표가 든 배치마다 방 전체 판정(진행 통지 뒤), `RUNNING_PAUSE`는 콤보 일시정지 표시로 바로 끊는다. 상태는 세션 Redis `running-session:combo:{방}:dist|pair|seg`(옛 저장 형식 호환 없음), 알림은 방 채널 `COMBO`(큰 줄) → `RUNNING_COMBO_UPDATED`, 스냅샷 `comboPeers`도 실제 값이다. 종료 표시 · 이력 읽기 · 상태 삭제 · 러닝 DB 보관 · 방 콤보 이벤트는 끝내기 단계다. 두 사람 배치가 동시에 판정되면 그 배치에서는 붙지 않는다(다음 배치가 붙인다, 메인과 같다) — E2E는 한쪽 판정 뒤에 다른 쪽이 보낸다. 다중 인스턴스 E2E 218개 통과(앱 한 대 194 통과 · 24 건너뜀)
-- [ ] 확정 뒤 이탈 — 이탈 메시지 형식 · 오류 코드 · 대기 멤버 변화 메시지(D-73). 대기 화면의 팀 평균 페이스를 누가 고칠지 함께 정한다 — 세션에는 평균 페이스가 없고(D-97), 메인은 확정된 방 갱신을 보내지 않는다(D-119 대가)
+- [x] 확정 뒤 이탈 — 러닝 WS `RUNNING_LEAVE`(ack `RUNNING_LEFT`) · 뛰는 중 거절 `RUNNING_LEAVE_UNAVAILABLE` · 남은 사람에게 `RUNNING_MEMBERS_UPDATED`(방 채널로 인스턴스마다), 팀 평균 페이스는 앱이 `RoomInfo`로 다시 낸다(D-123). 결과는 14-3 아웃박스로 메인에 간다(D-112 8). E2E `SessionRunningLeaveE2eTest`(다중 인스턴스 포함) — 다중 인스턴스 E2E 237 통과 · 0 실패
 - [ ] 위치 · 콤보 — 지금 Redis 로직을 새 키 공간으로
 - [ ] 끝내기 — F1 구조(D-63, D-82): 임대 → 판정(필터 · 목표 판정) → 봉인(분석 · S3 원본 · 날씨) → 짧은 확정(기록 · 구간 · 아웃박스) → 커밋 뒤 ack (I1) — [runtime.md](runtime.md) 「끝내기」. 끝내기 단계 타이머로 `K-SC9-5`를 본다
   - 12-08 6단계 첫째 기록 표 — 러닝 DB에 `running_records` · `running_segments` · `running_splits`를 메인 엔티티와 같은 모양으로 두었다(메인의 내 기록 · 홈 공지 띠 인덱스는 빼고 방 · 사용자 유일 제약만). 기록 · 조각 번호는 `running-db-extra.sql`이 아직 그 아래일 때만 1,000,000으로 올린다(D-90, 몇 번 돌려도 같다) — E2E 러닝 DB에서 `BY DEFAULT` · 1,000,000 확인. 끝내기 순서(임대 → 판정 → 봉인 → 확정) · 결과 이벤트 · 목표 도달 자동 종료 · 콤보 마무리는 다음 단계다. `RUNNING_FINISHED`는 M3에서는 메인처럼 빈 data로 두고 내 결과는 M4 계약 변경 때 싣는다. 다중 인스턴스 E2E 218개 중 217 통과 — 실패 1건은 메인 엔진 `pingPongReconnectKeepsOnlyLatest`가 늦은 본인 DISCONNECTED를 먼저 받은 것(전부터 있던 흔들림), 그 클래스만 다시 돌려 16개 통과
@@ -474,7 +474,7 @@ test만. 겹치는 EKS 단계: E5.
 | M2 | api-spec 14장 `서비스 사이 계약 — 메인 ↔ 러닝 세션` (새로) | 이벤트 · 내부 API 본문. architecture 「이벤트 (후보)」 「동기 호출 허용 목록」에는 행과 링크만 남긴다 |
 | M2–M3 | [erd.md](../../erd.md) | `outbox_events` CHECK 값, 임시 「러닝 DB」 장, 메인 쪽 사본 표시(D-68 · D-92 — 구간 · 콤보 포함, FK 대상은 그대로), 번호 규칙(러닝 DB 1,000,000부터, 사본은 받은 번호, D-90), `saga_instances`(D-89) |
 | M2 | [../kafka.md](../kafka.md) 「이름 — 환경 접두어 `{env}`」 「토픽」, [../cdc.md](../cdc.md), [../outbox-inbox.md](../outbox-inbox.md) 「지금 있는 이벤트」 「받는 쪽 — Inbox」, [../README.md](../README.md) 「이벤트 색인」 「구성 — 지금」 | 만들고 검증한 PR에서 — 이름은 platform 「새 이름」에서 옮긴다 |
-| M3 (앱 작업 전) | [api-spec.md](../../api-spec.md) 5-A · 5-B · 5-C · 5-D, 2-3 | 확정 뒤 이탈 요청(형식 정하면 — `POST /match-rooms/leave`의 확정된 방 409 `MATCH_LEAVE_UNAVAILABLE`은 M2에 적었다, D-113), 확정 직후 WS 연결 · 대기 멤버 변화 · `RUNNING_READY`를 WS로(매칭 SSE에서 뺌), 최소 버전 — D-73 · D-74. 앱 출시 전에 계약을 먼저 적는다 |
+| M3 (앱 작업 전) | [api-spec.md](../../api-spec.md) 5-A · 5-B · 5-C · 5-D, 2-3 | 확정 뒤 이탈 요청(러닝 WS `RUNNING_LEAVE`, D-123 — `POST /match-rooms/leave`의 확정된 방 409 `MATCH_LEAVE_UNAVAILABLE`은 M2에 적었다, D-113), 확정 직후 WS 연결 · 대기 멤버 변화 · `RUNNING_READY`를 WS로(매칭 SSE에서 뺌), 최소 버전 — D-73 · D-74. 앱 출시 전에 계약을 먼저 적는다 |
 | M5 | verification 「판정과 결과」, load_test/msa RESULTS, rationale 「근거 순위」 | 판정 |
 | M6 | [../README.md](../README.md) 「서비스 이름」, [README.md](README.md) 「저장소를 나눌 때」, CLAUDE.md · 루트 README | 실제 이름, runtime.md · erd 러닝 DB 장 옮기기, 문서 색인 |
 | M7 (전환 전) | api-spec 7-1 · 2-2 | 7-1은 반영된 뒤 보인다(D-92). `/users/me/status`는 반영 전 `RUNNING`일 수 있다(D-31) |

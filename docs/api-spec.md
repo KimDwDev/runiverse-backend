@@ -1622,7 +1622,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   - 대기 중(마감 전) = 대기 취소(`status=MATCHED_LEFT_NO_PENALTY` + `deleted_at` 기록). **본인이 마지막 참가자였으면 방도 `CANCELLED`**. 제재 없음
   - **분기는 방의 `status`가 아니라 모집 마감 시각으로 한다** — 마감이 지났는데 스케줄러가 아직 `MATCHING`을 안 닫은 틈에 나가면 제재를 피할 수 있기 때문이다
   - **러닝이 시작된 뒤(`status='RUNNING'`)에는 이 API를 쓸 수 없다** — `409 MATCH_ALREADY_STARTED`. 종료는 WS `RUNNING_FINISH`가 맡으며, 여기서 끊으면 GPS 트랙과 기록이 저장되지 않는다
-  - **러닝 세션 서버가 맡은 방은 확정 뒤 이 API로 나갈 수 없다** — 엔진 스위치가 세션이고 방이 `MATCHING`을 지났으면(혼자 달리기는 만들자마자) `409 MATCH_LEAVE_UNAVAILABLE`. 운영 스위치가 옛 엔진인 동안은 나오지 않는다 — 세션에서 나가는 길은 M3에 정한다(D-113)
+  - **러닝 세션 서버가 맡은 방은 확정 뒤 이 API로 나갈 수 없다** — 엔진 스위치가 세션이고 방이 `MATCHING`을 지났으면(혼자 달리기는 만들자마자) `409 MATCH_LEAVE_UNAVAILABLE`. 운영 스위치가 옛 엔진인 동안은 나오지 않는다 — 세션에서는 러닝 WS `RUNNING_LEAVE`(5-C)로 나간다(D-113 · D-123)
   - 확정 후(`MATCHED`) = 이탈(`status=MATCHED_LEFT_PENALTY` 또는 `MATCHED_LEFT_NO_PENALTY`, `deleted_at` 기록). 제재 대상 여부는 **이 시점에 모집 마감(`start_at - 오프셋`)과 `current_player_count`로 판정해 값에 굳힌다** — 혼자 남은 방(`1`)에서 나가면 마감이 지났어도 면제다. **초대 방(`type='INVITE'`)은 언제나 `MATCHED_LEFT_NO_PENALTY`다.** 쿨다운이 걸리는 경우에만 클라는 나가기 전에 그 사실을 안내한다
   - 남은 인원에게는 `MATCH_ROOM_UPDATED`(초대 방은 `INVITE_ROOM_UPDATED`)를 스트림으로 발신한다. **혼자 남아도 방은 취소하지 않는다**
 - **시각으로 취소를 차단하지 않는다.** 시작 직전까지 호출할 수 있고 늦은 이탈은 쿨다운으로 다룬다
@@ -1861,7 +1861,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 - 봉투 키는 `event`다. 아래 각 메시지 절이 보여주는 JSON은 이 봉투의 `data`에 들어가는 부분이다
 
-- **ack 규칙**: 상태가 걸린 요청과 대기 입장에만 — `RUNNING_START`→`RUNNING_STARTED`, `RUNNING_FINISH`→`RUNNING_FINISHED`, `RUNNING_WAIT`→`RUNNING_WAITING`(러닝 세션 서버)
+- **ack 규칙**: 상태가 걸린 요청과 대기 입장에만 — `RUNNING_START`→`RUNNING_STARTED`, `RUNNING_FINISH`→`RUNNING_FINISHED`, `RUNNING_WAIT`→`RUNNING_WAITING`, `RUNNING_LEAVE`→`RUNNING_LEFT`(뒤의 둘은 러닝 세션 서버)
   - **`RUNNING_LOCATION_UPDATE`는 ack 없음**
   - **`RUNNING_FINISHED`는 요청 없이도 온다.** 목표가 있는 방에서 좌표 배치로 확정 거리가 목표를 채우면 서버가 그 자리에서 종료를 확정하고 보낸다(5-D). 클라는 `RUNNING_FINISH`의 ack와 똑같이 처리한다
   - ack의 `data`는 비운다. 예외는 `RUNNING_STARTED`(진입·재연결 화면 복구용 스냅샷)와 `RUNNING_WAITING`(대기 화면 참가자 목록)이다(5-C)
@@ -1893,6 +1893,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   | `ROOM_NOT_FOUND` | 방 없음 |
   | `NOT_ROOM_PLAYER` | 이 방 참가자가 아님 |
   | `INVALID_ROOM_STATE` | 현재 상태에서 불가한 요청 |
+  | `RUNNING_LEAVE_UNAVAILABLE` | 이미 뛰기 시작한 사람이 `RUNNING_LEAVE`를 보냄 — 그만두려면 `RUNNING_FINISH`(`forced=true`)를 보낸다(러닝 세션 서버, D-123) |
   | `ONBOARDING_NOT_COMPLETED` | 종료(`RUNNING_FINISH`·목표 도달 자동 종료) 처리 중 온보딩 정보가 없음 — 자동 종료면 `sourceType`이 `RUNNING_LOCATION_UPDATE`다 |
   | `INTERNAL_SERVER_ERROR` | 예기치 못한 서버 오류 — 러닝은 계속된다. 표에 없는 오류는 이 코드로 마스킹된다 |
 
@@ -1951,6 +1952,53 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   "runningRoomId": 125,
   "scheduledStartAt": "2026-07-25T19:00:00",
   "startsInMs": 10000
+}
+```
+
+#### `RUNNING_LEAVE` (C→S) — 확정 뒤 이탈 (러닝 세션 서버)
+
+```json
+{
+  "runningRoomId": 125
+}
+```
+
+- **러닝 세션 서버가 맡은 방에서 확정 뒤에 나갈 때 보낸다(D-73 · D-123)** — 확정 전(모집 중)에는 지금처럼 `POST /match-rooms/leave`(5-A)다. 확정된 방에 그 API를 부르면 `409 MATCH_LEAVE_UNAVAILABLE`이 오고(D-113), 앱은 이 메시지로 다시 보낸다. 혼자 달리기도 시작하기 전이면 이것으로 나간다
+- **옛 엔진은 이 메시지를 모른다** — `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_LEAVE"`)가 오면 옛 서버다. 지금처럼 `POST /match-rooms/leave`로 나간다
+- **아직 시작하지 않은 사람만 나간다** — 방이 이미 시작됐어도 본인이 `RUNNING_START`를 보내기 전이면 나갈 수 있다. 시작한 뒤에는 `RUNNING_LEAVE_UNAVAILABLE`로 거절된다 — 그만두려면 `RUNNING_FINISH`(`forced=true`)를 보낸다
+- **판정은 `POST /match-rooms/leave`의 확정 후 이탈과 같다** — 매칭 방이고 나가기 전 인원이 2명 이상이면 페널티(쿨다운)가 붙는다. 혼자 남은 방 · 초대 방 · 혼자 달리기는 면제다. 인원이 하나 줄고, 0명이 되면 방이 취소로 닫힌다
+- **대기 입장(`RUNNING_WAIT`) 없이 보내도 된다** — 같은 연결이 대기 입장했으면 그 연결은 방에서 빠져 이후 대기 알림을 받지 않는다. 상대에게 `DISCONNECTED`는 가지 않는다
+- **메인 반영은 몇 초 뒤다** — 쿨다운 · 다음 신청 허용 · 초대 상태 · 대기방 채팅의 '나갔다' 줄은 서버 사이 결과 전달 뒤에 바뀐다. 그 사이 새 신청은 진행 중인 참가가 남아 거절될 수 있다
+- **거부**
+
+  | code | 언제 | 앱 |
+  |---|---|---|
+  | `RUNNING_SESSION_UNAVAILABLE` | 확정이 아직 러닝 세션 서버에 닿지 않았다(D-98) | 잠시 뒤 다시 보낸다 |
+  | `NOT_ROOM_PLAYER` | 이 방 참가자가 아니거나 이미 나갔다 — 응답을 못 받고 다시 보낸 경우도 이것이다 | 나간 것으로 보고 홈으로 |
+  | `INVALID_ROOM_STATE` | 방이 `FINISHED` · `CANCELLED` | 홈으로 |
+  | `RUNNING_LEAVE_UNAVAILABLE` | 이미 뛰기 시작했다 | 러닝 화면으로 — 그만두려면 `RUNNING_FINISH`(`forced=true`) |
+
+- **ack**: `RUNNING_LEFT` — `data`는 비운다. 받으면 홈으로 간다
+
+#### `RUNNING_MEMBERS_UPDATED` (S→C) — 대기 멤버 변화 (러닝 세션 서버)
+
+- **누가 확정 뒤에 나가면(`RUNNING_LEAVE`) 그 방에 붙은 연결이 받는다(D-123)** — 붙은 서버와 상관없이 온다. 나간 본인은 받지 않을 수 있다(받아도 무시한다)
+- **`data`는 `RUNNING_WAITING` ack와 같은 모양이다** — `players`는 남은 참가자 전원(본인 포함)이고 목록은 이 값을 따른다. 소개 · 평균 페이스는 싣지 않는다 — 팀 평균 페이스는 앱이 확정 때 받은 `RoomInfo`의 참가자 페이스에서 `players`에 남은 사람만 골라 다시 계산한다
+- **러닝 화면에서는 무시해도 된다** — 방이 시작된 뒤 아직 시작하지 않은 사람이 나가도 온다. 러닝 화면의 참가자는 `RUNNING_PROGRESS_UPDATED`를 따른다
+- **못 받아도 다시 보내지 않는다** — 다음 `RUNNING_WAIT` · `RUNNING_START`의 ack가 지금 목록을 싣는다
+
+```json
+{
+  "runningRoomId": 125,
+  "scheduledStartAt": "2026-07-25T19:00:00",
+  "targetDistanceMeters": 5000,
+  "players": [
+    {
+      "userId": "01a0f2d4-6180-7000-8000-446655440015",
+      "nickname": "완두콩",
+      "profileImageUrl": "https://..."   // 사진이 없으면 null
+    }
+  ]
 }
 ```
 

@@ -87,7 +87,6 @@
 | **앱 재접속 값** — 재연결 간격, 끝내기 재시도, 재전송 묶음, `HEALTH_CHECK` 주기, 1006 처리. 연결 시간 제한 사슬이 쓴다 — 하네스는 PREREG 규칙 8의 값을 쓰므로 측정을 막지 않는다 | M3 새 엔진(연결 시간 제한) | 개발자 (노션 프론트 가이드에서 옮겨 적는다) | [runtime.md](runtime.md) |
 | **0단계 남은 집계** — 배포 종료 순간 진행 중이던 러닝 · 슬롯 시간 · 대조 기준선 SQL(0-4), 대조일 끊김 · 재연결(0-3), 18–23시 REST 비율 · CPU 크레딧(0-5). 대조 기준선과 운영 증거 장이 쓴다 — 하네스의 REST 섞기는 PREREG 규칙 4로 정했다(D-95) | 운영 증거 장 (측정을 막지 않음) | 개발자 (SQL · Kibana · Prometheus · CloudWatch) | [RUNBOOK](../../../load_test/msa/RUNBOOK.md) 「0. 운영 증거」 → [RESULTS](../../../load_test/msa/RESULTS.md) 「0. 운영 증거」 |
 | **PREREG 동결** — 기준 숫자 · 비교군별 예측 · 「후보 기준」 채택. SC0 뒤 절대값(L60 등)을 회차 색인에 적는다 | 첫 측정 회차 (M5 뒤) | 개발자 (초안 → 리뷰) | [PREREG](../../../load_test/msa/PREREG.md) 「상태」 |
-| **확정 뒤 이탈 요청 형식** — 러닝 WS 메시지 vs `POST /running-rooms/{runningRoomId}/leave`, 세션이 못 받을 때의 오류. 메인 옛 경로가 확정된 방에 답할 409 코드는 `MATCH_LEAVE_UNAVAILABLE`로 정했다(D-113) | M3 앞 api-spec | 백엔드 · 프론트 합의 | [architecture.md](architecture.md) 「정하지 않은 것」 9 (D-73) |
 | **앱 변경 일정** — 확정 뒤 대기 · 이탈 · 카운트다운(D-73), 끝내기 응답의 내 결과 · 6-1 표시 · 결과 반영 알림(D-92 · D-94), 탈퇴 '접수됨'(D-89)을 쓰는 앱을 iOS · 안드로이드로 내고 최소 버전을 올린다. 스토어 심사가 있어 서버보다 먼저 잡는다 | M4 (M7 전) | 프론트 · 팀 | [migration.md](migration.md) 「단계 M0–M9」 M4 (D-73, D-74) |
 
 ## 저장소를 나눌 때
