@@ -1,5 +1,7 @@
 package com.runiverse.running_session.application.running.port.out;
 
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingResult;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -26,4 +28,7 @@ public interface RunningConnection {
 
     // 곧 시작 통지를 밀어 넣는다(D-122). 실패해도 던지지 않는다 — 앱은 시작 시각에 스스로 시작한다
     void sendReady(RunningReadyNotice notice);
+
+    // 대기 멤버 변화(RUNNING_MEMBERS_UPDATED) — 누가 확정 뒤에 나갔다(D-123)
+    void sendMembers(GetRunningWaitingResult members);
 }

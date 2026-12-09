@@ -14,7 +14,9 @@ public enum RunningErrorCode implements ErrorCode {
     // 좌표를 저장하지 못한 경우 — 러닝은 계속된다. 클라는 로컬 트랙을 지우지 않고 재연결로 복구한다
     RUNNING_TRACK_UNAVAILABLE("RUNNING_TRACK_UNAVAILABLE", "위치 정보를 저장하지 못했습니다."),
     // 클라 로컬 트랙이 깨졌다 — 같은 배치를 다시 보내도 계속 거부된다
-    PAUSE_SEGMENT_DECREASED("PAUSE_SEGMENT_DECREASED", "일시정지 구간 번호가 줄어들 수 없습니다.");
+    PAUSE_SEGMENT_DECREASED("PAUSE_SEGMENT_DECREASED", "일시정지 구간 번호가 줄어들 수 없습니다."),
+    // 이미 뛰기 시작했다 — 나가기 대신 RUNNING_FINISH(forced=true)로 그만둔다(D-123)
+    RUNNING_LEAVE_UNAVAILABLE("RUNNING_LEAVE_UNAVAILABLE", "러닝 중에는 나갈 수 없습니다. 러닝을 종료해 주세요.");
 
     private final String code;
     private final String message;
