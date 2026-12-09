@@ -212,6 +212,50 @@ public class RunningRoomTest {
     }
 
     @Nested
+    @DisplayName("시작 예약 테스트")
+    class StartOnScheduleTest {
+
+        @Test
+        @DisplayName("확정된 방을 STARTED로 올리고 참가자는 JOINED 그대로 둔다 — 시작 메시지를 보낸 사람만 RUNNING이다")
+        void startsRoomWithoutPlayers() {
+            // given
+            RunningRoom room = matchRoom(List.of(player(301, USER_A), player(302, USER_B)));
+
+            // when
+            room.startOnSchedule();
+
+            // then
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+            assertThat(room.getPlayers()).extracting(RoomPlayer::getStatus)
+                    .containsOnly(RunningPlayerStatus.JOINED);
+        }
+
+        @Test
+        @DisplayName("닫힌 방은 다시 올리지 않는다 — 핸들러가 먼저 걸러야 하는 경우다")
+        void rejectsClosedRoom() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.CANCELLED, START_AT, List.of(endedDraft(301, USER_A)));
+
+            // when & then
+            assertThatThrownBy(room::startOnSchedule).isInstanceOf(InvalidRoomStatusTransitionException.class);
+        }
+
+        @Test
+        @DisplayName("끝나지 않은 참가가 하나라도 있으면 받을 사람이 있다")
+        void hasActivePlayer() {
+            // given
+            RunningRoom open = restored(RunningRoomStatus.STARTED, null,
+                    List.of(endedDraft(301, USER_A), activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+            RunningRoom ended = restored(RunningRoomStatus.FINISHED, START_AT.plusHours(1),
+                    List.of(endedDraft(301, USER_A)));
+
+            // when & then
+            assertThat(open.hasActivePlayer()).isTrue();
+            assertThat(ended.hasActivePlayer()).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("시작 테스트")
     class StartTest {
 

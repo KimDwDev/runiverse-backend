@@ -2,6 +2,7 @@ package com.runiverse.running_session.support;
 
 import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
 import com.runiverse.running_session.application.running.port.out.RunningConnection;
+import com.runiverse.running_session.application.running.port.out.RunningReadyNotice;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
 
 import java.time.Instant;
@@ -15,6 +16,7 @@ public final class FakeRunningConnection implements RunningConnection {
     private final Instant registeredAt;
     private final List<RunningProgress> progresses = new ArrayList<>();
     private final List<List<RunningComboPeer>> combos = new ArrayList<>();
+    private final List<RunningReadyNotice> readies = new ArrayList<>();
     private int supersededCloses;
 
     public FakeRunningConnection(String id, Instant registeredAt) {
@@ -45,6 +47,15 @@ public final class FakeRunningConnection implements RunningConnection {
     @Override
     public void sendCombo(List<RunningComboPeer> peers) {
         combos.add(peers);
+    }
+
+    @Override
+    public void sendReady(RunningReadyNotice notice) {
+        readies.add(notice);
+    }
+
+    public List<RunningReadyNotice> readies() {
+        return readies;
     }
 
     public List<List<RunningComboPeer>> combos() {
