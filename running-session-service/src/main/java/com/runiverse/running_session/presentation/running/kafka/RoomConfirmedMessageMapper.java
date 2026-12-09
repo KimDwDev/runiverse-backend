@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -59,7 +60,12 @@ public class RoomConfirmedMessageMapper {
                 RunningRoomType.from(message.roomType()), toLocal(message.startAt()),
                 toLocal(message.matchingClosedAt()), toLocal(message.forceFinishAt()), message.targetDistance(),
                 message.maxPlayerCount(), message.cooldowns().leaveSeconds(),
-                message.cooldowns().earlyFinishSeconds(), players, record.value());
+                message.cooldowns().earlyFinishSeconds(), players, record.value(), occurredAt(record));
+    }
+
+    // 레코드 시각이 없으면(-1) 잴 기준이 없다
+    private static Instant occurredAt(ConsumerRecord<String, String> record) {
+        return record.timestamp() < 0 ? null : Instant.ofEpochMilli(record.timestamp());
     }
 
     private RoomConfirmedMessage read(ConsumerRecord<String, String> record) {

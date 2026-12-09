@@ -1,6 +1,7 @@
 package com.runiverse.running_session.application.running.command.confirmroom;
 
 import com.runiverse.running_session.application.common.port.out.RecordInboxEventPort;
+import com.runiverse.running_session.application.running.common.RoomConfirmedLagRecorder;
 import com.runiverse.running_session.application.running.common.RunningScheduleProperties;
 import com.runiverse.running_session.application.running.port.in.ConfirmRunningRoomUsecase;
 import com.runiverse.running_session.application.running.port.out.SaveConfirmedRoomPort;
@@ -29,6 +30,7 @@ public class ConfirmRunningRoomHandler implements ConfirmRunningRoomUsecase {
     private final SaveConfirmedRoomPort saveConfirmedRoomPort;
     private final ScheduleJobPort scheduleJobPort;
     private final RunningScheduleProperties runningScheduleProperties;
+    private final RoomConfirmedLagRecorder roomConfirmedLagRecorder;
 
     @Override
     @Transactional
@@ -42,6 +44,8 @@ public class ConfirmRunningRoomHandler implements ConfirmRunningRoomUsecase {
                     roomId, command.eventId());
             return;
         }
+        // 받기 지연은 처음 받은 이벤트만 잰다 — 트랜잭션이 끝나면(커밋 · 롤백) 남긴다(D-129)
+        roomConfirmedLagRecorder.recordOnCompletion(command.occurredAt());
 
         // 2. 도메인이 확정 규칙(인원 · 중복 · 시각 순서)을 본다 — 어기면 예외로 올라가 보관된다
         RunningRoom room = RunningRoom.confirm(roomId, command.roomType(), command.startAt(),
