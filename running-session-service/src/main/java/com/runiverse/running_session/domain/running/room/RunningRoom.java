@@ -176,6 +176,33 @@ public class RunningRoom {
         return player;
     }
 
+    // 강제 종료 — 한 번도 시작하지 않은 참가(JOINED)를 모두 노쇼로 끝내고 돌려준다. 인원은 줄이지 않는다.
+    // 페널티 여부는 순회 전에 굳힌다 — 처리하면서 세면 순서에 따라 뒤쪽만 면제받는다.
+    // 매칭 방이고 확정 인원이 둘 이상일 때만 제재한다 — 혼자였으면 곤란해지는 상대가 없다(메인과 같은 기준)
+    public List<RoomPlayer> leaveNoShows(LocalDateTime leftAt) {
+        boolean penalty = type == RunningRoomType.MATCH && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
+        LocalDateTime cooldownUntil = penalty ? leftAt.plusSeconds(cooldowns.leaveSeconds()) : null;
+        List<RoomPlayer> noShows = players.stream()
+                .filter(player -> player.isActive() && player.getStatus() == RunningPlayerStatus.JOINED)
+                .toList();
+        noShows.forEach(player -> player.leaveWithoutShowing(cooldownUntil, leftAt));
+        return noShows;
+    }
+
+    // 아직 달리고 있는 참가자 — 강제 종료가 워커로 하나씩 끝낸다
+    public List<UserId> runners() {
+        return players.stream()
+                .filter(player -> player.getStatus() == RunningPlayerStatus.RUNNING)
+                .map(RoomPlayer::getUserId)
+                .toList();
+    }
+
+    // 한 번도 시작하지 않은 참가가 남았나 — 방이 닫힌 뒤에도 남으면 다음 러닝을 막는다
+    public boolean hasNoShow() {
+        return players.stream()
+                .anyMatch(player -> player.isActive() && player.getStatus() == RunningPlayerStatus.JOINED);
+    }
+
     // 아직 달리는 참가자가 있나 — 마지막 러너가 끝낼 때 방을 닫는다
     public boolean hasRunningPlayer() {
         return players.stream().anyMatch(player -> player.getStatus() == RunningPlayerStatus.RUNNING);

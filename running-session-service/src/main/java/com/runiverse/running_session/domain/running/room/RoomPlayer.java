@@ -88,6 +88,12 @@ public class RoomPlayer {
         end(status.leaveWith(cooldownUntil != null), RunningPlayerEndReason.EARLY_FINISH, cooldownUntil, finishedAt);
     }
 
+    // 강제 종료 — 시작 시각부터 강제 종료까지 한 번도 시작하지 않았다. 확정 뒤 이탈과 같게 다룬다(메인과 같다).
+    // 페널티면 쿨다운이 끝나는 절대 시각을 남긴다
+    void leaveWithoutShowing(LocalDateTime cooldownUntil, LocalDateTime leftAt) {
+        end(status.leaveWith(cooldownUntil != null), RunningPlayerEndReason.NO_SHOW, cooldownUntil, leftAt);
+    }
+
     private void end(RunningPlayerStatus next, RunningPlayerEndReason endReason, LocalDateTime cooldownUntil,
                      LocalDateTime finishedAt) {
         this.status = status.transitionTo(next);
