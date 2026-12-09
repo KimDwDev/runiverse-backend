@@ -18,6 +18,7 @@ public class KafkaMessageMeter {
     // 토픽(환경 접두어를 뺀 이름) → 처리한 기능 패키지
     private static final Map<String, String> DOMAINS = Map.of(
             "running-room.result", "running",
+            "account-cleanup.completed", "user",
             "record-card.music.generated", "recordcard"
     );
 
