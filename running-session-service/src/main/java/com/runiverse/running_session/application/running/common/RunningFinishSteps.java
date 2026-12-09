@@ -1,5 +1,6 @@
 package com.runiverse.running_session.application.running.common;
 
+import com.runiverse.running_session.application.running.command.forcefinish.RunningForceFinishRequestedEvent;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_session.application.running.exception.RunningNotStartableException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
@@ -28,6 +29,7 @@ import com.runiverse.running_session.domain.running.room.RunningRoom;
 import com.runiverse.running_session.domain.running.room.vo.RunningRoomId;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -65,6 +67,7 @@ public class RunningFinishSteps {
     private final RunningFinishProperties runningFinishProperties;
     private final TrackFilterProperties trackFilterProperties;
     private final RecordRunningMetricPort recordRunningMetricPort;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 판정 — 확정해도 되는지만 정하고 아무것도 바꾸지 않는다.
     // 목표 판정은 계산마다 잠금 안에서 한다(D-80). 분석은 이 스냅숏으로 봉인이 한다(D-82).
@@ -141,7 +144,7 @@ public class RunningFinishSteps {
         room.finish(userId, confirmedMeters, onGoal, runningFinishProperties.penaltyDistanceRatio(), finishedAt);
         // 5. 방은 마지막 러너가 끝낼 때 닫힌다 — 방금 끝낸 자신은 이미 RUNNING이 아니다.
         //    강제 종료가 먼저 닫았으면 그 사람도 끝나 있어 여기까지 오지 않는다.
-        //    한 번도 시작하지 않은 참가자(JOINED)는 남겨 둔다 — 강제 종료 예약이 닫는다(예약 작업 단계)
+        //    한 번도 시작하지 않은 참가자(JOINED)는 여기서 끝내지 않는다 — 커밋 뒤 강제 종료와 같은 정리가 끝낸다
         if (!room.hasRunningPlayer()) {
             // 같은 트랜잭션에서 방금 만든 기록도 조회 앞의 자동 flush로 함께 보인다
             boolean hasRecord = existsRunningRecordPort.existsInRoom(roomId);
@@ -152,6 +155,11 @@ public class RunningFinishSteps {
                 runningComboArchiver.archiveAfterCommit(runningRoomId);
             } else {
                 runningComboArchiver.discardAfterCommit(runningRoomId);
+            }
+            // 한 번도 시작하지 않은 참가가 남았다 — 강제 종료 시각까지 두면 그동안 다음 러닝이 막힌다.
+            // 커밋 뒤 강제 종료와 같은 정리로 노쇼를 끝낸다(메인 RunningForceFinishListener와 같다)
+            if (room.hasNoShow()) {
+                eventPublisher.publishEvent(new RunningForceFinishRequestedEvent(runningRoomId));
             }
         } else {
             // 남은 참가자와의 콤보를 끊는다 — 안 끊으면 방이 닫힐 때까지 남는다
