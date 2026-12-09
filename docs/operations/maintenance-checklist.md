@@ -72,6 +72,12 @@
     SELECT has_table_privilege('<앱 DB 계정>', 'inbox_archived_events', 'INSERT');
     ```
     되돌릴 때는 코드만 되돌린다 — 표는 옛 코드에 영향이 없다.
+  - (마감 예약 ① 코드가 들어가는 배포, D-128) 메인 `scheduled_jobs`에 `failed_attempts` 컬럼. 엔티티가 매핑해 **컬럼이 없으면 예약 저장 · 조회 · 실행이 모두 실패한다** — 모집 마감 · 시작 · 강제 종료가 멈춘다. 기본값이 있어 옛 앱이 함께 돌아도 된다. 같은 배포에 Grafana 알람 `runiverse.scheduling.jobs.stuck` · `runiverse.match.close.overdue`(metrics-convention 「알람」)를 건다.
+    ```sql
+    ALTER TABLE scheduled_jobs ADD COLUMN failed_attempts int NOT NULL DEFAULT 0;
+    -- 확인: 0행이면 끝
+    SELECT count(*) FROM scheduled_jobs WHERE failed_attempts <> 0;
+    ```
   - (탈퇴 saga 접수 코드가 들어가는 배포) 러닝 세션 분리 M3 — 메인 진행표 `saga_instances`(+ 부분 유니크 인덱스)와 아웃박스 토픽 CHECK에 `account-cleanup.requested`. 엔진 스위치가 `LEGACY`면 쓰지 않지만, 탈퇴 처리 중 검사(로그인 · 재발급 · 자리)가 스위치와 상관없이 이 표를 읽어 **표가 없으면 로그인이 500이다** — 배포 전에 만든다([erd.md](../erd.md) `saga_instances` · `outbox_events`, [msa/decisions.md](../msa/decisions.md) D-125). 토픽 접두어는 그 환경 하나로만 좁힌다.
     ```sql
     BEGIN;

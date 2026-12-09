@@ -80,6 +80,10 @@ services:
       # 탈퇴 정리 다시 보내기(D-127)를 E2E 시간 안에 보게 기준 · 주기를 줄인다 — 두 번째 인스턴스도 같이 돈다
       ACCOUNT_DELETION_CLEANUP_RETRY_BASE: 5s
       ACCOUNT_DELETION_CLEANUP_RETRY_INTERVAL: 1s
+      # 밀린 예약 다시 돌리기(D-128) — 주기는 줄이고 기준은 늘린다. 기동 복구를 보는 다중 인스턴스 테스트(F3)가
+      # 1분 전으로 돌린 예약을 재시작 동안 다시 돌리기가 먼저 집지 않게 하고, 다시 돌리기 테스트는 10분 전으로 돌린다
+      SCHEDULING_REDRIVE_INTERVAL: 1s
+      SCHEDULING_REDRIVE_GRACE: 5m
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
     depends_on:
