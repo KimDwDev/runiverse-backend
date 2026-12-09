@@ -84,6 +84,9 @@ services:
       # 1분 전으로 돌린 예약을 재시작 동안 다시 돌리기가 먼저 집지 않게 하고, 다시 돌리기 테스트는 10분 전으로 돌린다
       SCHEDULING_REDRIVE_INTERVAL: 1s
       SCHEDULING_REDRIVE_GRACE: 5m
+      # 메인 커넥터 heartbeat 나이 게이지(D-129) — E2E는 CDC가 붙어 있어 켠다. 주기를 줄여 테스트가 기다리지 않게 한다
+      CDC_HEARTBEAT_MONITOR_ENABLED: "true"
+      CDC_HEARTBEAT_MONITOR_INTERVAL: 1s
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
     depends_on:
