@@ -72,6 +72,38 @@
     SELECT has_table_privilege('<앱 DB 계정>', 'inbox_archived_events', 'INSERT');
     ```
     되돌릴 때는 코드만 되돌린다 — 표는 옛 코드에 영향이 없다.
+  - (탈퇴 saga 접수 코드가 들어가는 배포) 러닝 세션 분리 M3 — 메인 진행표 `saga_instances`(+ 부분 유니크 인덱스)와 아웃박스 토픽 CHECK에 `account-cleanup.requested`. 엔진 스위치가 `LEGACY`면 쓰지 않지만, 탈퇴 처리 중 검사(로그인 · 재발급 · 자리)가 스위치와 상관없이 이 표를 읽어 **표가 없으면 로그인이 500이다** — 배포 전에 만든다([erd.md](../erd.md) `saga_instances` · `outbox_events`, [msa/decisions.md](../msa/decisions.md) D-125). 토픽 접두어는 그 환경 하나로만 좁힌다.
+    ```sql
+    BEGIN;
+    CREATE TABLE saga_instances (
+        saga_id       uuid         NOT NULL PRIMARY KEY,
+        saga_type     varchar(50)  NOT NULL,
+        target_id     varchar(64)  NOT NULL,
+        state         varchar(20)  NOT NULL,
+        attempts      int          NOT NULL,
+        next_retry_at timestamp,
+        last_error    varchar(500),
+        created_at    timestamp    NOT NULL,
+        updated_at    timestamp    NOT NULL,
+        CONSTRAINT ck_saga_instance_type CHECK (saga_type IN ('ACCOUNT_DELETION')),
+        CONSTRAINT ck_saga_instance_state CHECK (state IN ('PENDING', 'COMPLETED')),
+        CONSTRAINT ck_saga_instance_attempts CHECK (attempts >= 1),
+        CONSTRAINT ck_saga_instance_next_retry CHECK ((state = 'PENDING') = (next_retry_at IS NOT NULL))
+    );
+    CREATE UNIQUE INDEX uk_saga_instance_pending_target
+        ON saga_instances (saga_type, target_id)
+        WHERE state = 'PENDING';
+
+    ALTER TABLE outbox_events DROP CONSTRAINT ck_outbox_event_topic;
+    -- test 서버는 '^test\.' — 운영은 '^prod\.'
+    ALTER TABLE outbox_events ADD CONSTRAINT ck_outbox_event_topic
+        CHECK (topic ~ '^prod\.(record-card\.music\.requested|running-room\.confirmed|user\.changed|account-cleanup\.requested)$');
+    COMMIT;
+
+    -- 다른 계정으로 만들었으면 앱 계정에 SELECT · INSERT · UPDATE를 준다
+    SELECT has_table_privilege('<앱 DB 계정>', 'saga_instances', 'INSERT');
+    ```
+    되돌릴 때는 코드만 되돌린다 — 표와 넓힌 CHECK는 옛 코드에 영향이 없다. 토픽 `{env}.account-cleanup.requested`(파티션 3, 보관 7일, `delete`)와 Debezium `WRITE` `DESCRIBE`는 엔진 스위치를 `SESSION`으로 바꾸기 전에 만든다 — 스위치가 `LEGACY`면 이 토픽으로 쓰지 않는다.
 - [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
   1. 토픽 `{env}.running-room.result`(파티션 3 — 만든 뒤 늘리지 않는다, D-115)와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
   2. 위 보관 표 `inbox_archived_events`.

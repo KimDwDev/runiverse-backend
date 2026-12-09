@@ -6,7 +6,7 @@
 
 ## 0. 공통 규칙
 
-- **PK 타입**: `users.user_id`·`record_cards.record_card_id`·`record_card_images.record_card_image_id`·`outbox_events.outbox_event_id`는 **UUID**(모두 DB가 매기지 않고 앱이 정하는 UUIDv7 — 표 참고), 그 외 자체 PK는 **bigint**(auto-increment, `running_splits`·`running_combos`만 시퀀스 — 표 참고). 연결 테이블(`running_room_sessions`·`push_campaign_recipients`)과 `inbox_events`(`topic`, `event_id`)는 **복합 PK**, 유저당 1 row(`user_onboardings`·`oauth_users`·`delete_users`)는 **참조 키가 곧 PK**. → API: `userId`·`recordCardId`·`recordCardImageId`는 UUID 문자열, 나머지 Long.
+- **PK 타입**: `users.user_id`·`record_cards.record_card_id`·`record_card_images.record_card_image_id`·`outbox_events.outbox_event_id`·`saga_instances.saga_id`는 **UUID**(모두 DB가 매기지 않고 앱이 정하는 UUIDv7 — 표 참고), 그 외 자체 PK는 **bigint**(auto-increment, `running_splits`·`running_combos`만 시퀀스 — 표 참고). 연결 테이블(`running_room_sessions`·`push_campaign_recipients`)과 `inbox_events`(`topic`, `event_id`)는 **복합 PK**, 유저당 1 row(`user_onboardings`·`oauth_users`·`delete_users`)는 **참조 키가 곧 PK**. → API: `userId`·`recordCardId`·`recordCardImageId`는 UUID 문자열, 나머지 Long.
 - **FK/참조 네이밍**: 참조 테이블 PK명 그대로(예: `running_records.running_room_id`). 같은 테이블 이중 참조는 역할명(`user_relationships.user_id`/`target_id`). (`running_room_invitations.inviter_id`/`invitee_id`도 같다). `record_cards.running_record_id`는 FK + ON DELETE CASCADE(아래 정책).
 - **UNIQUE 표기**: 단일 컬럼 = 제약칸, 복합 UNIQUE = 표 아래 블록쿼트(`oauth_users`·`running_records`·`running_segments`·`running_splits`·`running_combos`·`running_room_invitations`(복합 PK)·`push_campaign_recipients`(복합 PK)·`user_relationships`·`scheduled_jobs`).
 - **CHECK 표기**: 표 아래 블록쿼트에 `CHECK 이름: 조건식`으로 적는다 — 이름·식은 엔티티 `@Check`와 같게 둔다. 다른 제약(NOT NULL·UNIQUE·FK)처럼 엔티티에 있는 것은 빠짐없이 옮긴다. 값 목록의 뜻은 [§5](#5-enum-사전), 조건의 이유는 비고가 설명한다.
@@ -592,20 +592,20 @@
 
 ### outbox_events (아웃박스 이벤트)
 
-다른 서비스로 보낼 이벤트를 **보내게 만든 저장과 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 앱은 Kafka에 직접 보내지 않는다 — Debezium(CDC)이 Postgres WAL에서 이 테이블의 INSERT를 읽어 Kafka로 발행한다(api-spec 9-5). 저장과 이벤트가 함께 커밋되거나 함께 롤백되므로, 롤백된 카드의 음악이 만들어지거나 커밋된 카드의 요청이 사라지는 일이 없다. 기록 카드 음악 생성 요청(9-2 작성 확정)과 러닝 세션으로 보내는 방 확정 · 사용자 변경(api-spec 14-1 · 14-2)을 쓴다.
+다른 서비스로 보낼 이벤트를 **보내게 만든 저장과 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 앱은 Kafka에 직접 보내지 않는다 — Debezium(CDC)이 Postgres WAL에서 이 테이블의 INSERT를 읽어 Kafka로 발행한다(api-spec 9-5). 저장과 이벤트가 함께 커밋되거나 함께 롤백되므로, 롤백된 카드의 음악이 만들어지거나 커밋된 카드의 요청이 사라지는 일이 없다. 기록 카드 음악 생성 요청(9-2 작성 확정)과 러닝 세션으로 보내는 방 확정 · 사용자 변경 · 탈퇴 정리 요청(api-spec 14-1 · 14-2 · 14-5)을 쓴다.
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | outbox_event_id | UUID | PK | UUIDv7. **앱이 정한다**. 이벤트마다 다르다 — Kafka 헤더 `id`로 나가 받는 쪽(AI 서버) inbox가 같은 이벤트를 두 번 처리하지 않게 거르는 키가 된다 |
-| aggregate_type | enum | NOT NULL | 어떤 대상의 이벤트인지 — `RECORD_CARD` · `RUNNING_ROOM`(방 확정) · `USER`(사용자 변경) |
+| aggregate_type | enum | NOT NULL | 어떤 대상의 이벤트인지 — `RECORD_CARD` · `RUNNING_ROOM`(방 확정) · `USER`(사용자 변경 · 탈퇴 정리 요청) |
 | aggregate_id | varchar(64) | NOT NULL | 대상의 ID(기록 카드면 `record_card_id` UUID 문자열, 방 확정이면 `running_room_id`, 사용자 변경이면 `user_id`). **Kafka 메시지 key**가 된다 — 같은 카드의 이벤트는 같은 파티션으로 가 순서가 지켜진다. 대상마다 ID 타입이 다를 수 있어 문자열로 둔다 |
 | topic | varchar(100) | NOT NULL | 발행할 Kafka 토픽 이름. **앱이 환경 변수 `KAFKA_ENV`로 앞에 환경을 붙인다**(`test.record-card.music.requested`) — 개발·테스트 서버(로컬은 `dev`)가 Kafka 하나를 같이 써서 환경마다 토픽을 나눈다. Debezium은 이 값을 그대로 토픽으로 쓴다 |
 | payload | jsonb | NOT NULL | Kafka 메시지 본문 — 토픽마다 정한 JSON 그대로다(`record-card.music.requested`는 api-spec 9-5 요청 이벤트, snake_case). 값이 없는 필드도 키를 빼지 않고 `null`로 둔다 |
 | created_at | timestamp | NOT NULL | 이벤트를 쓴 시각 |
 
 > CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RECORD_CARD', 'RUNNING_ROOM', 'USER')`
-> CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(record-card\.music\.requested|running-room\.confirmed|user\.changed)$'`
-> **배포 DB는 그 환경 토픽만 허용한다** — 같은 이름의 CHECK를 prod는 `topic ~ '^prod\.(record-card\.music\.requested|running-room\.confirmed|user\.changed)$'`, test는 `^test\.`로 좁혀 손으로 만든다. 엔티티·도메인은 모든 환경에서 같은 코드라 세 환경을 허용하고(로컬은 이 엔티티로 테이블을 만든다), 배포 DB는 `KAFKA_ENV`가 잘못 들어가도 다른 환경 토픽으로 새지 않게 저장 단계에서 막는다. JPA 자동 생성(`update`)은 이미 있는 CHECK를 고치지 않으므로, 이벤트를 늘릴 때 배포 DB의 CHECK도 손으로 넓힌다
+> CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(record-card\.music\.requested|running-room\.confirmed|user\.changed|account-cleanup\.requested)$'`
+> **배포 DB는 그 환경 토픽만 허용한다** — 같은 이름의 CHECK를 prod는 `topic ~ '^prod\.(record-card\.music\.requested|running-room\.confirmed|user\.changed|account-cleanup\.requested)$'`, test는 `^test\.`로 좁혀 손으로 만든다. 엔티티·도메인은 모든 환경에서 같은 코드라 세 환경을 허용하고(로컬은 이 엔티티로 테이블을 만든다), 배포 DB는 `KAFKA_ENV`가 잘못 들어가도 다른 환경 토픽으로 새지 않게 저장 단계에서 막는다. JPA 자동 생성(`update`)은 이미 있는 CHECK를 고치지 않으므로, 이벤트를 늘릴 때 배포 DB의 CHECK도 손으로 넓힌다
 > **write-once** — `created_at`만 둔다(§0 감사 컬럼)
 > **토픽 이름은 CHECK로 막는다** — 환경 이름 오타나 없는 토픽이 들어가면 Debezium이 엉뚱한 토픽으로 보내거나 발행에 실패한다. 이벤트 종류가 늘면 식에 더한다
 > **FK를 걸지 않는다** — 이벤트는 대상에 딸린 데이터가 아니라 보낼 메시지다. 대상(카드)을 하드 삭제해도 이미 쓴 이벤트와는 상관없다
@@ -668,6 +668,32 @@
 > 행이 하나라도 생기면 즉시 알람이다. 사람이 원인을 고쳐 다시 넣는다. 행은 지우지 않는다.
 > **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 결과 리스너를 켜기 전에 있으면 된다.
 
+### saga_instances (서비스 사이 saga 진행표)
+
+메인이 지휘하는 saga의 진행표다(D-89). 지금 종류는 세션 엔진의 계정 탈퇴 하나다 — 탈퇴 접수(12-4)가 한 줄 넣고(정리 대기), 러닝 세션의 정리 완료(14-6)를 받아 계정을 지울 때 끝으로 바꾼다. 끝나지 않은 줄이 있으면 그 사용자는 탈퇴 처리 중(`DELETING`)이다(D-125) — `users`에 상태 칸을 두지 않는다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| saga_id | UUID | PK | UUIDv7. **앱이 정한다**. 정리 요청 · 완료 본문의 `saga_id`(상관 키)다 — 다시 보내도 같은 값이다 |
+| saga_type | enum | NOT NULL | saga 종류 — `ACCOUNT_DELETION` |
+| target_id | varchar(64) | NOT NULL | 대상 ID — 종류마다 ID 타입이 달라 문자열이다(탈퇴는 `user_id`). FK를 걸지 않는다 — 대상(사용자)이 지워진 뒤에도 끝난 줄이 남는다 |
+| state | enum | NOT NULL | `PENDING`(정리 대기) / `COMPLETED`(끝) |
+| attempts | int | NOT NULL | 정리 요청을 쓴 횟수 — 처음 한 번을 포함한다 |
+| next_retry_at | timestamp | nullable | 다시 보낼 시각 — 정리 대기일 때만 있다 |
+| last_error | varchar(500) | nullable | 마지막으로 끝내지 못한 까닭 |
+| created_at | timestamp | NOT NULL | 접수 시각 |
+| updated_at | timestamp | NOT NULL | |
+
+> CHECK `ck_saga_instance_type`: `saga_type in ('ACCOUNT_DELETION')`
+> CHECK `ck_saga_instance_state`: `state in ('PENDING', 'COMPLETED')`
+> CHECK `ck_saga_instance_attempts`: `attempts >= 1`
+> CHECK `ck_saga_instance_next_retry`: `(state = 'PENDING') = (next_retry_at IS NOT NULL)`
+> 다시 보낼 시각은 정리 대기일 때만 있다 — 없는 정리 대기는 다시 보내기가 찾지 못한다
+> **UNIQUE `uk_saga_instance_pending_target` `(saga_type, target_id) WHERE state = 'PENDING'`** — 끝나지 않은 건은 대상마다 하나다. 부분 인덱스라 엔티티 `@Index`로 쓸 수 없어 배포 SQL · E2E SQL(`e2e_test/sql/main-cdc.sql`)이 만든다(로컬 `update`에는 없다 — 앱은 사용자 잠금으로 먼저 줄 세운다). 탈퇴 처리 중 조회도 이 인덱스를 탄다 — 조건을 리터럴로 쓴다
+> **`payload` 칸을 두지 않는다** — D-89의 진행표에는 있었지만 탈퇴는 실을 값이 없다(D-125). 값을 싣는 종류가 생기면 그때 더한다
+> **행은 지우지 않는다** — 끝난 줄은 탈퇴 이력으로 남는다
+> **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 엔진 스위치를 `SESSION`으로 켜기 전에 있어야 한다
+
 ## 4. delete_* (스냅샷/이력 테이블)
 
 FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로 FK 미설정). 컬럼은 스냅샷 당시 값 그대로, `created_at`(NOT NULL) = 스냅샷 시각. 단 `delete_users`의 `birth_year`·`bmi`는 식별성을 낮춘 가공값이다.
@@ -724,6 +750,8 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | running_rooms.status | MATCHING / MATCHED / STARTED / FINISHED / CANCELLED | 모집 중(마감 전) / 마감 시점 확정(인원 무관, 1인도 확정) / 시작 / **유효 기록을 남기고** 종료 / 남길 기록 없이 닫힘 — 시작 전이면 항상(인원이 0이 됐거나, 한 번도 시작되지 않은 방을 강제 종료가 닫을 때 — 이때는 인원을 줄이지 않는다), 시작 후면 유효 기록이 하나도 없을 때 |
 | oauth_users.provider | GOOGLE / KAKAO / APPLE | |
 | scheduled_jobs.job_type | MATCH_CLOSE / RUNNING_REMINDER / RUNNING_READY / RUNNING_START / RUNNING_FORCE_FINISH | 모집 마감 확정(`MATCHING`→`MATCHED`. 매칭 방은 `start_at - 마감 오프셋`, 초대 방은 `start_at - 초대 마감 오프셋`) / 시작 전 푸시(`start_at - 리마인더 오프셋`에 방에 남은 참가자에게 푸시 — 방 상태는 바꾸지 않는다) / 곧 시작 통지(`start_at - 리드타임`에 SSE `RUNNING_READY` 발행 — 방 상태는 바꾸지 않는다) / 정각 시작(`start_at`에 `MATCHED`→`STARTED`. 매칭·초대 방에만 걸고, 참가자 상태는 바꾸지 않는다) / 강제 종료(`start_at + 유예`에 남은 참가자와 방을 닫는다. 매칭·초대 방에만 건다) |
+| saga_instances.saga_type | ACCOUNT_DELETION | 세션 엔진 계정 탈퇴(D-89) — 종류가 늘면 값을 더한다 |
+| saga_instances.state | PENDING / COMPLETED | 정리 대기(다시 보낼 시각이 있다) / 끝 |
 | delete_users.gender | MALE / FEMALE | 온보딩 스냅샷 — 온보딩 전에 탈퇴하면 null |
 | delete_users.login_type | LOCAL / GOOGLE / KAKAO / APPLE | `oauth_users.provider`에 `LOCAL`을 더한 값 — 소셜 연동이 없는 계정도 표현해야 한다 |
 
