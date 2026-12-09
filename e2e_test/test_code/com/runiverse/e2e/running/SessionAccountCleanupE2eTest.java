@@ -19,9 +19,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 탈퇴 정리(D-89 · D-93) — 세션 쪽 단계. 메인 saga는 다음 단계라 정리 요청(14-5)을 Kafka에 직접 넣고,
+// 탈퇴 정리(D-89 · D-93) — 세션 쪽 단계. 메인 접수(12-4)를 거치지 않고 정리 요청(14-5)을 Kafka에 직접 넣고,
 // 세션이 참가를 정산해 정리 완료(14-6)를 러닝 DB 아웃박스에 쓰는 것 · 그 사용자의 러닝 연결이 닫히는 것을 본다.
-// 메인이 정리 완료를 받는 것은 메인 단계 E2E가 본다
+// 메인이 정리 완료를 받아 지우는 것은 SessionAccountDeletionE2eTest가 본다 — 여기서는 메인 진행표에 saga만 맞춰 둔다
 @DisplayName("배포 이미지 대상 세션 탈퇴 정리 E2E 테스트")
 class SessionAccountCleanupE2eTest extends E2eTestSupport {
 
@@ -112,6 +112,10 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
         awaitCompleted(saga, 2);
         settle();
         assertThat(awaitCompleted(saga, 2)).containsExactly(user.userId() + "||||", user.userId() + "||||");
+        // 메인은 첫 완료로 계정을 지우고 saga를 끝냈다. 늦게 온 두 번째 완료는 '이미 끝난 saga'로 건너뛰어 보관하지 않는다
+        awaitAccountDeleted(user);
+        assertThat(querySql("SELECT count(*) FROM inbox_archived_events WHERE topic = 'test.account-cleanup.completed' "
+                + "AND message_key = '" + user.userId() + "'")).containsExactly("0");
     }
 
     private static void settle() {
@@ -161,8 +165,18 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
         requestCleanup(saga, user, UUID.randomUUID().toString());
     }
 
-    // 계약 픽스처(14-5)에 saga · 사용자만 바꿔 넣는다 — key는 사용자다
+    // 계약 픽스처(14-5)에 saga · 사용자만 바꿔 넣는다 — key는 사용자다. 메인이 saga를 연 뒤에 요청이 나가는 실제 흐름처럼
+    // 메인 진행표에도 같은 saga를 넣어 둔다 — 없으면 메인이 세션의 정리 완료(14-6)를 'saga가 없다'로 보관한다(D-126).
+    // 다시 보낼 시각은 앱 시각(KST)으로 1시간 뒤라 테스트 동안 다시 보내기가 끼지 않는다. 같은 saga를 다시 넣으면 그대로 둔다
     private void requestCleanup(String saga, TestUser user, String eventId) {
+        executeSql("""
+                INSERT INTO saga_instances (saga_id, saga_type, target_id, state, attempts, next_retry_at,
+                                            last_error, created_at, updated_at)
+                VALUES ('%1$s'::uuid, 'ACCOUNT_DELETION', '%2$s', 'PENDING', 1,
+                        (now() AT TIME ZONE 'Asia/Seoul') + interval '1 hour', NULL,
+                        now() AT TIME ZONE 'Asia/Seoul', now() AT TIME ZONE 'Asia/Seoul')
+                ON CONFLICT DO NOTHING;
+                """.formatted(saga, user.userId()));
         ObjectNode body = contractValue(REQUESTED);
         body.put("saga_id", saga);
         body.put("user_id", user.userId());
