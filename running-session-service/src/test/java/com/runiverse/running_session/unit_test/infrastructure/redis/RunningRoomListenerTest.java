@@ -2,7 +2,9 @@ package com.runiverse.running_session.unit_test.infrastructure.redis;
 
 import ch.qos.logback.classic.Level;
 import com.runiverse.running_session.application.running.command.combo.BroadcastRunningComboCommand;
+import com.runiverse.running_session.application.running.command.ready.BroadcastRunningReadyCommand;
 import com.runiverse.running_session.application.running.port.in.BroadcastRunningComboUsecase;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningReadyUsecase;
 import com.runiverse.running_session.application.running.port.out.RunningComboRelation;
 import com.runiverse.running_session.application.running.port.out.RunningComboUpdate;
 import com.runiverse.running_session.infrastructure.redis.running.ComboMessage;
@@ -13,6 +15,7 @@ import com.runiverse.running_session.application.running.port.in.CloseSuperseded
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
 import com.runiverse.running_session.infrastructure.redis.running.ProgressMessage;
+import com.runiverse.running_session.infrastructure.redis.running.ReadyMessage;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomListener;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomMessage;
 import com.runiverse.running_session.infrastructure.redis.running.RunningRoomMessageType;
@@ -32,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -64,6 +68,8 @@ class RunningRoomListenerTest {
     private BroadcastRunningProgressUsecase broadcastRunningProgressUsecase;
     @Mock
     private BroadcastRunningComboUsecase broadcastRunningComboUsecase;
+    @Mock
+    private BroadcastRunningReadyUsecase broadcastRunningReadyUsecase;
 
     // 두 줄을 따로 기록한다 — 넣은 일은 바로 돌려 왕복 검증이 그대로 통한다
     private final RecordingLane replaceable = new RecordingLane(true);
@@ -77,7 +83,7 @@ class RunningRoomListenerTest {
 
     private RunningRoomListener listenerWith(Executor replaceableLane, Executor controlLane) {
         return new RunningRoomListener(jsonMapper, closeSupersededSessionUsecase, broadcastRunningProgressUsecase,
-                broadcastRunningComboUsecase, replaceableLane, controlLane);
+                broadcastRunningComboUsecase, broadcastRunningReadyUsecase, replaceableLane, controlLane);
     }
 
     @Test
@@ -188,6 +194,21 @@ class RunningRoomListenerTest {
                 .handle(new CloseSupersededSessionCommand(USER, "winner", REGISTERED_AT));
         assertThat(control.events()).containsExactly("supersede");
         assertThat(control.tasks).allSatisfy(task -> assertThat(task.roomId()).isEqualTo(ROOM_ID));
+    }
+
+    @Test
+    @DisplayName("곧 시작 통지는 방 · 시작 시각이 그대로 되살아나 작은 줄에서 처리된다 — 한 번뿐이라 버리면 안 된다")
+    void readyRoundTripsOnControlLane() {
+        // given
+        LocalDateTime startAt = LocalDateTime.of(2026, 12, 9, 19, 0);
+
+        // when
+        listener.onMessage(published(RunningRoomMessageType.READY, new ReadyMessage(ROOM_ID, startAt)), null);
+
+        // then
+        verify(broadcastRunningReadyUsecase).handle(new BroadcastRunningReadyCommand(ROOM_ID, startAt));
+        assertThat(control.events()).containsExactly("ready");
+        assertThat(replaceable.tasks).isEmpty();
     }
 
     @Test

@@ -9,6 +9,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import com.runiverse.running_session.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_session.application.running.port.out.RunningComboPeer;
+import com.runiverse.running_session.application.running.port.out.RunningReadyNotice;
 import com.runiverse.running_session.application.running.port.out.RunningProgress;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -19,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -114,6 +116,36 @@ class WebSocketRunningConnectionTest {
                         "{\"event\":\"RUNNING_COMBO_UPDATED\",\"data\":{\"peers\":[{\"userId\":\"" + peer
                                 + "\",\"gapMeters\":-12,\"comboCount\":3,\"maxComboCount\":5}]}}",
                         "{\"event\":\"RUNNING_COMBO_UPDATED\",\"data\":{\"peers\":[]}}");
+    }
+
+    @Test
+    @DisplayName("곧 시작 통지는 RUNNING_READY로 보낸다 — 매칭 SSE와 같은 data다")
+    void sendsReady() throws Exception {
+        // given
+        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT);
+
+        // when
+        connection.sendReady(new RunningReadyNotice(125L, LocalDateTime.of(2026, 12, 9, 19, 0), 9_850));
+
+        // then
+        ArgumentCaptor<TextMessage> sent = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session).sendMessage(sent.capture());
+        assertThat(JSON_MAPPER.readTree(sent.getValue().getPayload()).toString())
+                .isEqualTo("{\"event\":\"RUNNING_READY\",\"data\":{\"runningRoomId\":125,"
+                        + "\"scheduledStartAt\":\"2026-12-09T19:00:00\",\"startsInMs\":9850}}");
+    }
+
+    @Test
+    @DisplayName("곧 시작 통지가 소켓 오류로 실패해도 던지지 않는다 — 앱은 시작 시각에 스스로 시작한다")
+    void swallowsReadySendFailure() throws Exception {
+        // given
+        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT);
+        willThrow(new IOException("broken pipe")).given(session).sendMessage(any());
+
+        // when & then
+        assertThatCode(() -> connection.sendReady(
+                new RunningReadyNotice(125L, LocalDateTime.of(2026, 12, 9, 19, 0), 0)))
+                .doesNotThrowAnyException();
     }
 
     @Test

@@ -305,6 +305,23 @@ class RunningRoomPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("방 상태 저장은 방 행만 바꾸고 참가 행은 읽지 않는다 — 시작 예약은 참가자를 올리지 않는다")
+    void updatesRoomStatusOnly() {
+        // given
+        RunningRoomJpaEntity roomEntity = roomEntity();
+        given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(roomEntity);
+        RunningRoom room = confirmedRoom();
+        room.startOnSchedule();
+
+        // when
+        adapter.updateRoomStatus(room);
+
+        // then
+        assertThat(roomEntity.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+        verify(entityManager, never()).find(eq(RunningPlayerJpaEntity.class), any());
+    }
+
+    @Test
     @DisplayName("프로필 사본 저장은 그 참가 행의 닉네임 · 사진 key만 바꾼다")
     void updatesProfile() {
         // given
