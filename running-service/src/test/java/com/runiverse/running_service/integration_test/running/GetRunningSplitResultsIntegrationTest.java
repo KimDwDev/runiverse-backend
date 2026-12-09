@@ -86,7 +86,8 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                 userStore, onboardingStore, onboardingStore, onboardingStore);
         openSoloRoomHandler = new OpenSoloRoomHandler(
                 runningStore, onboardingStore, runningStore, runningStore,
-                RoomConfirmedPublishers.legacy());
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         startRunningHandler = new StartRunningHandler(
                 runningStore, runningStore, runningStore, runningStore);
         RunningFinisher runningFinisher = new RunningFinisher(

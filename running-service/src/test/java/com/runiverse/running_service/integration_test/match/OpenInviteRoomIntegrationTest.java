@@ -105,7 +105,8 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
                         new RoomChatPushRequester(event -> {
                         }),
                         event -> {
-                        })
+                        }),
+                        anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
     }
 
@@ -191,7 +192,8 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
         // given -> 활성 신청은 방 종류와 무관하게 하나다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
         new OpenSoloRoomHandler(runningStore, onboardingStore, runningStore, runningStore,
-                RoomConfirmedPublishers.legacy())
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false)   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
                 .handle(new OpenSoloRoomCommand(userId));
 
         // when & then

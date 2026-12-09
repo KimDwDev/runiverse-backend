@@ -69,7 +69,8 @@ public class GetMyBasicInfoIntegrationTest extends IntegrationTestSupport {
                 userDeviceStore,   // DeactivateUserDevicesPort
                 tokenProvider,     // GenerateTokenPort
                 tokenProvider,     // RefreshTokenHashPort
-                refreshTokenStore  // SaveRefreshTokenHashPort
+                refreshTokenStore, // SaveRefreshTokenHashPort
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         oauthLoginHandler = new OauthLoginHandler(
                 googleOauthClient, // LoadGoogleProfilePort

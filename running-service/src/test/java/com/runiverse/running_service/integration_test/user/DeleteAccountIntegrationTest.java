@@ -1,5 +1,7 @@
 package com.runiverse.running_service.integration_test.user;
 
+import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionRequester;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.ImageContentType;
 import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionProperties;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("회원탈퇴 통합 테스트")
@@ -78,7 +81,9 @@ public class DeleteAccountIntegrationTest {
                 deletedUserStore,                                 // DeleteUserPort
                 refreshTokenStore,                                // DeleteRefreshTokenPort
                 accessTokenBlacklist,                             // BlockAccessTokenPort
-                publishedEvents::add                              // ApplicationEventPublisher
+                publishedEvents::add,                             // ApplicationEventPublisher
+                () -> RunningEngine.LEGACY,                       // LoadRunningEnginePort — 이 테스트는 동기 탈퇴(옛 엔진)를 본다
+                mock(AccountDeletionRequester.class)              // AccountDeletionRequester — 옛 엔진이라 부르지 않는다
         );
         redactHandler = new RedactDeletedUsersHandler(
                 deletedUserStore,  // LoadDeletedUserIdsPort

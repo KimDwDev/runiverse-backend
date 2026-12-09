@@ -67,7 +67,8 @@ public class OpenSoloRoomIntegrationTest extends IntegrationTestSupport {
                 RoomConfirmedPublishers.of(engineSwitch,
                         onboardingStore,                                          // LoadUserWeightPort
                         new InMemoryPlayerProfileStore(userStore, onboardingStore),
-                        roomConfirmedEvents)
+                        roomConfirmedEvents),
+                        anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
     }
 

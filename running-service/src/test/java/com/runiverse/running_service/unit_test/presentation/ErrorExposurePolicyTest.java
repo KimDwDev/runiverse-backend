@@ -54,6 +54,13 @@ public class ErrorExposurePolicyTest {
     }
 
     @Test
+    @DisplayName("탈퇴 처리 중은 403 그대로 노출한다 — 앱이 로그인 화면에서 안내한다")
+    void accountDeletionInProgressIsExposed() {
+        assertThat(ErrorExposurePolicy.isExposed(
+                HttpStatus.FORBIDDEN, UserErrorCode.ACCOUNT_DELETION_IN_PROGRESS.getCode())).isTrue();
+    }
+
+    @Test
     @DisplayName("탈퇴 중 일시 장애는 503 그대로 노출한다")
     void accountDeletionUnavailableIsExposed() {
         assertThat(ErrorExposurePolicy.isExposed(

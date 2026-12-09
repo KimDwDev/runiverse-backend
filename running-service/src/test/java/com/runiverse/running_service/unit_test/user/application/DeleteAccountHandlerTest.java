@@ -1,5 +1,11 @@
 package com.runiverse.running_service.unit_test.user.application;
 
+import org.junit.jupiter.api.Nested;
+import static org.mockito.Mockito.lenient;
+import org.junit.jupiter.api.BeforeEach;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
+import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionRequester;
+import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.auth.port.out.BlockAccessTokenPort;
 import com.runiverse.running_service.application.auth.port.out.DeleteRefreshTokenPort;
@@ -47,6 +53,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -74,9 +81,20 @@ public class DeleteAccountHandlerTest {
     private BlockAccessTokenPort blockAccessTokenPort;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private LoadRunningEnginePort loadRunningEnginePort;
+    @Mock
+    private AccountDeletionRequester accountDeletionRequester;
 
     @InjectMocks
     private DeleteAccountHandler handler;
+
+    // 기본은 옛 엔진이다 — 지금 운영 값이고, 아래 테스트 대부분이 동기 탈퇴를 본다. 세션 엔진은 SessionEngine에서 덮어쓴다.
+    // 스냅샷이 없어 엔진을 읽기 전에 끝나는 테스트도 있어 lenient다
+    @BeforeEach
+    void setUpEngine() {
+        lenient().when(loadRunningEnginePort.load()).thenReturn(RunningEngine.LEGACY);
+    }
 
     @Test
     @DisplayName("읽기 전에 유저를 잠근다")
@@ -282,6 +300,51 @@ public class DeleteAccountHandlerTest {
         assertThatThrownBy(() -> handler.handle(new DeleteAccountCommand(userId, ACCESS_TOKEN_ID)))
                 .isInstanceOf(AccountDeletionUnavailableException.class);
         verify(deleteUserPort, never()).deleteUser(any());
+    }
+
+    @Nested
+    @DisplayName("세션 엔진이면 접수만 한다 (D-125)")
+    class SessionEngine {
+
+        @BeforeEach
+        void setUpSessionEngine() {
+            when(loadRunningEnginePort.load()).thenReturn(RunningEngine.SESSION);
+        }
+
+        @Test
+        @DisplayName("잠근 뒤 탈퇴 접수를 맡기고 계정은 지우지 않는다")
+        void requestsCleanupWithoutDeleting() {
+            // given
+            UUID userId = UuidCreator.getTimeOrderedEpoch();
+            when(loadAccountSnapshotPort.loadAccountSnapshot(new UserId(userId)))
+                    .thenReturn(Optional.of(onboardedSnapshot(userId)));
+
+            // when
+            handler.handle(new DeleteAccountCommand(userId, ACCESS_TOKEN_ID));
+
+            // then - 계정은 세션 정리 완료(14-6) 뒤에 지운다. 옛 엔진 정산도 부르지 않는다
+            InOrder order = inOrder(lockUserPort, accountDeletionRequester);
+            order.verify(lockUserPort).lock(new UserId(userId));
+            order.verify(accountDeletionRequester).request(new UserId(userId));
+            verifyNoInteractions(settleRunningForAccountDeletionUsecase, saveDeletedUserPort,
+                    deleteUserDevicesPort, deleteUserPort, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("접수와 함께 토큰을 막는다")
+        void revokesTokensOnRequest() {
+            // given
+            UUID userId = UuidCreator.getTimeOrderedEpoch();
+            when(loadAccountSnapshotPort.loadAccountSnapshot(new UserId(userId)))
+                    .thenReturn(Optional.of(notOnboardedSnapshot(userId)));
+
+            // when
+            handler.handle(new DeleteAccountCommand(userId, ACCESS_TOKEN_ID));
+
+            // then - 응답은 같은 204라 앱은 로그아웃한다. 남은 토큰으로 다시 들어오지 못하게 지금 막는다
+            verify(deleteRefreshTokenPort).delete(new UserId(userId));
+            verify(blockAccessTokenPort).block(ACCESS_TOKEN_ID);
+        }
     }
 
     private AccountSnapshot onboardedSnapshot(UUID userId) {

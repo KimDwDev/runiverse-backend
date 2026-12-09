@@ -101,7 +101,8 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
                 runningStore,     // CreateRunningRoomPort
-                RoomConfirmedPublishers.legacy()
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         startRunningHandler = new StartRunningHandler(
                 runningStore,     // LockRunningPlayerPort

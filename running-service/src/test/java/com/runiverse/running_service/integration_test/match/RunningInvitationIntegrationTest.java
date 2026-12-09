@@ -153,7 +153,8 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
         openHandler = new OpenInviteRoomHandler(
                 inviteStartPolicy, runningStore, onboardingStore, runningStore, runningStore,
                 new ScheduleJobHandler(new InMemoryScheduledJobStore(), event -> {
-                }), MATCH_PROPERTIES, roomChatPresenceWriter);
+                }), MATCH_PROPERTIES, roomChatPresenceWriter,
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         inviteHandler = new SendInvitationHandler(
                 runningStore,        // LockMatchRoomPort
                 runningStore,        // UpdateMatchRoomPort
@@ -170,7 +171,8 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
                 onboardingStore,     // LoadUserAvgPacePort
                 runningStore,        // CreateMatchApplicationPort
                 matchStore,          // LoadMatchPlayersPort
-                roomInfoAssembler, roomChatPresenceWriter, eventPublisher);
+                roomInfoAssembler, roomChatPresenceWriter, eventPublisher,
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         declineHandler = new DeclineInvitationHandler(
                 runningStore, runningStore, roomInfoAssembler, eventPublisher);
         // 나가기는 매칭 방과 같은 POST /match-rooms/leave다
