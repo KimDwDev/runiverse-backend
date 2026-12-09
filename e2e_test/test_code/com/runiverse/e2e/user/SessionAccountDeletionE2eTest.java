@@ -24,6 +24,8 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     private static final Duration TIMEOUT = Duration.ofSeconds(15);
+    // 앱은 KST 벽시계로 시각을 저장한다 — DB 세션 시간대와 상관없이 같은 기준으로 넣는다
+    private static final String APP_NOW = "(now() AT TIME ZONE 'Asia/Seoul')";
     // 기록으로 남으려면 100m · 60초 이상이어야 한다 — 5m씩 2초 간격 61점이면 300m · 120초다
     private static final int POINTS = 61;
     private static final double METERS_PER_STEP = 5.0;
@@ -59,7 +61,8 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         // 결과는 정리 완료에만 실려 메인이 사본을 남긴 뒤 계정을 지웠다 — 사본은 사용자와 함께 지우지 않는다
         assertThat(querySql("SELECT count(*) FROM running_records WHERE running_room_id = " + room
                 + " AND user_id = '" + runner.userId() + "'")).containsExactly("1");
-        assertThat(sagaRow(runner)).containsExactly("COMPLETED|1");
+        // 세션 답이 다시 보내기 기준(E2E 5초)보다 늦으면 한 번 더 보냈을 수 있어 끝났는지만 본다
+        assertThat(sagaRow(runner)).hasSize(1).first().asString().startsWith("COMPLETED|");
     }
 
     @Test
@@ -82,15 +85,16 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
     @Test
     @DisplayName("탈퇴 처리 중인 사람은 비밀번호가 맞아도 로그인이 403으로 막힌다")
     void loginIsBlockedWhileDeleting() {
-        // given - 처리 중은 순식간에 지나가므로 끝나지 않은 saga 줄을 직접 넣어 그 상태를 만든다
+        // given - 처리 중은 순식간에 지나가므로 끝나지 않은 saga 줄을 직접 넣어 그 상태를 만든다.
+        //         다시 보낼 시각은 1시간 뒤라 테스트 동안 다시 보내기가 집지 않는다
         TestUser user = signUpAndOnboard();
         String saga = UUID.randomUUID().toString();
         executeSql("""
                 INSERT INTO saga_instances (saga_id, saga_type, target_id, state, attempts, next_retry_at,
                                             last_error, created_at, updated_at)
-                VALUES ('%s'::uuid, 'ACCOUNT_DELETION', '%s', 'PENDING', 1, now() + interval '1 hour',
-                        NULL, now(), now());
-                """.formatted(saga, user.userId()));
+                VALUES ('%s'::uuid, 'ACCOUNT_DELETION', '%s', 'PENDING', 1, %s + interval '1 hour',
+                        NULL, %s, %s);
+                """.formatted(saga, user.userId(), APP_NOW, APP_NOW, APP_NOW));
 
         try {
             // when
@@ -105,6 +109,45 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         } finally {
             executeSql("DELETE FROM saga_instances WHERE saga_id = '" + saga + "'::uuid");
         }
+    }
+
+    @Test
+    @DisplayName("세션이 답하지 않은 채 다시 보낼 시각이 지난 탈퇴는 주기 작업이 같은 saga로 다시 보내 끝난다")
+    void resendsDueSaga() {
+        // given - 정리 요청을 한 번 쓰고 답을 못 받은 채 다시 보낼 시각이 지난 탈퇴(아웃박스 줄은 없다)
+        TestUser user = signUpAndOnboard();
+        String saga = UUID.randomUUID().toString();
+        executeSql("""
+                INSERT INTO saga_instances (saga_id, saga_type, target_id, state, attempts, next_retry_at,
+                                            last_error, created_at, updated_at)
+                VALUES ('%s'::uuid, 'ACCOUNT_DELETION', '%s', 'PENDING', 1, %s - interval '1 second',
+                        NULL, %s - interval '1 minute', %s);
+                """.formatted(saga, user.userId(), APP_NOW, APP_NOW, APP_NOW));
+
+        // when - 주기 작업(E2E 1초)이 집어 다시 보내고, 세션이 정리할 것 없이 답한다
+
+        // then - 다시 보낸 요청은 같은 saga ID다. 계정이 지워지고, 다시 쓴 요청 수만큼 시도가 늘었다 —
+        //        세션 답이 다음 간격(10초)보다 늦으면 한 번 더 보낼 수 있어 횟수는 고정하지 않는다
+        awaitAccountDeleted(user);
+        List<String> row = sagaRow(user);
+        assertThat(row).hasSize(1);
+        String[] stateAndAttempts = row.getFirst().split("\\|");
+        assertThat(stateAndAttempts[0]).isEqualTo("COMPLETED");
+        int attempts = Integer.parseInt(stateAndAttempts[1]);
+        assertThat(attempts).isGreaterThanOrEqualTo(2);
+        assertThat(querySql("SELECT count(*) FROM outbox_events WHERE topic = 'test.account-cleanup.requested' "
+                + "AND payload->>'saga_id' = '" + saga + "'")).containsExactly(String.valueOf(attempts - 1));
+    }
+
+    @Test
+    @DisplayName("혼자 달리기 방을 열자마자 탈퇴해도 결국 지워진다 — 방이 세션에 닿기 전이면 미룬 뒤 다시 보내기가 끝낸다")
+    void deletesRightAfterOpeningSoloRoom() {
+        // given - 방이 CDC로 세션에 닿기를 기다리지 않는다
+        TestUser user = signUpAndOnboard();
+        assertThat(post("/running-rooms/solo", Map.of(), user.accessToken()).status()).isEqualTo(201);
+
+        // when & then - 계정이 지워지고 saga가 끝날 때까지 기다린다(끝까지 못 만나면 실패)
+        deleteAccountAndAwait(user);
     }
 
     // 상태 | 정리 요청을 쓴 횟수
