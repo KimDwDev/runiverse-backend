@@ -7,10 +7,10 @@ CREATE TABLE IF NOT EXISTS cdc_heartbeats (
     created_at timestamp NOT NULL
 );
 
--- 엔진 스위치(D-102) — 운영 기본값은 LEGACY(또는 행 없음)다. E2E는 SESSION으로 켜 방 확정이 세션까지 가는지 본다.
--- 메인이 옛 흐름을 건너뛰는 것(D-99)은 M3라, 켜도 다른 E2E는 지금과 같이 돈다
+-- 엔진 스위치(D-102) — 운영 기본값은 LEGACY(또는 행 없음)다. 값은 run-e2e.sh가 E2E_ENGINE으로 넘긴다(psql 변수 engine) —
+-- SESSION은 방 확정이 세션까지 가는지, LEGACY는 지금 운영 모양(세션 앱 없음)을 본다
 INSERT INTO running_engine_switch (running_engine_switch_id, engine, created_at, updated_at)
-VALUES (1, 'SESSION', now() AT TIME ZONE 'Asia/Seoul', now() AT TIME ZONE 'Asia/Seoul')
+VALUES (1, :'engine', now() AT TIME ZONE 'Asia/Seoul', now() AT TIME ZONE 'Asia/Seoul')
 ON CONFLICT (running_engine_switch_id) DO UPDATE
     SET engine = EXCLUDED.engine, updated_at = EXCLUDED.updated_at;
 

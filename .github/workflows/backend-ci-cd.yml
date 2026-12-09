@@ -172,9 +172,15 @@ jobs:
 
   # E2E 테스트 진행
   runiverse-backend-e2e-test:
-    name: running-service E2E 테스트 진행
+    name: running-service E2E 테스트 진행 (${{ matrix.engine }})
     needs: [runiverse-backend-docker-build, running-session-service-test]
     runs-on: ubuntu-24.04
+    # 두 구성 — LEGACY는 지금 운영 모양(세션 앱 없음 · 스위치 LEGACY), SESSION은 두 앱과 세션 엔진(D-133).
+    # 하나가 실패해도 다른 구성의 결과는 끝까지 본다
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [LEGACY, SESSION]
     # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다
     timeout-minutes: 20
     defaults:
@@ -216,13 +222,15 @@ jobs:
         run: docker build --tag running-session-service:e2e .
       # compose 기동 -> 헬스체크 대기 -> 테스트 -> 정리까지 스크립트가 책임진다
       - name: Run E2E tests
+        env:
+          E2E_ENGINE: ${{ matrix.engine }}
         run: ./run-e2e.sh
       # 실패 원인을 워크플로 로그 밖에서도 볼 수 있게 리포트를 남긴다
       - name: Upload E2E test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-report
+          name: e2e-test-report-${{ matrix.engine }}
           path: e2e_test/build/reports/tests/test
 
   # ECR -> Private EC2 배포
