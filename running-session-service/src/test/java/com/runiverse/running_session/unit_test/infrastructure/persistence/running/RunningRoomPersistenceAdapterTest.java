@@ -322,6 +322,27 @@ class RunningRoomPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("방 닫기 저장은 방 행에 닫힌 상태 · 시각만 남기고 참가 행은 읽지 않는다 — 강제 종료가 아무도 뛰지 않은 방을 닫는다")
+    void closesRoomOnly() {
+        // given
+        RunningRoomJpaEntity roomEntity = roomEntity();
+        roomEntity.changeStatus(RunningRoomStatus.STARTED);
+        given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(roomEntity);
+        RunningRoom room = confirmedRoom();
+        room.startOnSchedule();
+        LocalDateTime closedAt = START_AT.plusHours(6);
+        room.close(false, closedAt);
+
+        // when
+        adapter.close(room);
+
+        // then
+        assertThat(roomEntity.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
+        assertThat(roomEntity.getCloseAt()).isEqualTo(closedAt);
+        verify(entityManager, never()).find(eq(RunningPlayerJpaEntity.class), any());
+    }
+
+    @Test
     @DisplayName("프로필 사본 저장은 그 참가 행의 닉네임 · 사진 key만 바꾼다")
     void updatesProfile() {
         // given

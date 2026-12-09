@@ -6,6 +6,7 @@ import com.runiverse.running_session.application.running.common.GoalCheck;
 import com.runiverse.running_session.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_session.application.running.common.RunningComboArchiver;
 import com.runiverse.running_session.application.running.common.RunningFinishProperties;
+import com.runiverse.running_session.application.running.command.forcefinish.RunningForceFinishRequestedEvent;
 import com.runiverse.running_session.application.running.common.RunningFinishSteps;
 import com.runiverse.running_session.application.running.common.RunningFinisher;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
@@ -54,6 +55,7 @@ import org.mockito.Captor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -164,6 +166,9 @@ public class RunningFinisherTest {
     @Mock
     private FinishLeasePort finishLeasePort;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @Captor
     private ArgumentCaptor<RunningRecord> recordCaptor;
 
@@ -190,7 +195,8 @@ public class RunningFinisherTest {
                         liveRunningStatusChanger, // LiveRunningStatusChanger
                         PROPERTIES, // RunningFinishProperties
                         DEFAULT_PROPERTIES, // TrackFilterProperties
-                        recordRunningMetricPort), // RecordRunningMetricPort
+                        recordRunningMetricPort, // RecordRunningMetricPort
+                        eventPublisher), // ApplicationEventPublisher
                 saveGpsTrackPort, // SaveGpsTrackPort
                 loadWeatherPort, // LoadWeatherPort
                 PROPERTIES, // RunningFinishProperties
@@ -810,6 +816,35 @@ public class RunningFinisherTest {
             verify(runningComboArchiver).archiveAfterCommit(ROOM_ID);
             verify(runningComboArchiver, never()).discardAfterCommit(anyLong());
             verifyNoInteractions(markRunningComboFinishedPort);
+        }
+
+        @Test
+        @DisplayName("방을 닫을 때 한 번도 시작하지 않은 참가가 남았으면 노쇼 정리를 요청한다 — 강제 종료까지 두면 다음 러닝이 막힌다")
+        void requestsNoShowCleanupWhenRoomClosesWithJoined() {
+            // given -> 상대는 시작 메시지를 한 번도 보내지 않았다
+            givenRoom(room(RunningRoomType.MATCH, TARGET, 2, running(),
+                    active(OTHER_PLAYER_ID, OTHER_USER_ID, RunningPlayerStatus.JOINED)));
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then -> 커밋 뒤 리스너가 새 트랜잭션에서 정리한다
+            verify(eventPublisher).publishEvent(new RunningForceFinishRequestedEvent(ROOM_ID));
+        }
+
+        @Test
+        @DisplayName("남은 참가가 없으면 노쇼 정리를 요청하지 않는다")
+        void skipsNoShowCleanupWithoutJoined() {
+            // given
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then
+            verifyNoInteractions(eventPublisher);
         }
 
         @Test

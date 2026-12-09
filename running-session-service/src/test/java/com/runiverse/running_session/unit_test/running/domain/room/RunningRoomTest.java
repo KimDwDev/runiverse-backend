@@ -554,6 +554,118 @@ public class RunningRoomTest {
         }
     }
 
+    @Nested
+    @DisplayName("노쇼 정리 테스트")
+    class LeaveNoShowsTest {
+
+        private static final LocalDateTime LEFT_AT = START_AT.plusHours(6);
+        private static final UUID USER_C = UUID.fromString("01a0f2d4-6180-7000-8000-446655440017");
+
+        @Test
+        @DisplayName("한 번도 시작하지 않은 참가만 노쇼로 끝내고 인원은 줄이지 않는다")
+        void leavesOnlyJoined() {
+            // given -> 2인 매칭 방 — 한 명은 뛰고 있고 한 명은 시작하지 않았다
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            List<RoomPlayer> noShows = room.leaveNoShows(LEFT_AT);
+
+            // then -> 확정 인원이 둘이라 상대를 곤란하게 만든 것이다. 쿨다운은 이탈 쪽 값을 쓴다
+            assertThat(noShows).singleElement().satisfies(noShow -> {
+                assertThat(noShow.getUserId()).isEqualTo(new UserId(USER_B));
+                assertThat(noShow.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+                assertThat(noShow.getEndReason()).contains(RunningPlayerEndReason.NO_SHOW);
+                assertThat(noShow.getCooldownUntil()).contains(LEFT_AT.plusSeconds(1200));
+                assertThat(noShow.getDeletedAt()).contains(LEFT_AT);
+            });
+            assertThat(room.runners()).containsExactly(new UserId(USER_A));
+            assertThat(room.getPlayerCount().current()).isEqualTo(2);
+            assertThat(room.hasNoShow()).isFalse();
+        }
+
+        @Test
+        @DisplayName("제재 여부는 순회 전에 굳혀 전원에게 같게 적용한다")
+        void freezesPenaltyBeforeLoop() {
+            // given -> 2인 방에서 둘 다 안 나타났다. 처리하면서 세면 뒤쪽만 1인 방으로 보여 면제받는다
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.JOINED),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            List<RoomPlayer> noShows = room.leaveNoShows(LEFT_AT);
+
+            // then
+            assertThat(noShows).extracting(RoomPlayer::getStatus)
+                    .containsOnly(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+        }
+
+        @Test
+        @DisplayName("확정 인원이 하나면 제재하지 않는다")
+        void noPenaltyForSinglePlayerRoom() {
+            // given -> 안 나타나도 곤란해지는 상대가 없다
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.JOINED)));
+
+            // when
+            List<RoomPlayer> noShows = room.leaveNoShows(LEFT_AT);
+
+            // then
+            assertThat(noShows).singleElement().satisfies(noShow -> {
+                assertThat(noShow.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
+                assertThat(noShow.getCooldownUntil()).isEmpty();
+            });
+        }
+
+        @Test
+        @DisplayName("초대 방은 제재하지 않는다")
+        void noPenaltyForInviteRoom() {
+            // given -> 매칭 방이었으면 둘 다 제재 대상이다
+            RunningRoom room = restored(RunningRoomType.INVITE, RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.JOINED),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            List<RoomPlayer> noShows = room.leaveNoShows(LEFT_AT);
+
+            // then
+            assertThat(noShows).extracting(RoomPlayer::getStatus)
+                    .containsOnly(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
+        }
+
+        @Test
+        @DisplayName("이미 닫힌 방에 남은 참가도 끝낸다 — 남겨 두면 다음 러닝을 막는다")
+        void leavesJoinedInClosedRoom() {
+            // given -> 뛴 사람이 끝내 방은 FINISHED인데 시작하지 않은 사람이 남았다
+            RunningRoom room = restored(RunningRoomStatus.FINISHED, LEFT_AT.minusMinutes(5), List.of(
+                    endedDraft(301, USER_A),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            List<RoomPlayer> noShows = room.leaveNoShows(LEFT_AT);
+
+            // then -> 방 상태는 그대로다
+            assertThat(noShows).extracting(RoomPlayer::getUserId).containsExactly(new UserId(USER_B));
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+        }
+
+        @Test
+        @DisplayName("끝난 참가와 뛰는 참가는 노쇼로 보지 않는다")
+        void hasNoShowIgnoresEndedAndRunning() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    endedDraft(301, USER_A),
+                    activeDraft(302, USER_B, RunningPlayerStatus.RUNNING),
+                    activeDraft(303, USER_C, RunningPlayerStatus.RUNNING)));
+
+            // when & then
+            assertThat(room.hasNoShow()).isFalse();
+            assertThat(room.leaveNoShows(LEFT_AT)).isEmpty();
+            assertThat(room.runners()).containsExactly(new UserId(USER_B), new UserId(USER_C));
+        }
+    }
+
     private static PlayerDraft activeDraft(long id, UUID userId, RunningPlayerStatus status) {
         return new PlayerDraft(id, userId, status, "완두콩", null, new BigDecimal("68.5"), null, null, null);
     }
@@ -564,9 +676,14 @@ public class RunningRoomTest {
     }
 
     private static RunningRoom restored(RunningRoomStatus status, LocalDateTime closeAt, List<PlayerDraft> players) {
+        return restored(RunningRoomType.MATCH, status, closeAt, players);
+    }
+
+    private static RunningRoom restored(RunningRoomType type, RunningRoomStatus status, LocalDateTime closeAt,
+                                        List<PlayerDraft> players) {
         return RunningRoom.builder()
                 .runningRoomId(125L)
-                .type(RunningRoomType.MATCH)
+                .type(type)
                 .status(status)
                 .startAt(START_AT)
                 .matchingClosedAt(START_AT.minusMinutes(10))
