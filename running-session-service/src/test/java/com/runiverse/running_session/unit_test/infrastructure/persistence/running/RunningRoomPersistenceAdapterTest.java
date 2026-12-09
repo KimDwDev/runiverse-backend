@@ -421,6 +421,33 @@ class RunningRoomPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("이탈 저장은 참가 행에 끝난 상태 · 이유 · 쿨다운 · 시각을 남기고 방 인원을 줄인다 — 남은 사람이 있으면 방은 열린 채다")
+    void leavesPlayerShrinkingRoom() {
+        // given
+        RunningRoomJpaEntity roomEntity = roomEntity();
+        RunningPlayerJpaEntity playerB = RunningPlayerJpaEntity.joined(302L, roomEntity, USER_B, "콩나물", null,
+                new BigDecimal("70.0"));
+        given(entityManager.find(RunningRoomJpaEntity.class, ROOM_ID)).willReturn(roomEntity);
+        given(entityManager.find(RunningPlayerJpaEntity.class, 302L)).willReturn(playerB);
+        RunningRoom room = confirmedRoom();
+        LocalDateTime leftAt = START_AT.minusMinutes(5);
+        RoomPlayer left = room.leave(new UserId(USER_B), leftAt);
+
+        // when
+        adapter.leave(room, left);
+
+        // then
+        assertThat(playerB.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+        assertThat(playerB.getEndReason()).isEqualTo(RunningPlayerEndReason.LEFT_AFTER_CONFIRM);
+        assertThat(playerB.getCooldownUntil()).isEqualTo(leftAt.plusSeconds(1200));
+        assertThat(playerB.getDeletedAt()).isEqualTo(leftAt);
+        assertThat(playerB.getNickname()).isNull();
+        assertThat(roomEntity.getCurrentPlayerCount()).isEqualTo(1);
+        assertThat(roomEntity.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
+        assertThat(roomEntity.getCloseAt()).isNull();
+    }
+
+    @Test
     @DisplayName("마지막 러너의 끝내기 저장은 방의 닫힌 상태 · 시각도 남긴다")
     void finishesLastPlayerClosingRoom() {
         // given

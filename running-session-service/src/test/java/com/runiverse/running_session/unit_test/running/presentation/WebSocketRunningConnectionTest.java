@@ -1,5 +1,6 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
+import com.runiverse.running_session.application.running.query.waiting.GetRunningWaitingResult;
 import com.runiverse.running_session.presentation.running.websocket.WebSocketRunningConnection;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -133,6 +134,39 @@ class WebSocketRunningConnectionTest {
         assertThat(JSON_MAPPER.readTree(sent.getValue().getPayload()).toString())
                 .isEqualTo("{\"event\":\"RUNNING_READY\",\"data\":{\"runningRoomId\":125,"
                         + "\"scheduledStartAt\":\"2026-12-09T19:00:00\",\"startsInMs\":9850}}");
+    }
+
+    @Test
+    @DisplayName("대기 멤버 변화는 RUNNING_MEMBERS_UPDATED로 보낸다 — data는 RUNNING_WAITING과 같은 모양이다")
+    void sendsMembers() throws Exception {
+        // given
+        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT);
+        UUID userId = UUID.fromString("01a1e874-91e8-73b4-9680-d7f377cbd009");
+
+        // when
+        connection.sendMembers(new GetRunningWaitingResult(125L, LocalDateTime.of(2026, 12, 9, 19, 0), 5000,
+                List.of(new GetRunningWaitingResult.Player(userId, "완두콩", null))));
+
+        // then
+        ArgumentCaptor<TextMessage> sent = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session).sendMessage(sent.capture());
+        assertThat(JSON_MAPPER.readTree(sent.getValue().getPayload()).toString())
+                .isEqualTo("{\"event\":\"RUNNING_MEMBERS_UPDATED\",\"data\":{\"runningRoomId\":125,"
+                        + "\"scheduledStartAt\":\"2026-12-09T19:00:00\",\"targetDistanceMeters\":5000,"
+                        + "\"players\":[{\"userId\":\"" + userId + "\",\"nickname\":\"완두콩\",\"profileImageUrl\":null}]}}");
+    }
+
+    @Test
+    @DisplayName("대기 멤버 변화가 소켓 오류로 실패해도 던지지 않는다 — 다음 ack에서 목록을 다시 받는다")
+    void swallowsMembersSendFailure() throws Exception {
+        // given
+        WebSocketRunningConnection connection = new WebSocketRunningConnection(session, JSON_MAPPER, REGISTERED_AT);
+        willThrow(new IOException("broken pipe")).given(session).sendMessage(any());
+
+        // when & then
+        assertThatCode(() -> connection.sendMembers(
+                new GetRunningWaitingResult(125L, LocalDateTime.of(2026, 12, 9, 19, 0), null, List.of())))
+                .doesNotThrowAnyException();
     }
 
     @Test

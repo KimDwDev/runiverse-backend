@@ -1,5 +1,7 @@
 package com.runiverse.running_session.unit_test.running.application;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.runiverse.running_session.application.running.common.RunningWaitingAssembler;
 import com.runiverse.running_session.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_session.application.running.exception.RunningNotWaitableException;
 import com.runiverse.running_session.application.running.exception.RunningSessionUnavailableException;
@@ -20,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -49,8 +50,13 @@ class GetRunningWaitingHandlerTest {
     @Mock
     private GenerateViewUrlPort generateViewUrlPort;
 
-    @InjectMocks
     private GetRunningWaitingHandler handler;
+
+    // 목록 조립은 멤버 변화와 함께 쓰는 실물이다 — 서명만 흉내 낸다
+    @BeforeEach
+    void setUp() {
+        handler = new GetRunningWaitingHandler(loadRunningRoomPort, new RunningWaitingAssembler(generateViewUrlPort));
+    }
 
     @Test
     @DisplayName("시작 시각 · 목표와 끝나지 않은 참가자를 싣는다 — 사진은 key가 있을 때만 서명 주소, 나간 사람은 빠진다")

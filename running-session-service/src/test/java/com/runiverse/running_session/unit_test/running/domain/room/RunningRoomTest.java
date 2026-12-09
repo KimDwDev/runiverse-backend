@@ -555,6 +555,131 @@ public class RunningRoomTest {
     }
 
     @Nested
+    @DisplayName("확정 뒤 이탈 테스트")
+    class LeaveTest {
+
+        private static final LocalDateTime LEFT_AT = START_AT.minusMinutes(5);
+
+        @Test
+        @DisplayName("2인 매칭 방에서 나가면 제재 이탈로 끝나고 인원이 하나 준다 — 방은 열린 채다")
+        void leavesWithPenaltyAndShrinks() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.MATCHED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.JOINED),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            RoomPlayer left = room.leave(new UserId(USER_B), LEFT_AT);
+
+            // then -> 쿨다운은 이탈 쪽 값이고, 끝난 참가는 프로필 사본을 남기지 않는다
+            assertThat(left.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+            assertThat(left.getEndReason()).contains(RunningPlayerEndReason.LEFT_AFTER_CONFIRM);
+            assertThat(left.getCooldownUntil()).contains(LEFT_AT.plusSeconds(1200));
+            assertThat(left.getDeletedAt()).contains(LEFT_AT);
+            assertThat(left.getProfile()).isEmpty();
+            assertThat(room.getPlayerCount().current()).isEqualTo(1);
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
+            assertThat(room.getCloseAt()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("혼자 남은 사람이 나가면 제재 없이 끝나고 방이 취소로 닫힌다")
+        void lastOneLeavesWithoutPenaltyAndCancels() {
+            // given -> 상대가 먼저 나가 인원이 1이다
+            RunningRoom room = RunningRoom.builder()
+                    .runningRoomId(125L).type(RunningRoomType.MATCH).status(RunningRoomStatus.MATCHED)
+                    .startAt(START_AT).matchingClosedAt(START_AT.minusMinutes(10)).forceFinishAt(START_AT.plusHours(6))
+                    .targetDistance(5000).currentPlayerCount(1).maxPlayerCount(4)
+                    .leaveCooldownSeconds(1200).earlyFinishCooldownSeconds(1200)
+                    .players(List.of(endedLeftDraft(302, USER_B), activeDraft(301, USER_A, RunningPlayerStatus.JOINED)))
+                    .build();
+
+            // when
+            RoomPlayer left = room.leave(new UserId(USER_A), LEFT_AT);
+
+            // then
+            assertThat(left.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
+            assertThat(left.getCooldownUntil()).isEmpty();
+            assertThat(room.getPlayerCount().current()).isZero();
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
+            assertThat(room.getCloseAt()).contains(LEFT_AT);
+        }
+
+        @Test
+        @DisplayName("초대 방은 제재하지 않는다")
+        void noPenaltyInInviteRoom() {
+            // given
+            RunningRoom room = restored(RunningRoomType.INVITE, RunningRoomStatus.MATCHED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.JOINED),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when & then
+            assertThat(room.leave(new UserId(USER_B), LEFT_AT).getStatus())
+                    .isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
+        }
+
+        @Test
+        @DisplayName("방이 시작됐어도 아직 시작하지 않았으면 나갈 수 있다")
+        void joinedLeavesStartedRoom() {
+            // given -> 철수는 뛰는 중, 영희는 아직 붙지 않았다
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when
+            RoomPlayer left = room.leave(new UserId(USER_B), START_AT.plusMinutes(3));
+
+            // then -> 뛰는 사람이 남아 방은 STARTED 그대로다
+            assertThat(left.getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+            assertThat(room.getPlayerCount().current()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("뛰는 사람은 나가지 못하고 방 · 인원도 그대로다 — 끝내기로 그만둔다")
+        void runnerCannotLeave() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    activeDraft(301, USER_A, RunningPlayerStatus.RUNNING),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when & then
+            assertThatThrownBy(() -> room.leave(new UserId(USER_A), START_AT.plusMinutes(3)))
+                    .isInstanceOf(InvalidPlayerStatusTransitionException.class);
+            assertThat(room.getPlayerCount().current()).isEqualTo(2);
+            assertThat(room.activePlayerOf(new UserId(USER_A))).isPresent();
+        }
+
+        @Test
+        @DisplayName("이미 나간 사람 · 참가자가 아닌 사람은 나가지 못한다")
+        void endedPlayerCannotLeave() {
+            // given
+            RunningRoom room = restored(RunningRoomStatus.STARTED, null, List.of(
+                    endedDraft(301, USER_A),
+                    activeDraft(302, USER_B, RunningPlayerStatus.RUNNING)));
+
+            // when & then
+            assertThatThrownBy(() -> room.leave(new UserId(USER_A), START_AT.plusMinutes(3)))
+                    .isInstanceOf(NotRoomPlayerException.class);
+            assertThatThrownBy(() -> room.leave(new UserId(UUID.fromString("01a0f2d4-6180-7000-8000-446655440099")), START_AT.plusMinutes(3)))
+                    .isInstanceOf(NotRoomPlayerException.class);
+        }
+
+        @Test
+        @DisplayName("닫힌 방에서는 나가지 못한다")
+        void cannotLeaveClosedRoom() {
+            // given -> 남은 JOINED는 강제 종료 정리가 노쇼로 끝낸다
+            RunningRoom room = restored(RunningRoomStatus.FINISHED, START_AT.plusHours(1), List.of(
+                    endedDraft(301, USER_A),
+                    activeDraft(302, USER_B, RunningPlayerStatus.JOINED)));
+
+            // when & then
+            assertThatThrownBy(() -> room.leave(new UserId(USER_B), START_AT.plusHours(2)))
+                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
+        }
+    }
+
+    @Nested
     @DisplayName("노쇼 정리 테스트")
     class LeaveNoShowsTest {
 
@@ -668,6 +793,11 @@ public class RunningRoomTest {
 
     private static PlayerDraft activeDraft(long id, UUID userId, RunningPlayerStatus status) {
         return new PlayerDraft(id, userId, status, "완두콩", null, new BigDecimal("68.5"), null, null, null);
+    }
+
+    private static PlayerDraft endedLeftDraft(long id, UUID userId) {
+        return new PlayerDraft(id, userId, RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, null,
+                RunningPlayerEndReason.LEFT_AFTER_CONFIRM, START_AT.minusMinutes(1), START_AT.minusMinutes(8));
     }
 
     private static PlayerDraft endedDraft(long id, UUID userId) {

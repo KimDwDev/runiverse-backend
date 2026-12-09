@@ -1,5 +1,8 @@
 package com.runiverse.running_session.unit_test.infrastructure.redis;
 
+import com.runiverse.running_session.infrastructure.redis.running.MembersMessage;
+import com.runiverse.running_session.application.running.port.in.BroadcastRunningMembersUsecase;
+import com.runiverse.running_session.application.running.command.members.BroadcastRunningMembersCommand;
 import ch.qos.logback.classic.Level;
 import com.runiverse.running_session.application.running.command.combo.BroadcastRunningComboCommand;
 import com.runiverse.running_session.application.running.command.ready.BroadcastRunningReadyCommand;
@@ -70,6 +73,8 @@ class RunningRoomListenerTest {
     private BroadcastRunningComboUsecase broadcastRunningComboUsecase;
     @Mock
     private BroadcastRunningReadyUsecase broadcastRunningReadyUsecase;
+    @Mock
+    private BroadcastRunningMembersUsecase broadcastRunningMembersUsecase;
 
     // 두 줄을 따로 기록한다 — 넣은 일은 바로 돌려 왕복 검증이 그대로 통한다
     private final RecordingLane replaceable = new RecordingLane(true);
@@ -83,7 +88,8 @@ class RunningRoomListenerTest {
 
     private RunningRoomListener listenerWith(Executor replaceableLane, Executor controlLane) {
         return new RunningRoomListener(jsonMapper, closeSupersededSessionUsecase, broadcastRunningProgressUsecase,
-                broadcastRunningComboUsecase, broadcastRunningReadyUsecase, replaceableLane, controlLane);
+                broadcastRunningComboUsecase, broadcastRunningReadyUsecase, broadcastRunningMembersUsecase,
+                replaceableLane, controlLane);
     }
 
     @Test
@@ -208,6 +214,18 @@ class RunningRoomListenerTest {
         // then
         verify(broadcastRunningReadyUsecase).handle(new BroadcastRunningReadyCommand(ROOM_ID, startAt));
         assertThat(control.events()).containsExactly("ready");
+        assertThat(replaceable.tasks).isEmpty();
+    }
+
+    @Test
+    @DisplayName("대기 멤버 변화는 방 번호로 되살아나 제어 줄로 간다 — 버려도 되는 진행이 아니다")
+    void membersRoundTripsOnControlLane() {
+        // when
+        listener.onMessage(published(RunningRoomMessageType.MEMBERS, new MembersMessage(ROOM_ID)), null);
+
+        // then
+        verify(broadcastRunningMembersUsecase).handle(new BroadcastRunningMembersCommand(ROOM_ID));
+        assertThat(control.events()).containsExactly("members");
         assertThat(replaceable.tasks).isEmpty();
     }
 

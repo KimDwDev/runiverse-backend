@@ -1,5 +1,8 @@
 package com.runiverse.running_session.unit_test.running.presentation;
 
+import com.runiverse.running_session.application.running.port.in.LeaveRunningRoomUsecase;
+import com.runiverse.running_session.application.running.exception.RunningLeaveUnavailableException;
+import com.runiverse.running_session.application.running.command.leave.LeaveRunningRoomCommand;
 import com.runiverse.running_session.application.running.command.combo.StartRunningComboCommand;
 import com.runiverse.running_session.application.running.command.finish.FinishRunningCommand;
 import com.runiverse.running_session.application.running.common.GoalCheck;
@@ -102,6 +105,8 @@ class RunningWebSocketHandlerTest {
     private StartRunningComboUsecase startRunningComboUsecase;
     @Mock
     private FinishRunningUsecase finishRunningUsecase;
+    @Mock
+    private LeaveRunningRoomUsecase leaveRunningRoomUsecase;
 
     private Map<String, Object> attributes;
     private RunningWebSocketHandler handler;
@@ -110,7 +115,7 @@ class RunningWebSocketHandlerTest {
     void setUp() {
         handler = new RunningWebSocketHandler(jsonMapper, startRunningUsecase, getRunningSnapshotUsecase,
                 getRunningWaitingUsecase, registerRunningSessionUsecase, removeRunningSessionUsecase, changeLiveRunningStatusUsecase,
-                updateRunningLocationUsecase, startRunningComboUsecase, finishRunningUsecase,
+                updateRunningLocationUsecase, startRunningComboUsecase, finishRunningUsecase, leaveRunningRoomUsecase,
                 new RunningWebSocketProperties(Duration.ofSeconds(10), DataSize.ofKilobytes(512)));
         // 실제 세션 속성은 ConcurrentHashMap이라 null을 거부한다 — 같은 맵으로 흉내 낸다
         attributes = new ConcurrentHashMap<>();
@@ -919,6 +924,83 @@ class RunningWebSocketHandlerTest {
         // then
         assertThat(captureSent().event()).isEqualTo("RUNNING_FINISHED");
         verify(finishRunningUsecase, times(2)).handle(new FinishRunningCommand(ROOM_ID, USER_ID, false));
+    }
+
+    @Test
+    @DisplayName("RUNNING_LEAVE를 보내면 이탈하고 연결을 방에서 뺀 뒤 빈 RUNNING_LEFT로 응답한다 — 끊김은 알리지 않는다")
+    void respondsRunningLeft() throws Exception {
+        // given -> 대기 입장한 연결이다
+        givenWaitSucceeds();
+        handler.handleMessage(session, runningWait("{\"runningRoomId\":125}"));
+        clearInvocations(session);
+
+        // when
+        handler.handleMessage(session, runningLeave("{\"runningRoomId\":125}"));
+
+        // then -> 방 번호 없이 빼므로 DISCONNECTED가 퍼지지 않는다
+        WebSocketEnvelope sent = captureSent();
+        assertThat(sent.event()).isEqualTo("RUNNING_LEFT");
+        assertThat((Map<?, ?>) sent.data()).isEmpty();
+        InOrder inOrder = inOrder(leaveRunningRoomUsecase, removeRunningSessionUsecase);
+        inOrder.verify(leaveRunningRoomUsecase).handle(new LeaveRunningRoomCommand(USER_ID, ROOM_ID));
+        ArgumentCaptor<RemoveRunningSessionCommand> removed = ArgumentCaptor.forClass(RemoveRunningSessionCommand.class);
+        inOrder.verify(removeRunningSessionUsecase).handle(removed.capture());
+        assertThat(removed.getValue().userId()).isEqualTo(USER_ID);
+        assertThat(removed.getValue().connection()).isNotNull();
+        assertThat(removed.getValue().runningRoomId()).isNull();
+    }
+
+    @Test
+    @DisplayName("뛰는 중이면 RUNNING_LEAVE_UNAVAILABLE로 거절하고 연결은 방에 남긴다")
+    void rejectsLeaveWhileRunning() throws Exception {
+        // given
+        willThrow(new RunningLeaveUnavailableException()).given(leaveRunningRoomUsecase).handle(any());
+
+        // when
+        handler.handleMessage(session, runningLeave("{\"runningRoomId\":125}"));
+
+        // then
+        assertThatError(captureSent(), "RUNNING_LEAVE_UNAVAILABLE", "RUNNING_LEAVE");
+        verifyNoInteractions(removeRunningSessionUsecase);
+    }
+
+    @Test
+    @DisplayName("이미 나갔으면 NOT_ROOM_PLAYER로 거절한다 — 앱은 홈으로 간다")
+    void rejectsRepeatedLeave() throws Exception {
+        // given
+        willThrow(new NotRoomPlayerException()).given(leaveRunningRoomUsecase).handle(any());
+
+        // when
+        handler.handleMessage(session, runningLeave("{\"runningRoomId\":125}"));
+
+        // then
+        assertThatError(captureSent(), "NOT_ROOM_PLAYER", "RUNNING_LEAVE");
+    }
+
+    @Test
+    @DisplayName("방 번호가 없으면 INVALID_REQUEST로 거절하고 유스케이스를 부르지 않는다")
+    void rejectsLeaveWithoutRoom() throws Exception {
+        // when
+        handler.handleMessage(session, runningLeave("{}"));
+
+        // then
+        assertThatError(captureSent(), "INVALID_REQUEST", "RUNNING_LEAVE");
+        verifyNoInteractions(leaveRunningRoomUsecase);
+    }
+
+    @Test
+    @DisplayName("클라는 RUNNING_LEFT · RUNNING_MEMBERS_UPDATED를 보낼 수 없다")
+    void clientCannotSendLeaveAcks() throws Exception {
+        // when
+        handler.handleMessage(session, liveStatus("RUNNING_MEMBERS_UPDATED", "{}"));
+
+        // then
+        assertThatError(captureSent(), "UNSUPPORTED_MESSAGE_TYPE", "RUNNING_MEMBERS_UPDATED");
+    }
+
+    private static TextMessage runningLeave(String data) {
+        return new TextMessage("""
+                {"event":"RUNNING_LEAVE","data":%s}""".formatted(data));
     }
 
     // RUNNING_START로 시작 표시를 새긴 뒤 그때 나간 메시지는 비운다
