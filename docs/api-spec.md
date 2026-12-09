@@ -1940,6 +1940,20 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **`players`는 끝나지 않은 참가자 전원이다(본인 포함)** — 나간 사람은 빠진다. 소개 · 평균 페이스 · 팀 평균은 싣지 않는다 — 러닝 세션 서버에는 그 값이 없다. 앱은 확정 때 받은 `RoomInfo`에서 `userId`로 찾아 그리고, 목록 자체는 이 값을 따른다
 - **다시 보내도 된다** — 같은 연결로 다시 보내면 같은 ack가 다시 온다
 
+#### `RUNNING_READY` (S→C) — 곧 시작 통지 (러닝 세션 서버)
+
+- **`RUNNING_WAIT`로 대기 입장한 연결이 받는다(D-122)** — 매칭 SSE의 `RUNNING_READY`(위)와 같은 이름 · 같은 data · 같은 규칙(발화 시점 · `startsInMs` 표)이다. 러닝 세션 서버가 맡은 방에서는 매칭 SSE로 오지 않는다
+- **대기 입장한 서버와 상관없이 온다** — 서버가 여러 대여도 그 방에 붙은 모든 연결이 받는다
+- **방이 `MATCHED`가 아니면 보내지 않는다** — 누군가 먼저 시작했거나 방이 닫힌 경우다. 못 받아도 위 「`RUNNING_READY`를 못 받아도 러닝은 시작한다」대로 시작 시각에 `RUNNING_START`를 보낸다
+
+```json
+{
+  "runningRoomId": 125,
+  "scheduledStartAt": "2026-07-25T19:00:00",
+  "startsInMs": 10000
+}
+```
+
 #### `RUNNING_START` (C→S) — 러닝 준비 일괄 처리
 
 ```json
