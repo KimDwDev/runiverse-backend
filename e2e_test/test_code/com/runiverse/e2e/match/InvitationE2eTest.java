@@ -246,6 +246,7 @@ class InvitationE2eTest extends E2eTestSupport {
 
         // then
         assertThat(deleted.status()).isEqualTo(204);
+        awaitAccountDeleted(friend);
         assertThat(post("/auth/login",
                 Map.of("email", friend.email(), "password", friend.password())).status()).isEqualTo(401);
     }
@@ -268,7 +269,7 @@ class InvitationE2eTest extends E2eTestSupport {
             hostStream.await("INVITE_ROOM_ENTRANCE");
 
             // when - 1. 방에 있던 사람이 탈퇴한다 — 나가기처럼 참가자에서 빠진다
-            assertThat(delete("/users/me", joined.accessToken()).status()).isEqualTo(204);
+            deleteAccountAndAwait(joined);
 
             // then
             Map<String, Object> afterDelete = hostStream.await("INVITE_ROOM_UPDATED");
@@ -279,7 +280,7 @@ class InvitationE2eTest extends E2eTestSupport {
         }
 
         // when - 2. 대기 중이던 사람이 탈퇴한다 — 받은 초대 행이 함께 지워진다
-        assertThat(delete("/users/me", pending.accessToken()).status()).isEqualTo(204);
+        deleteAccountAndAwait(pending);
 
         // then -> 다시 연결한 스냅샷의 현황에서 빠진다
         try (SseStream hostStream = openMatchStream(host.accessToken())) {
@@ -311,7 +312,7 @@ class InvitationE2eTest extends E2eTestSupport {
         assertThat(invite(leaver, leaverRoom, friend).status()).isEqualTo(204);
 
         // when -> 혼자인 자기 방을 나가며 탈퇴한다 — 방이 닫혀 친구가 받은 초대가 만료된다
-        assertThat(delete("/users/me", leaver.accessToken()).status()).isEqualTo(204);
+        deleteAccountAndAwait(leaver);
 
         // then
         assertThat(querySql("""

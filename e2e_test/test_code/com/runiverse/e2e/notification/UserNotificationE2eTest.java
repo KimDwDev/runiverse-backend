@@ -336,7 +336,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
             assertThat(receivedRowCountsOf(friend)).containsExactly("2|1");
 
             // when
-            assertThat(delete("/users/me", friend.accessToken()).status()).isEqualTo(204);
+            deleteAccountAndAwait(friend);
 
             // then -> 이 DB는 엔티티로 만든 스키마라 엔티티에 적은 CASCADE가 확인된다
             assertThat(receivedRowCountsOf(friend)).containsExactly("0|0");
@@ -354,7 +354,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
         assertThat(post(friendRequestPath(target), null, requester.accessToken()).status()).isEqualTo(201);
 
         // when
-        assertThat(delete("/users/me", requester.accessToken()).status()).isEqualTo(204);
+        deleteAccountAndAwait(requester);
 
         // then -> 관계 행은 탈퇴로 지워져 관계는 싣지 않는다
         Response listed = get("/users/me/notifications", target.accessToken());

@@ -258,7 +258,7 @@ class MatchE2eTest extends E2eTestSupport {
                     .containsExactlyInAnyOrder(host.userId(), leaver.userId());
 
             // when - 탈퇴는 활성 신청 때문에 막히지 않고, 대기 취소를 먼저 적용한다
-            assertThat(delete("/users/me", leaver.accessToken()).status()).isEqualTo(204);
+            deleteAccountAndAwait(leaver);
 
             // then
             assertThat(userIdsOf(stream.await("MATCH_ROOM_UPDATED")))

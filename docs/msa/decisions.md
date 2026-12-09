@@ -163,6 +163,7 @@
 | D-123 | 12-09 | 세션 | 확정 뒤 이탈은 러닝 WS `RUNNING_LEAVE`(ack `RUNNING_LEFT`), 남은 사람에게 새 S→C `RUNNING_MEMBERS_UPDATED`(`RUNNING_WAITING`과 같은 data), 팀 평균 페이스는 앱이 계산, 뛰는 중 거절은 새 코드 `RUNNING_LEAVE_UNAVAILABLE` | 정함 · D-73 형식 · architecture 「정하지 않은 것」 9를 닫는다 |
 | D-124 | 12-09 | 세션 | 탈퇴 정리 세션 쪽 세부 — 정산은 확정 뒤 이탈 · 끝내기와 같은 판정에 끝난 이유 `ACCOUNT_DELETION` · 쿨다운 없음, 참가가 둘이면 시작이 이른 하나만, 연결 닫기는 방 채널 `ACCOUNT_CLOSE`, inbox는 처리 전에 따로 기록 | 정함 · D-89 · D-93 세션 쪽 |
 | D-125 | 12-09 | 메인 | 탈퇴 saga 메인 접수 — 12-4는 `204` 그대로 · 토큰은 접수 때 무효화, `DELETING`은 끝나지 않은 `saga_instances` 줄, 로그인 · 재가입 · 재발급 · 자리는 `403 ACCOUNT_DELETION_IN_PROGRESS`, 진행표에 `payload` 없음 | 정함 · D-89 응답 변경을 바꿈 |
+| D-126 | 12-09 | 메인 | 탈퇴 saga 메인 끝 — 정리 완료(14-6)는 전용 설정으로 받고 넘기면 보관, 한 트랜잭션에 inbox → 사용자 · saga 잠금 → 결과 반영 → 남은 자리면 미룸 · 아니면 삭제, 삭제 단계를 옛 엔진 탈퇴와 공용으로 해 둘 다 사용자 삭제(14-2)를 보낸다 | 정함 · D-89 · D-93 · D-125 메인 3 |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -1381,3 +1382,17 @@
 - **이유** — 공개 계약을 바꾸지 않아 앱 배포 없이 세션 엔진을 켤 수 있다. 상태를 진행표 한 곳에 두어 '처리 중'과 '다시 보낼 것'이 어긋나지 않는다
 - **대가** — 접수부터 삭제까지 계정이 남는다: 다른 기기의 access 토큰(만료 전)으로 조회는 된다(자리 · 재발급만 막는다), 기기 행이 남아 그 사이 푸시가 갈 수 있다. 세션 · Kafka · Connect가 멈추면 처리 중이 길어진다(1시간 알람은 다음 단계). 로그인 · 재발급마다 진행표 조회 하나가 는다. 진행표가 없는 DB에서는 스위치가 `LEGACY`여도 로그인이 500이라 배포 전에 손 DDL이 필요하다(maintenance-checklist)
 - **영향** — api-spec 12-4 · 1-4 ~ 1-8 · 매칭 신청 · 4-1 · 4-3 · 혼자 달리기, erd `saga_instances` · `outbox_events`, consistency 「계정 탈퇴 saga」 · 「정하지 않은 것」 4, maintenance-checklist, `e2e_test/sql/main-cdc.sql`
+
+### D-126 탈퇴 saga 메인 끝 — 정리 완료 받기, 남은 자리면 미루기, 삭제 단계 공용 (2026-12-09)
+
+`메인` · **정함** — D-89 · D-93의 3(메인이 정리 완료를 받아 지운다)을 만들며 정한 세부다. 다시 보내기(1 · 2 · 4 · 8 · 16분, 그 뒤 30분)와 `DELETING` 1시간 알람은 다음 단계다
+- **결정**
+  1. **받기는 전용 설정으로 켠다** — `kafka.consumer.account-cleanup.enabled`(기본 꺼짐)와 `kafka.consumer.enabled`가 둘 다 켜져야 리스너가 뜬다. 토픽 `{env}.account-cleanup.completed`, 그룹 `{env}.running-service.account-cleanup`. 러닝 결과 리스너 설정과 따로 둔다 — 토픽 · 권한을 만드는 때가 다르다.
+  2. **처리하지 못하면 보관하고 넘긴다** — 러닝 결과 토픽과 같이 `inbox_archived_events`에 남긴다(D-110). 잃으면 그 사용자가 `DELETING`에 갇힌다. 넘기는 것: 계약 위반(헤더 id · `schema_version` 1 · `event_type` · 필수 `saga_id` · `user_id` · `completed_at`, `user_id` ≠ key, 결과의 끝난 이유가 `ACCOUNT_DELETION`이 아님 등 14-3과 같은 검사), saga 줄 없음 · 다른 사용자의 saga · 결과의 사용자가 다름 · 끝나지 않은 saga인데 계정이 없음. 메트릭 `domain`은 `user`다.
+  3. **한 트랜잭션 순서** — inbox 기록(이미 처리한 이벤트면 끝) → 사용자 잠금(접수 · 자리 만들기와 같은 잠금) → saga 줄 잠금(`PESSIMISTIC_WRITE`) → 끝난 saga면 건너뜀 → 결과가 있으면 14-3과 같은 반영 코드 → 넘긴 자리가 남았으면(`existsActive`) 지우지 않고 '정리 대기'로 두며 `last_error`에 까닭만 적는다 → 남지 않았으면 삭제하고 saga를 '끝'으로.
+  4. **미룰 때 시도 횟수는 올리지 않는다** — `attempts`는 정리 요청을 쓴 횟수다. 다시 보낼 시각도 그대로 둔다 — 다시 보내기가 본다.
+  5. **삭제 단계는 옛 엔진 탈퇴와 공용이다** — 스냅샷(`delete_users`) → 기기 → 미뤄진 변경 flush(#116) → `users`(CASCADE) → 리프레시 토큰 한 번 더 → 사용자 삭제 이벤트(14-2 `deleted: true`) → 카카오 연결 끊기. 옛 엔진(`LEGACY`) 동기 탈퇴도 같은 단계를 써서 **이제 14-2 삭제를 보낸다.** access 차단은 접수(D-125)와 옛 엔진 탈퇴 쪽에만 있다 — 3에는 요청 토큰 ID가 없다.
+- **버린 대안** — 러닝 결과 리스너 설정에 함께 켜기 — 토픽 · 권한 준비 순서가 달라 한쪽만 켤 수 없다 / 넘기지 않고 계속 다시 받기 — 계약 위반 하나가 그 파티션을 막는다 / 미룰 때 즉시 다시 보내기 — 결과가 오는 중이면 같은 답만 돌아온다
+- **이유** — 삭제 단계가 한 곳이라 두 엔진의 탈퇴가 같은 것을 지운다. 잠금 순서가 접수와 같아 접수 · 자리 만들기와 엇갈리지 않는다
+- **대가** — 미룬 탈퇴는 다시 보내기(다음 단계)가 생기기 전에는 끝나지 않는다. 혼자 달리기 방을 연 직후 탈퇴하면 방이 CDC로 세션에 닿기 전에 정리 요청이 처리될 수 있어 미뤄진다(E2E에서 봤다) — 다시 보낸 요청이 풀어 준다
+- **영향** — api-spec 14장 상태, consistency 「계정 탈퇴 saga」, maintenance-checklist, metrics-convention `runiverse.kafka.messages` · 보관 알람, erd `inbox_archived_events`, `e2e_test/compose.yml`

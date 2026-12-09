@@ -195,6 +195,31 @@ public abstract class E2eTestSupport {
         return exchange("DELETE", path, null, accessToken, headers);
     }
 
+    /**
+     * 탈퇴(12-4)하고 계정이 실제로 지워질 때까지 기다린다. E2E는 세션 엔진이라 204는 접수일 뿐이다 —
+     * 세션이 정리 완료(14-6)를 보내고 메인이 받아 saga를 끝내야 계정이 지워진다(D-125)
+     */
+    protected void deleteAccountAndAwait(TestUser user) {
+        Response deleted = delete("/users/me", user.accessToken());
+        if (deleted.status() != 204) {
+            throw new IllegalStateException("탈퇴 실패: status=" + deleted.status() + ", body=" + deleted.body());
+        }
+        awaitAccountDeleted(user);
+    }
+
+    /** 탈퇴 saga가 끝나고 계정 행이 사라질 때까지 기다린다 — 끝까지 못 만나면 실패한다. */
+    protected void awaitAccountDeleted(TestUser user) {
+        List<String> state = awaitMainDb("SELECT state FROM saga_instances WHERE saga_type = 'ACCOUNT_DELETION' "
+                + "AND target_id = '" + user.userId() + "'", rows -> rows.equals(List.of("COMPLETED")));
+        if (!state.equals(List.of("COMPLETED"))) {
+            throw new IllegalStateException("탈퇴 saga가 끝나지 않았습니다: " + state);
+        }
+        List<String> users = querySql("SELECT count(*) FROM users WHERE user_id = '" + user.userId() + "'");
+        if (!users.equals(List.of("0"))) {
+            throw new IllegalStateException("saga는 끝났는데 계정이 남았습니다: " + users);
+        }
+    }
+
     // ---------- 다중 인스턴스 — 로드 밸런서 대신 테스트가 붙을 앱 인스턴스를 고른다 ----------
     // 기본 스택은 앱 한 대다. 두 번째 인스턴스(E2E_SECOND_BASE_URL)를 띄운 경우에만 쓴다(MultiInstanceE2eTest)
 

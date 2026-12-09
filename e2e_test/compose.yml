@@ -71,10 +71,12 @@ services:
       - .env.test
     # 세션의 러닝 결과를 받는다(D-110) — 테스트가 계약 픽스처를 브로커에 넣는다(세션 보내기는 아직 없다).
     # 로컬 브로커는 평문이라 계정 · CA가 없다(메인도 평문이면 그 검사를 건너뛴다). environment가 env_file보다 먼저다.
+    # 세션의 탈퇴 정리 완료(14-6)도 받아 계정을 지운다(D-125). 두 번째 인스턴스는 구독을 켜지 않는다.
     # 음악 완료 구독도 함께 켜진다 — AI 서버가 없어 그 토픽에는 아무것도 오지 않는다
     environment: &main-kafka
       KAFKA_CONSUMER_ENABLED: "true"
       KAFKA_CONSUMER_RUNNING_RESULT_ENABLED: "true"
+      KAFKA_CONSUMER_ACCOUNT_CLEANUP_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
     depends_on:
