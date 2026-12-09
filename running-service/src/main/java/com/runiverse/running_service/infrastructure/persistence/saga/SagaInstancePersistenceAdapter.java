@@ -1,5 +1,7 @@
 package com.runiverse.running_service.infrastructure.persistence.saga;
 
+import com.runiverse.running_service.application.saga.port.out.CountStalledSagaInstancesPort;
+import com.runiverse.running_service.application.saga.port.out.LoadDueSagaInstancesPort;
 import com.runiverse.running_service.application.saga.port.out.LockSagaInstancePort;
 import com.runiverse.running_service.application.saga.port.out.SaveSagaInstancePort;
 import com.runiverse.running_service.application.saga.port.out.UpdateSagaInstancePort;
@@ -11,13 +13,15 @@ import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
 public class SagaInstancePersistenceAdapter implements SaveSagaInstancePort, LockSagaInstancePort,
-        UpdateSagaInstancePort, CheckAccountDeletingPort {
+        UpdateSagaInstancePort, CheckAccountDeletingPort, LoadDueSagaInstancesPort, CountStalledSagaInstancesPort {
 
     private final EntityManager entityManager;
 
@@ -56,5 +60,31 @@ public class SagaInstancePersistenceAdapter implements SaveSagaInstancePort, Loc
                 .setParameter("targetId", userId.value().toString())
                 .getResultList()
                 .isEmpty();
+    }
+
+    // 다시 보낼 탈퇴 saga — 상태를 리터럴로 써 끝나지 않은 줄만 담은 부분 인덱스를 탄다(isDeleting과 같은 까닭)
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<SagaInstance> loadDueAccountDeletions(LocalDateTime now, int limit) {
+        List<SagaInstanceJpaEntity> rows = entityManager.createNativeQuery("""
+                        SELECT * FROM saga_instances
+                        WHERE saga_type = 'ACCOUNT_DELETION' AND state = 'PENDING' AND next_retry_at <= :now
+                        ORDER BY next_retry_at
+                        LIMIT :limit
+                        """, SagaInstanceJpaEntity.class)
+                .setParameter("now", now)
+                .setParameter("limit", limit)
+                .getResultList();
+        return rows.stream().map(SagaInstanceJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public long countAccountDeletionsCreatedBefore(LocalDateTime createdBefore) {
+        return ((Number) entityManager.createNativeQuery("""
+                        SELECT count(*) FROM saga_instances
+                        WHERE saga_type = 'ACCOUNT_DELETION' AND state = 'PENDING' AND created_at <= :createdBefore
+                        """)
+                .setParameter("createdBefore", createdBefore)
+                .getSingleResult()).longValue();
     }
 }
