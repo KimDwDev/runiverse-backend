@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 세션 러닝 콤보(M3 콤보 단계) — 두 사람이 좌표를 보내며 30m 안에서 함께 움직이면 콤보가 붙고,
 // 함께 움직인 10초마다 횟수가 오른다. 일시정지한 사람과의 콤보는 상대의 다음 판정에서 끊긴다.
 // 판정은 서버 시계로 하므로 횟수를 보려면 실제로 기다린다. 방이 FINISHED로 닫히면 콤보를 러닝 DB에 옮기고
-// 방 콤보 이벤트(14-4)로 메인에 보낸다(M3 끝내기 6-5).
+// 방 콤보 이벤트(14-4)로 메인에 보낸다(M3 끝내기 6-5). 보낸 뒤 대조 수(D-131)가 두 앱에서 같은지도 본다.
 // 판정은 배치가 올 때만 하고 방 상태를 읽은 뒤 쓴다 — 두 사람의 배치가 동시에 판정되면 서로 상대의 옛 값을 봐
 // 그 배치에서는 붙지 않는다(다음 배치가 붙인다, 메인과 같다). 그래서 한쪽 판정 결과를 받은 뒤에 다른 쪽이 보낸다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
@@ -150,12 +150,13 @@ class SessionRunningComboE2eTest extends E2eTestSupport {
     }
 
     @Test
-    @DisplayName("[같은 인스턴스] 콤보가 쌓인 방이 FINISHED로 닫히면 콤보를 러닝 DB에 옮기고 같은 값이 메인에도 남는다")
+    @DisplayName("[같은 인스턴스] 콤보가 쌓인 방이 FINISHED로 닫히면 콤보를 러닝 DB에 옮기고 같은 값이 메인에도 남아 대조 수가 같다")
     void finishedRoomArchivesCombos() {
-        // given - 함께 10초를 넘겨 콤보 1을 쌓는다
+        // given - 함께 10초를 넘겨 콤보 1을 쌓는다. 대조 게이지는 6시간 창 전체라 앞선 테스트 몫이 있어 기준값을 잡는다
         TestUser chulsu = signUpAndOnboard();
         TestUser younghee = signUpAndOnboard();
         long room = openPairRoomOnSession(chulsu, younghee, ARCHIVE_SLOT_DATE.atTime(18, 0), DISTANCE, startedMinuteAgo());
+        double combosBefore = sessionMetric(RECONCILE_COUNT, Map.of("kind", "combos"));
 
         try (RunningWebSocket chulsuSocket = connectSessionRunningWebSocket(chulsu.accessToken());
              RunningWebSocket youngheeSocket = connectSessionRunningWebSocket(younghee.accessToken())) {
@@ -190,6 +191,12 @@ class SessionRunningComboE2eTest extends E2eTestSupport {
             assertThat(awaitMainDb(combos, rows -> !rows.isEmpty()))
                     .as("콤보가 메인에 반영되지 않았다 — 보관 표(inbox_archived_events)를 본다")
                     .isEqualTo(archived);
+        }
+        // 대조(I5, D-131) — 세션이 이 콤보를 센 뒤 메인의 모든 인스턴스가 같은 수가 된다. 두 사람 기록도 함께 견준다
+        assertThat(awaitMetricAbove(() -> sessionMetric(RECONCILE_COUNT, Map.of("kind", "combos")), combosBefore))
+                .isGreaterThan(combosBefore);
+        for (String kind : List.of("records", "segments", "splits", "combos")) {
+            assertThat(awaitReconciled(kind)).as(() -> reconcileMismatch(kind)).isTrue();
         }
     }
 

@@ -65,6 +65,10 @@ public abstract class E2eTestSupport {
     private static final String SESSION_DIRECT_URL =
             System.getenv().getOrDefault("E2E_SESSION_DIRECT_URL", "http://localhost:8090/api/v1");
     private static final String PROMETHEUS_PATH = "/actuator/prometheus";
+    // 대조 창의 수(D-131) — 메인 · 세션이 같은 이름으로 내고 kind=records|segments|splits|combos로 갈린다
+    protected static final String RECONCILE_COUNT = "runiverse_running_reconcile_count";
+    // 대조 창(reconcile.window) — 진단 쿼리가 게이지와 같은 창을 본다
+    private static final String RECONCILE_WINDOW = "(now() AT TIME ZONE 'Asia/Seoul') - interval '6 hours'";
     // 매칭 방 확정 계약 픽스처 — 두 사람 방을 세션에 넣을 때 쓴다(openPairRoomOnSession)
     private static final String MATCH_CONFIRMED_FIXTURE = "running-room.confirmed/match";
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
@@ -339,7 +343,8 @@ public abstract class E2eTestSupport {
         return "profiles/" + user.userId() + ".png";
     }
 
-    private long applyMatch(TestUser user, LocalDateTime slot, int distanceMeters) {
+    /** 매칭 신청(1-1) — 201이 아니면 던지고, 배정된 방 번호를 돌려준다. */
+    protected long applyMatch(TestUser user, LocalDateTime slot, int distanceMeters) {
         Response response = post("/match-rooms", Map.of(
                 "scheduledStartAt", slot.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
                 "targetDistanceMeters", distanceMeters), user.accessToken());
@@ -622,6 +627,50 @@ public abstract class E2eTestSupport {
             value = metric.getAsDouble();
         }
         return value;
+    }
+
+    /**
+     * 대조 창의 같은 kind 게이지가 메인의 모든 인스턴스와 세션에서 같아질 때까지 기다린다(D-131) — 다른 테스트가 같은 때
+     * 기록을 만들어도 결국 같아진다. 인스턴스마다 같은 표를 세는 게이지라 더하지 않는다. 끝까지 다르면 false다
+     */
+    protected static boolean awaitReconciled(String kind) {
+        Map<String, String> tags = Map.of("kind", kind);
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (System.nanoTime() < deadline) {
+            double session = sessionMetric(RECONCILE_COUNT, tags);
+            if (mainMetricPerInstance(RECONCILE_COUNT, tags).stream().allMatch(main -> main == session)) {
+                return true;
+            }
+            sleepQuietly(Duration.ofMillis(500));
+        }
+        return false;
+    }
+
+    /**
+     * {@link #awaitReconciled}가 실패했을 때 붙일 진단 — 두 수와, 창 안에서 어느 한쪽에만 있는 것을 보여 원인이 된 테스트를 찾게 한다.
+     * 기록 · 조각 · 구간은 기록 번호(세션 번호를 메인이 그대로 쓴다)로, 콤보는 두 DB가 번호를 따로 매기므로(D-92) 자연키로 견준다
+     */
+    protected String reconcileMismatch(String kind) {
+        Map<String, String> tags = Map.of("kind", kind);
+        List<String> running;
+        List<String> main;
+        if ("combos".equals(kind)) {
+            String key = "c.running_room_id || ':' || c.first_user_id || ':' || c.second_user_id || ':' || c.segment_number";
+            running = queryRunningDb("SELECT " + key + " FROM running_combos c WHERE c.end_at >= " + RECONCILE_WINDOW
+                    + " ORDER BY 1");
+            main = queryMainDb("SELECT " + key + " FROM running_combos c WHERE c.end_at >= " + RECONCILE_WINDOW
+                    + " AND EXISTS (SELECT 1 FROM running_records r WHERE r.running_room_id = c.running_room_id"
+                    + " AND r.running_record_id >= 1000000) ORDER BY 1");
+        } else {
+            running = queryRunningDb("SELECT running_record_id FROM running_records WHERE end_at >= " + RECONCILE_WINDOW
+                    + " ORDER BY 1");
+            main = queryMainDb("SELECT running_record_id FROM running_records WHERE running_record_id >= 1000000"
+                    + " AND end_at >= " + RECONCILE_WINDOW + " ORDER BY 1");
+        }
+        return "대조 창의 %s 수가 두 DB에서 다르다 — 세션 %s · 메인(인스턴스별) %s, 러닝 DB에만 있는 것 %s, 메인에만 있는 것 %s"
+                .formatted(kind, sessionMetric(RECONCILE_COUNT, tags), mainMetricPerInstance(RECONCILE_COUNT, tags),
+                        running.stream().filter(id -> !main.contains(id)).toList(),
+                        main.stream().filter(id -> !running.contains(id)).toList());
     }
 
     // 이름이 같고 주어진 태그를 모두 가진 시계열의 합 — 없으면 0(아직 한 번도 기록하지 않았다)

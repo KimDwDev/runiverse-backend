@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 조기 종료(forced=true)는 바로 확정한다. 두 사람 매칭 방에서 목표의 80% 미만이면 페널티(쿨다운)가 붙는다.
 // 마지막 러너가 끝내면 방이 닫힌다 — 기록이 하나라도 있으면 FINISHED.
 // 목표 도달 자동 종료, 결과 이벤트(14-3)의 메인 반영 · 대조 수(D-131), 결과를 나르는 러닝 DB 커넥터의
-// heartbeat 나이(D-134)도 여기서 본다. 콤보 보관(14-4)은 SessionRunningComboE2eTest가 본다.
+// heartbeat 나이(D-134)도 여기서 본다. 콤보 보관(14-4)과 그 대조 수는 SessionRunningComboE2eTest가 본다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
 @SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 끝내기 E2E 테스트")
@@ -40,7 +40,6 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     private static final LocalDate RESULT_SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(10);
     private static final int DISTANCE = 3000;
     private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
-    private static final String RECONCILE_COUNT = "runiverse_running_reconcile_count";
     private static final String HEARTBEAT_AGE = "runiverse_cdc_heartbeat_age_seconds";
     // 5m × 60구간 = 300m · 120초 — 기록 최소 기준(100m · 60초, running-finish.*)은 넘고 3km 목표의 80%에는 한참 못 미친다
     private static final int POINTS_PER_BATCH = 61;
@@ -408,26 +407,6 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> data(Map<String, Object> envelope) {
-        return (Map<String, Object>) envelope.get("data");
-    }
-
-    // 두 앱의 같은 kind 게이지가 같아질 때까지 기다린다 — 다른 테스트가 같은 때 기록을 만들어도 결국 같아진다
-    // 실패하면 두 수와 창 안의 기록 번호가 어느 쪽에만 있는지 보여 준다 — 원인이 된 테스트를 찾게
-    private String reconcileMismatch(String kind) {
-        Map<String, String> tags = Map.of("kind", kind);
-        String window = "end_at >= (now() AT TIME ZONE 'Asia/Seoul') - interval '6 hours'";
-        List<String> running = queryRunningDb("SELECT running_record_id FROM running_records WHERE " + window
-                + " ORDER BY 1");
-        List<String> main = queryMainDb("SELECT running_record_id FROM running_records WHERE running_record_id >= 1000000 AND "
-                + window + " ORDER BY 1");
-        return "대조 창의 %s 수가 두 DB에서 다르다 — 세션 %s · 메인(인스턴스별) %s, 러닝 DB에만 있는 기록 %s, 메인에만 있는 기록 %s".formatted(
-                kind, sessionMetric(RECONCILE_COUNT, tags), mainMetricPerInstance(RECONCILE_COUNT, tags),
-                running.stream().filter(id -> !main.contains(id)).toList(),
-                main.stream().filter(id -> !running.contains(id)).toList());
-    }
-
     // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다
     private static double awaitSessionHeartbeatAge() {
         long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
@@ -444,22 +423,8 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
         return age;
     }
 
-    private static boolean awaitReconciled(String kind) {
-        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-        while (System.nanoTime() < deadline) {
-            Map<String, String> tags = Map.of("kind", kind);
-            // 인스턴스마다 같은 표를 세는 게이지라 더하지 않고, 메인의 모든 인스턴스가 세션과 같은지 본다
-            double session = sessionMetric(RECONCILE_COUNT, tags);
-            if (mainMetricPerInstance(RECONCILE_COUNT, tags).stream().allMatch(main -> main == session)) {
-                return true;
-            }
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
-        return false;
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> data(Map<String, Object> envelope) {
+        return (Map<String, Object>) envelope.get("data");
     }
 }
