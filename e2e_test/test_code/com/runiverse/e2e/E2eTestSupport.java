@@ -70,9 +70,10 @@ public abstract class E2eTestSupport {
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
     private static final String SECOND_APP_CONTAINER =
             System.getenv().getOrDefault("E2E_SECOND_APP_CONTAINER", "runiverse-e2e-app2");
+    // 메인 옛 엔진의 러닝 WS — 경로 프록시의 러닝 WS는 세션으로 가므로(M3) 메인 포트에 바로 붙는다.
     // 핸들러가 등록된 경로(application.properties의 websocket.running-endpoint)를 컨텍스트 경로 뒤에 붙인다
-    private static final String RUNNING_WEBSOCKET_URL =
-            BASE_URL.replaceFirst("^http", "ws") + "/ws/running";
+    private static final String MAIN_RUNNING_WEBSOCKET_URL =
+            APP_DIRECT_URL.replaceFirst("^http", "ws") + "/ws/running";
     private static final String MAIL_LOG_MARKER = "[인증] 인증 메일 발송 건너뜀: 로컬 프로필";
     private static final Pattern VERIFICATION_CODE = Pattern.compile("\\d{6}");
     private static final int CODE_LOOKUP_RETRIES = 10;
@@ -223,8 +224,9 @@ public abstract class E2eTestSupport {
     // ---------- 다중 인스턴스 — 로드 밸런서 대신 테스트가 붙을 앱 인스턴스를 고른다 ----------
     // 기본 스택은 앱 한 대다. 두 번째 인스턴스(E2E_SECOND_BASE_URL)를 띄운 경우에만 쓴다(MultiInstanceE2eTest)
 
+    // 첫 메인 인스턴스에 바로 붙는다 — 프록시의 러닝 WS는 세션으로 가므로(M3) 옛 엔진 WS를 보는 검사가 메인에 닿게 한다
     protected static String primaryBaseUrl() {
-        return BASE_URL;
+        return APP_DIRECT_URL;
     }
 
     protected static String secondBaseUrl() {
@@ -249,14 +251,14 @@ public abstract class E2eTestSupport {
     }
 
     /**
-     * 세션의 러닝 WebSocket에 직접 붙는다 — 경로 프록시의 러닝 WS는 엔진 스위치와 함께 M3에 세션으로 돌린다.
+     * 세션의 러닝 WebSocket에 앱처럼 경로 프록시로 붙는다 — 프록시의 러닝 WS 규칙(20번)이 세션으로 가는지도 함께 본다.
      * 세션 핸드셰이크는 최소 버전을 보지 않는다(D-117)
      */
     protected RunningWebSocket connectSessionRunningWebSocket(String accessToken) {
-        return connectSessionRunningWebSocketOn(SESSION_DIRECT_URL, accessToken);
+        return connectSessionRunningWebSocketOn(BASE_URL, accessToken);
     }
 
-    /** 세션 인스턴스를 골라 러닝 WS에 붙는다 — 다른 인스턴스로 다시 붙기를 볼 때 쓴다. */
+    /** 세션 인스턴스를 골라 러닝 WS에 붙는다 — 다른 인스턴스로 다시 붙기를 볼 때 쓴다(프록시 주소를 주면 프록시로). */
     protected RunningWebSocket connectSessionRunningWebSocketOn(String sessionBaseUrl, String accessToken) {
         return RunningWebSocket.connect(HTTP_CLIENT, sessionBaseUrl.replaceFirst("^http", "ws") + "/ws/running",
                 accessToken, Map.of());
@@ -361,14 +363,14 @@ public abstract class E2eTestSupport {
         return runningRoomId;
     }
 
-    /** 러닝 WebSocket에 붙는다. 토큰이 null이면 핸드셰이크가 401로 막히는지 확인하는 용도다. */
-    protected RunningWebSocket connectRunningWebSocket(String accessToken) {
-        return RunningWebSocket.connect(HTTP_CLIENT, RUNNING_WEBSOCKET_URL, accessToken, SUPPORTED_APP_VERSION);
+    /** 메인 옛 엔진의 러닝 WebSocket에 붙는다. 토큰이 null이면 핸드셰이크가 401로 막히는지 확인하는 용도다. */
+    protected RunningWebSocket connectMainRunningWebSocket(String accessToken) {
+        return RunningWebSocket.connect(HTTP_CLIENT, MAIN_RUNNING_WEBSOCKET_URL, accessToken, SUPPORTED_APP_VERSION);
     }
 
     /** 기본 앱 버전 헤더 대신 이 헤더만 싣는다 — 빈 맵이면 앱 버전 헤더 없이 연결한다. */
-    protected RunningWebSocket connectRunningWebSocket(String accessToken, Map<String, String> headers) {
-        return RunningWebSocket.connect(HTTP_CLIENT, RUNNING_WEBSOCKET_URL, accessToken, headers);
+    protected RunningWebSocket connectMainRunningWebSocket(String accessToken, Map<String, String> headers) {
+        return RunningWebSocket.connect(HTTP_CLIENT, MAIN_RUNNING_WEBSOCKET_URL, accessToken, headers);
     }
 
     protected SseStream openMatchStream(String accessToken) {

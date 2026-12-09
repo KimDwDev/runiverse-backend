@@ -148,7 +148,7 @@ class MatchE2eTest extends E2eTestSupport {
         TestUser user = signUpAndOnboard();
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken())
                 .number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
 

@@ -926,7 +926,7 @@ class RecordCardE2eTest extends E2eTestSupport {
     private long finishSoloRun(TestUser user) {
         List<Long> before = runningRecordIds(user);
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken()).number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             for (int from = 0; from < POINT_COUNT; from += BATCH_SIZE) {

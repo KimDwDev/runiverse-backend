@@ -64,7 +64,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
         assertThat(ready.number("targetDistanceMeters")).isNull();
 
         // when - 2. WebSocket으로 시작하고 좌표를 흘려보낸 뒤 종료한다
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             // 연결만으로는 아무것도 정해지지 않는다 — 어느 방인지는 RUNNING_START가 정한다
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
@@ -156,7 +156,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
         TestUser user = signUpAndOnboard();
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken())
                 .number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             sendTrack(socket);
@@ -186,7 +186,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
         TestUser user = signUpAndOnboard();
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken())
                 .number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             sendTrack(socket);
@@ -207,7 +207,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
         TestUser user = signUpAndOnboard();
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken())
                 .number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             sendTrack(socket);
@@ -289,7 +289,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
     @DisplayName("토큰 없이는 러닝 WebSocket 핸드셰이크가 열리지 않는다")
     void handshakeRequiresToken() {
         // when - then
-        assertThatThrownBy(() -> connectRunningWebSocket(null))
+        assertThatThrownBy(() -> connectMainRunningWebSocket(null))
                 .isInstanceOf(RunningWebSocket.HandshakeFailedException.class)
                 .hasMessageContaining("401");
     }
@@ -299,7 +299,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
     void messagesBeforeStartAreRejected() {
         // given
         TestUser user = signUpAndOnboard();
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             // when - 연결만으로는 어느 방인지 정해지지 않는다
             socket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", List.of(point(0))));
             // then
@@ -318,7 +318,7 @@ class SoloRunningE2eTest extends E2eTestSupport {
     void unknownMessageDoesNotCloseConnection() {
         // given
         TestUser user = signUpAndOnboard();
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             // when - then
             socket.send("HEALTH_CHECK", Map.of());
             socket.await("HEALTH_CHECKED");
