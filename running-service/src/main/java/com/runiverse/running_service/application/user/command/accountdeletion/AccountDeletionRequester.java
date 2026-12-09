@@ -10,7 +10,6 @@ import com.runiverse.running_service.domain.saga.SagaInstance;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -20,14 +19,13 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AccountDeletionRequester {
 
-    // 첫 다시 보내기까지 — 세션이 이 안에 완료를 보내지 않으면 같은 saga로 다시 보낸다
-    private static final Duration FIRST_RETRY_DELAY = Duration.ofMinutes(1);
-
     private final CheckAccountDeletingPort checkAccountDeletingPort;
     private final AccountDeletionMatchLeaver accountDeletionMatchLeaver;
     private final GenerateSagaIdPort generateSagaIdPort;
     private final SaveSagaInstancePort saveSagaInstancePort;
     private final PublishAccountCleanupRequestedPort publishAccountCleanupRequestedPort;
+    // 첫 다시 보내기는 간격의 첫 칸 뒤 — 세션이 그 안에 완료를 보내지 않으면 같은 saga로 다시 보낸다(ResendAccountCleanupHandler)
+    private final AccountCleanupRetryProperties retryProperties;
 
     public void request(UserId userId) {
         // 1. 이미 받은 탈퇴면 saga를 새로 열지 않는다 — 앞선 saga가 다시 보내기로 끝낸다
@@ -39,7 +37,7 @@ public class AccountDeletionRequester {
         // 3. saga를 열고 정리 요청을 같은 트랜잭션에 쓴다 — 둘 중 하나만 남으면 다시 보내기가 짝을 잃는다
         LocalDateTime now = LocalDateTime.now();
         UUID sagaId = generateSagaIdPort.generate();
-        saveSagaInstancePort.save(SagaInstance.startAccountDeletion(sagaId, userId, now, FIRST_RETRY_DELAY));
+        saveSagaInstancePort.save(SagaInstance.startAccountDeletion(sagaId, userId, now, retryProperties.backoff()));
         publishAccountCleanupRequestedPort.publish(sagaId, userId, now);
     }
 }
