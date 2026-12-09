@@ -78,6 +78,13 @@
     -- 확인: 앱 계정으로 1분 이내 시각이 나오면 끝
     SELECT max(created_at) FROM cdc_heartbeats;
     ```
+  - (러닝 DB 커넥터가 붙은 뒤 세션 앱 배포, D-134) 세션 앱 계정이 러닝 DB `cdc_heartbeats`를 읽을 수 있어야 한다. 권한을 준 뒤 세션 앱에 `CDC_HEARTBEAT_MONITOR_ENABLED=true`로 켠다(기본 꺼짐). 같은 배포에 Grafana 알람 `runiverse.cdc.heartbeat.age{application="running-session-service"}`를 걸고, 메인 쪽 규칙도 `application="running-service"`로 좁혔는지 본다(metrics-convention 「알람」).
+    ```sql
+    -- 러닝 DB에서
+    GRANT SELECT ON cdc_heartbeats TO <세션 앱 계정>;
+    -- 확인: 세션 앱 계정으로 1분 이내 시각이 나오면 끝
+    SELECT max(created_at) FROM cdc_heartbeats;
+    ```
   - (마감 예약 ① 코드가 들어가는 배포, D-128) 메인 `scheduled_jobs`에 `failed_attempts` 컬럼. 엔티티가 매핑해 **컬럼이 없으면 예약 저장 · 조회 · 실행이 모두 실패한다** — 모집 마감 · 시작 · 강제 종료가 멈춘다. 기본값이 있어 옛 앱이 함께 돌아도 된다. 같은 배포에 Grafana 알람 `runiverse.scheduling.jobs.stuck` · `runiverse.match.close.overdue`(metrics-convention 「알람」)를 건다.
     ```sql
     ALTER TABLE scheduled_jobs ADD COLUMN failed_attempts int NOT NULL DEFAULT 0;
@@ -119,7 +126,7 @@
 - [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
   1. 토픽 `{env}.running-room.result`(파티션 3 — 만든 뒤 늘리지 않는다, D-115)와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
   2. 위 보관 표 `inbox_archived_events`.
-  3. D-92 「켜기 전에 갖출 것」과 D-99(세션일 때 메인이 옛 예약을 걸지 않기), SESSION 확정 방의 메인 '나가기' 막기 — [msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M2 · M3.
+  3. D-92 「켜기 전에 갖출 것」(러닝 DB heartbeat 나이 알람 포함 — 위 D-134 항목)과 D-99(세션일 때 메인이 옛 예약을 걸지 않기), SESSION 확정 방의 메인 '나가기' 막기 — [msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M2 · M3.
   4. 손 스키마가 사본 쓰기와 맞는지 — 콤보 자연키 UNIQUE(4열)가 있어야 `ON CONFLICT`가 돈다(없으면 콤보가 모두 보관된다). 기록 · 조각 IDENTITY는 `BY DEFAULT`여야 받은 번호로 넣을 수 있다(`ALWAYS`면 모두 보관된다).
      ```sql
      SELECT pg_get_constraintdef(oid) FROM pg_constraint

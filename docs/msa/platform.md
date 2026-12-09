@@ -111,7 +111,7 @@
 
 | 단계 | 다른 것 |
 |---|---|
-| 1. DB | 러닝 DB용 파라미터 그룹을 새로 만든다(`rds.logical_replication=1`, 바꿔 끼운 뒤 재부팅). `outbox_events`·`cdc_heartbeats`·publication·아웃박스 CHECK·IDENTITY 시작값(1,000,000)은 손 SQL이 만든다 — JPA가 못 만드는 것은 세션 앱의 `running-db-extra.sql` 한 파일이고, 로컬 · E2E는 앱이 자동으로, test · 운영은 손 SQL과 함께 사람이 돌린다(D-103). publication은 테이블 주인만 만들므로 테이블 주인 역할로 돌린다. `debezium` 계정 권한은 cdc.md와 같다. WAL 상한은 디스크에 맞춰 서비스 DB(10GB / 100 GiB)보다 낮춘다 |
+| 1. DB | 러닝 DB용 파라미터 그룹을 새로 만든다(`rds.logical_replication=1`, 바꿔 끼운 뒤 재부팅). `outbox_events`·`cdc_heartbeats`·publication·아웃박스 CHECK·IDENTITY 시작값(1,000,000)은 손 SQL이 만든다 — JPA가 못 만드는 것은 세션 앱의 `running-db-extra.sql` 한 파일이고, 로컬 · E2E는 앱이 자동으로, test · 운영은 손 SQL과 함께 사람이 돌린다(D-103). publication은 테이블 주인만 만들므로 테이블 주인 역할로 돌린다. `debezium` 계정 권한은 cdc.md와 같다. 세션 앱 계정에는 `cdc_heartbeats` `SELECT`를 준다(heartbeat 나이 게이지, D-134). WAL 상한은 디스크에 맞춰 서비스 DB(10GB / 100 GiB)보다 낮춘다 |
 | 2. Kafka | 같은 Connect 워커라 계정 `{env}.debezium`·Connect 내부 토픽·그룹은 그대로다. 결과 토픽과 새 heartbeat 토픽의 `WRITE` `DESCRIBE`만 더한다 — 이름은 「새 이름」 |
 | 3. Connect | 새로 설치하지 않는다. 러닝 DB 비밀번호·주소를 담은 시크릿 파일 하나를 더한다. prod: 러닝 DB 보안 그룹이 Kafka EC2 보안 그룹의 5432를 허용, `sslmode=require`(인증서 확인은 cdc.md 「정하지 않은 것」 7과 같이). test: 메모리부터 본다(「test 환경」) |
 | 4. 커넥터 | `infra/kafka/connectors/{env}-outbox.json`을 복사해 이름·`database.dbname`·`slot.name`·시크릿 참조·**`topic.prefix`**를 바꾼다. heartbeat 토픽은 `{env}.debezium-heartbeat.<topic.prefix>`라 prefix가 같으면 서비스 DB 커넥터와 겹친다. prefix를 바꾸면 predicate 패턴(`<prefix>\.public\.outbox_events`)도 바꾸고, 스키마가 `public`이 아니면 `table.include.list`도 바꾼다. 컬럼 매핑(헤더 `id`·key·`topic`·문자열 value)은 그대로 — 메인 inbox 코드를 다시 쓴다. `table.field.event.timestamp`는 걸지 않는다 — 아웃박스 `created_at`은 시간대 없는 KST라 레코드 시각이 9시간 밀려 메인 `runiverse.running.replica.lag`가 0으로 굳는다. 레코드 시각은 기본값(커넥터가 처리한 시각)으로 둔다(12-08) |

@@ -876,6 +876,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 > 러닝 DB CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(running-room\.result|account-cleanup\.completed)$'` — 배포 DB는 그 환경 토픽만 허용한다(메인과 같은 규칙)
 > 받는 토픽은 `running-room.confirmed` · `user.changed` · `account-cleanup.requested`다. 방 확정 · 탈퇴 정리 요청은 처리하지 못해도 건너뛰지 않고 아래 `inbox_archived_events`에 보관한다([msa/outbox-inbox.md](msa/outbox-inbox.md), D-105).
 > publication · 하트비트 권한은 손 SQL이 만든다 — [msa/platform.md](msa/platform.md) 「러닝 DB CDC」.
+> 세션 앱은 `cdc_heartbeats`의 `max(created_at)`만 읽어 러닝 DB 커넥터 heartbeat 나이 게이지를 낸다(D-134, `cdc.heartbeat-monitor.enabled`일 때) — 세션 앱 계정에 `SELECT` 권한이 있어야 한다.
 
 ### inbox_archived_events (처리하지 못하고 넘긴 메시지)
 

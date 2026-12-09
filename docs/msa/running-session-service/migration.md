@@ -296,6 +296,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] 러닝 DB 기록 · 조각 IDENTITY `START WITH 1000000` `BY DEFAULT` — 끝내기가 기록 · 조각 표를 만들 때 `running-db-extra.sql`에 넣는다(D-90)
 - [ ] 러닝 DB → Kafka 두 번째 커넥터 · 슬롯을 test · 운영에 붙인다 — platform 「러닝 DB CDC」. dev · E2E에는 12-02부터 있다(`e2e_test/kafka/connectors/running-outbox.json`). 세션이 결과 아웃박스를 쓰기 시작하면 test부터
 - [ ] 결과 리스너를 켜기 전 D-92 「켜기 전에 갖출 것」 중 M3로 옮긴 것(D-115) — 결과 크기 상한(12-09 정함 · 세션 검사와 E2E 커넥터는 됨, D-120 — test · 운영 러닝 DB 커넥터에 압축 · 요청 한도 두 줄), 시간 기준 신선도 경보(러닝 DB heartbeat 나이), 버려진 WAL 구간의 결과를 다시 내는 도구, 몇 분마다 최근 창 대조(아래 대조와 함께)
+  - 12-09 신선도 경보 — 세션이 메인과 같은 게이지 `runiverse.cdc.heartbeat.age`를 러닝 DB `cdc_heartbeats`로 낸다(`application`으로 가름, 설정으로 켬). 알람은 앱별 두 줄(D-134). 운영은 세션 앱 계정 `SELECT` 권한 · 플래그 · Grafana 규칙(maintenance-checklist). E2E는 세션이 3분 미만 값을 내는 것을 본다 — SESSION 한 대 253개 중 222 통과 · 31 건너뜀 · 실패 0
 - [x] 러닝 DB와 메인 사본의 대조 작업(D-51 · D-114) — consistency 「대조」. 돌릴 자리(「정하지 않은 것」 6)를 먼저 정한다. 세션이 기록을 쓰기 시작하는 끝내기와 함께, 결과 리스너를 운영에서 켜기 전에
   - 12-09 I5 최근 창 — 메인 · 세션이 같은 창의 기록 · 조각 · 구간 · 콤보 수를 1분마다 세어 `runiverse.running.reconcile.count`로 내고 알람이 차이를 본다(D-131). E2E는 유예 0초 · 주기 1초로 혼자 달리기를 끝낸 뒤 두 앱의 수가 같아지는 것을 본다. 대조 당겨 오기 · I2 · I3 · I4는 나중
 - [x] 시작 — 방 확정으로 받은 행을 읽는다. 모르는 방이면 바로 `RUNNING_SESSION_UNAVAILABLE`(앱이 다시 보낸다, 당겨 오지 않는다 — D-98). 대기 입장도 같다

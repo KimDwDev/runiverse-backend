@@ -171,6 +171,7 @@
 | D-131 | 12-09 | 공통 | 대조 I5는 양쪽 게이지 — 메인 · 세션이 같은 창의 기록 · 조각 · 구간 · 콤보 수를 각자 세어 내고 알람이 세션 − 메인 차이를 본다, 당겨 오기 · I2 · I3 · I4는 나중 | 정함 · consistency 「정하지 않은 것」 6의 I5 몫 · metrics `replica.missing`을 바꾼다 |
 | D-132 | 12-09 | 공통 | 골든 트랙 동등성 — 공유 픽스처(`contracts/golden-tracks/`)를 두 앱이 각자 자기 엔진으로 돌려 같은 기대값과 견주고, 기대값은 옛 엔진(메인)으로만 만든다. 복사한 계산 클래스는 패키지 이름 말고 같아야 한다(CI 검사, 의도한 차이는 목록에 결정 번호와 함께). 입력은 합성 9개로 시작하고 익명화한 실제 트랙은 나중에 더한다 | 정함 · migration 「병행 유지」 3 |
 | D-133 | 12-09 | 공통 | E2E 두 구성 — `E2E_ENGINE=LEGACY`(지금 운영 모양: 세션 앱 · 러닝 DB · 세션 Redis 없음, 러닝 WS도 메인, 메인 커넥터만, 결과 · 정리 완료 구독 꺼짐, 스위치 LEGACY)와 `SESSION`(기본), 한 구성 테스트는 `@SessionEngineOnly` · `@LegacyEngineOnly`, CI는 두 구성 matrix, 다중 인스턴스는 두 구성 모두 로컬 | 정함 · migration M3 · D-86 |
+| D-134 | 12-09 | 공통 | 러닝 DB heartbeat 나이 — 세션이 메인과 같은 게이지 `runiverse.cdc.heartbeat.age`를 러닝 DB `cdc_heartbeats`로 내고 `application`으로 가른다, 알람은 앱별 두 줄 | 정함 · D-92 · D-115 신선도 경보 · D-129 |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -1492,3 +1493,15 @@
 - **대가** — CI E2E가 두 번 돈다(병렬이라 벽시계는 비슷, 러너 시간은 두 배). 같은 흐름을 두 번 적는 테스트가 조금 생긴다. 구성 값 없이 Gradle로 바로 돌리면 두 애너테이션 테스트가 모두 건너뛴다(run-e2e.sh가 늘 넣는다)
 - **함께 고친 것** — 대조 수 · heartbeat 나이 게이지 E2E가 메인 두 인스턴스 값을 더해 읽어 다중 인스턴스에서 두 배가 됐다(D-131 · D-129 때 한 대로만 돌렸다). 인스턴스마다 따로 읽어 대조는 모든 인스턴스가 세션과 같은지, 나이는 가장 큰 값을 본다
 - **영향** — `e2e_test/`(compose · run-e2e.sh · 프록시 · 커넥터 등록 · 스위치 SQL · 테스트), CI(`backend-ci-cd`), CLAUDE.md 「빌드 및 테스트」, migration M3
+
+### D-134 러닝 DB heartbeat 나이 — 세션이 같은 게이지를 낸다 (2026-12-09)
+
+`공통` · **정함** — D-92 「켜기 전에 갖출 것」 중 D-115가 M3로 옮긴 '시간 기준 신선도 경보(러닝 DB heartbeat 나이)'를 채운다. D-129의 메인 게이지를 세션에 그대로 둔다
+- **결정**
+  1. **세션이 잰다** — 세션 주기 작업(30초, `cdc.heartbeat-monitor.interval`)이 러닝 DB `max(cdc_heartbeats.created_at)`을 읽어 지금과의 차이를 넣는다. 클래스 · 설정 이름 · 꺼진 기본값 · NaN · +Inf · 음수 0은 메인(D-129)과 같다. `cdc_heartbeats`는 두 DB에 따로 있어 자기 DB만 읽는다.
+  2. **같은 이름, `application`으로 가른다** — 지표는 `runiverse.cdc.heartbeat.age` 그대로다(대조 수 D-131과 같은 방식). 그래서 D-129의 알람 `max(...) ≥ 180초`를 앱별 두 줄로 나눈다 — 메인 쪽은 '방 확정이 세션에 가지 않는다', 세션 쪽은 '결과 · 콤보 · 정리 완료가 메인에 가지 않는다'로 뜻과 대응이 다르다. 기준(180초, 2분 지속)은 같다.
+  3. **켜는 때** — 러닝 DB 커넥터가 붙은 환경에서만 켠다(E2E · test · 운영). 세션 로컬은 `running-db-extra.sql`이 표를 만들지만 커넥터가 없어 켜면 +Inf와 WARN이 주기마다 남는다.
+- **버린 대안** — 세션 전용 이름(`runiverse.running.cdc.heartbeat.age`) — 같은 것을 재는데 이름이 둘이 되고, 알람 · 대시보드를 앱별로 가르는 것은 공통 태그로 이미 된다 / 메인이 러닝 DB heartbeat를 읽기 — 메인이 러닝 DB를 읽게 된다(경계 검사 3) / heartbeat 토픽을 메인이 받아 재기 — D-129와 같은 이유로 버린다
+- **이유** — 결과 리스너를 켜기 전에 '러닝 DB 커넥터가 살았나'를 시간으로 본다. 바이트 기준 슬롯 경보는 결과가 적은 시간에 늦다(consistency 「막는 장치」)
+- **대가** — 지금 `max(runiverse.cdc.heartbeat.age)`로 건 규칙이 있으면 두 앱 값을 섞으므로 앱별로 고쳐 건다(Grafana는 아직 걸기 전이다). 커넥터가 DB에 쓰는지만 보고 Kafka 전달 · 메인 반영은 보지 않는다 — 그건 메인 `replica.lag` · 보관 · 대조 알람이 본다. 운영에서 세션 앱 계정에 러닝 DB `cdc_heartbeats` `SELECT`를 손으로 준다
+- **영향** — metrics-convention 지표 · 알람, erd 러닝 DB `cdc_heartbeats`, maintenance-checklist, 세션 `application.properties`, `e2e_test/compose.yml`, migration M3
