@@ -94,6 +94,15 @@ public class RoomPlayer {
         end(status.leaveWith(cooldownUntil != null), RunningPlayerEndReason.NO_SHOW, cooldownUntil, leftAt);
     }
 
+    // 확정 뒤 이탈 — 시작하지 않은 참가만 나간다. 뛰는 사람은 끝내기로 그만둔다 — 핸들러가 먼저 거른다.
+    // 페널티면 쿨다운이 끝나는 절대 시각을 남긴다
+    void leaveAfterConfirm(LocalDateTime cooldownUntil, LocalDateTime leftAt) {
+        if (status != RunningPlayerStatus.JOINED) {
+            throw new InvalidPlayerStatusTransitionException();
+        }
+        end(status.leaveWith(cooldownUntil != null), RunningPlayerEndReason.LEFT_AFTER_CONFIRM, cooldownUntil, leftAt);
+    }
+
     private void end(RunningPlayerStatus next, RunningPlayerEndReason endReason, LocalDateTime cooldownUntil,
                      LocalDateTime finishedAt) {
         this.status = status.transitionTo(next);

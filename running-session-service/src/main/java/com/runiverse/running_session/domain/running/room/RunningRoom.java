@@ -10,6 +10,7 @@ import com.runiverse.running_session.domain.running.player.vo.Weight;
 import com.runiverse.running_session.domain.running.room.exception.DuplicateRoomPlayerException;
 import com.runiverse.running_session.domain.running.room.exception.InvalidCloseAtException;
 import com.runiverse.running_session.domain.running.room.exception.InvalidRoomScheduleException;
+import com.runiverse.running_session.domain.running.room.exception.InvalidRoomStatusTransitionException;
 import com.runiverse.running_session.domain.running.room.exception.NotRoomPlayerException;
 import com.runiverse.running_session.domain.running.room.exception.RoomPlayersRequiredException;
 import com.runiverse.running_session.domain.running.room.exception.RunningRoomTypeRequiredException;
@@ -173,6 +174,29 @@ public class RunningRoom {
                 && ratio < penaltyDistanceRatio
                 && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
         player.leaveRunning(penalty ? finishedAt.plusSeconds(cooldowns.earlyFinishSeconds()) : null, finishedAt);
+        return player;
+    }
+
+    // 확정 뒤 이탈(RUNNING_LEAVE) — 시작하지 않은 참가가 나가고 인원이 하나 준다. 0명이 되면 방을 취소로 닫는다.
+    // 방이 시작됐어도 본인이 JOINED면 나갈 수 있다 — 인원이 줄어야 혼자 남은 사람이 이어서 나갈 때 면제된다(메인과 같다).
+    // 제재는 매칭 방이고 나가기 전 인원이 둘 이상일 때만이다 — 확정 뒤라 모집 마감 조건은 늘 참이다.
+    // 닫힌 방 · 뛰는 사람은 핸들러가 먼저 거른다 — 여기서 터지면 그 검사가 샌 것이다
+    public RoomPlayer leave(UserId userId, LocalDateTime leftAt) {
+        RoomPlayer player = activePlayerOf(userId).orElseThrow(NotRoomPlayerException::new);
+        if (status.isTerminal()) {
+            throw new InvalidRoomStatusTransitionException();
+        }
+        // 바꾸기 전에 모두 계산한다 — 참가자 전이가 터지면 방은 그대로다
+        PlayerCount left = playerCount.leave();
+        boolean lastOne = left.current() == 0;
+        RunningRoomStatus next = lastOne ? status.transitionTo(RunningRoomStatus.CANCELLED) : status;
+        boolean penalty = type == RunningRoomType.MATCH && playerCount.current() >= PENALTY_MIN_PLAYER_COUNT;
+        player.leaveAfterConfirm(penalty ? leftAt.plusSeconds(cooldowns.leaveSeconds()) : null, leftAt);
+        this.playerCount = left;
+        this.status = next;
+        if (lastOne) {
+            this.closeAt = leftAt;
+        }
         return player;
     }
 
