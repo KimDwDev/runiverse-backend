@@ -19,7 +19,8 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 세션이 보낸 러닝 결과(14-3 · 14-4)를 메인이 받아 사본에 적는다 — 세션 보내기는 아직 없어 계약 픽스처를 브로커에 직접 넣는다.
+// 세션이 보낸 러닝 결과(14-3 · 14-4)를 메인이 받아 사본에 적는다 — 정해진 값과 실패 경우를 보려고 계약 픽스처를 브로커에 직접 넣는다
+// (세션 끝내기에서 오는 진짜 흐름은 SessionRunningFinishE2eTest · SessionRunningFullFlowE2eTest가 본다).
 // 단위 테스트가 못 보는 것을 배포 이미지로 본다(D-112 13): 손으로 쓴 SQL(없을 때만 넣기 · 일괄 UPDATE) · Redis 쿨다운 스크립트 ·
 // 오류 처리기의 보관 · 반영 뒤 6-1 · 6-2 · 7-1 읽기. 방과 참가 행은 혼자 달리기 API로 메인에 만든다
 @SessionEngineOnly

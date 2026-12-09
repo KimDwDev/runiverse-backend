@@ -80,14 +80,14 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
     @Test
     @DisplayName("메인은 커넥터 heartbeat 나이를 게이지로 낸다 — 커넥터가 돌면 3분보다 작다")
     void mainExposesConnectorHeartbeatAge() {
-        // when - 커넥터는 1분마다 cdc_heartbeats에 쓰고, 메인은 E2E에서 1초마다 잰다(D-129)
+        // when - 커넥터는 E2E에서 10초마다(운영 1분) cdc_heartbeats에 쓰고, 메인은 E2E에서 1초마다 잰다(D-129)
         double age = awaitHeartbeatAge();
 
         // then
         assertThat(age).isFinite().isBetween(0.0, 180.0);
     }
 
-    // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다(커넥터 간격 1분).
+    // 첫 재기 전에는 NaN, 커넥터가 첫 heartbeat를 쓰기 전에는 +Inf라 값이 나올 때까지 기다린다(E2E 커넥터 간격 10초).
     // 인스턴스마다 같은 표를 재는 게이지라 더하지 않고 알람처럼 가장 큰 값을 본다(NaN이 섞이면 NaN)
     private static double heartbeatAge() {
         return mainMetricPerInstance("runiverse_cdc_heartbeat_age_seconds", Map.of()).stream()
