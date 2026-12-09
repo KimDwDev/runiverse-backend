@@ -16,6 +16,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Check;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDateTime;
 
@@ -56,6 +57,10 @@ public class ScheduledJobJpaEntity extends BaseCreatedAtEntity {
     // execute_at과의 차이가 곧 지연이라 운영 지표로 쓴다
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
+    // 밀린 예약 다시 돌리기가 센 실패 수(D-128) — 기본값이 있어야 이미 있는 행에 칸을 더할 수 있다
+    @ColumnDefault("0")
+    @Column(name = "failed_attempts", nullable = false)
+    private int failedAttempts;
 
     private ScheduledJobJpaEntity(ScheduledJobType jobType, String targetId,
                                   LocalDateTime executeAt) {

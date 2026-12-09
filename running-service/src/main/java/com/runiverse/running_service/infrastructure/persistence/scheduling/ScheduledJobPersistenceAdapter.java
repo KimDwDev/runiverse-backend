@@ -1,6 +1,9 @@
 package com.runiverse.running_service.infrastructure.persistence.scheduling;
 
+import com.runiverse.running_service.application.scheduling.port.out.CountStuckJobsPort;
+import com.runiverse.running_service.application.scheduling.port.out.LoadOverdueJobsPort;
 import com.runiverse.running_service.application.scheduling.port.out.LoadPendingJobsPort;
+import com.runiverse.running_service.application.scheduling.port.out.RecordJobFailurePort;
 import com.runiverse.running_service.application.scheduling.port.out.LockScheduledJobPort;
 import com.runiverse.running_service.application.scheduling.port.out.SaveScheduledJobPort;
 import com.runiverse.running_service.application.scheduling.port.out.UpdateScheduledJobPort;
@@ -11,14 +14,18 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 @Component
 @RequiredArgsConstructor
 public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
-        LoadPendingJobsPort, LockScheduledJobPort, UpdateScheduledJobPort {
+        LoadPendingJobsPort, LockScheduledJobPort, UpdateScheduledJobPort, LoadOverdueJobsPort, RecordJobFailurePort,
+        CountStuckJobsPort {
 
     private final EntityManager entityManager;
 
@@ -86,6 +93,52 @@ public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
     }
 
     // 다시 건 예약이 있으면 행이 여럿이다 — 처음 예약 여부만 보므로 어느 행이든 같다
+    // 미실행 인덱스(is_sent, execute_at)를 탄다 — 멈춘 예약은 실패 수로 거른다
+    @Override
+    public List<ScheduledJob> loadOverdue(LocalDateTime executeBefore, int maxFailures, int limit) {
+        return entityManager.createQuery("""
+                        SELECT job
+                        FROM ScheduledJobJpaEntity job
+                        WHERE job.sent = FALSE AND job.executeAt < :executeBefore AND job.failedAttempts < :maxFailures
+                        ORDER BY job.executeAt ASC
+                        """, ScheduledJobJpaEntity.class)
+                .setParameter("executeBefore", executeBefore)
+                .setParameter("maxFailures", maxFailures)
+                .setMaxResults(limit)
+                .getResultList().stream()
+                .map(ScheduledJobPersistenceAdapter::toDomain)
+                .toList();
+    }
+
+    // 실행 핸들러의 트랜잭션은 이미 롤백됐다 — 실패 수만 자기 트랜잭션으로 올린다. 인스턴스 여럿이 함께 올려도 한 문장이라 빠지지 않는다
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int recordFailure(ScheduledJobId scheduledJobId) {
+        // 올린 행은 이 트랜잭션이 잠그고 있어 바로 읽은 값이 올린 뒤 값이다
+        entityManager.createNativeQuery("""
+                        UPDATE scheduled_jobs SET failed_attempts = failed_attempts + 1
+                        WHERE scheduled_job_id = :id
+                        """)
+                .setParameter("id", scheduledJobId.value())
+                .executeUpdate();
+        return ((Number) entityManager.createNativeQuery("""
+                        SELECT failed_attempts FROM scheduled_jobs WHERE scheduled_job_id = :id
+                        """)
+                .setParameter("id", scheduledJobId.value())
+                .getSingleResult()).intValue();
+    }
+
+    @Override
+    public long countStuck(int maxFailures) {
+        return entityManager.createQuery("""
+                        SELECT count(job)
+                        FROM ScheduledJobJpaEntity job
+                        WHERE job.sent = FALSE AND job.failedAttempts >= :maxFailures
+                        """, Long.class)
+                .setParameter("maxFailures", maxFailures)
+                .getSingleResult();
+    }
+
     private Optional<ScheduledJob> findBy(JobTarget target) {
         return entityManager.createQuery("""
                         SELECT job
@@ -107,6 +160,7 @@ public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
                 .executeAt(entity.getExecuteAt())
                 .sent(entity.isSent())
                 .sentAt(entity.getSentAt())
+                .failedAttempts(entity.getFailedAttempts())
                 .build();
     }
 }
