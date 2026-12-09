@@ -55,7 +55,7 @@ class SessionRunningScheduleE2eTest extends E2eTestSupport {
             assertReady(youngheeSocket, room, startAt);
             assertThat(awaitRunningDb(roomStatus(room), rows -> rows.equals(List.of("STARTED"))))
                     .containsExactly("STARTED");
-            assertThat(queryRunningDbSql("SELECT status FROM running_players WHERE running_room_id = " + room))
+            assertThat(queryRunningDb("SELECT status FROM running_players WHERE running_room_id = " + room))
                     .containsOnly("JOINED");
         }
     }

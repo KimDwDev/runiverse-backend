@@ -41,7 +41,7 @@ class SessionRunningStartE2eTest extends E2eTestSupport {
         // then - 앱이 잠시 뒤 다시 보낸다(D-98)
         assertThat(error).containsEntry("code", "RUNNING_SESSION_UNAVAILABLE")
                 .containsEntry("sourceType", "RUNNING_START");
-        assertThat(queryRunningDbSql("SELECT 1 FROM running_rooms WHERE running_room_id = %d"
+        assertThat(queryRunningDb("SELECT 1 FROM running_rooms WHERE running_room_id = %d"
                 .formatted(unknownRoomId))).isEmpty();
     }
 
@@ -71,7 +71,7 @@ class SessionRunningStartE2eTest extends E2eTestSupport {
             assertThat(me.get("nickname")).isEqualTo(user.nickname());
             assertThat(me.get("status")).isEqualTo("RUNNING");
         });
-        assertThat(queryRunningDbSql("""
+        assertThat(queryRunningDb("""
                 SELECT r.status, p.status FROM running_rooms r
                 JOIN running_players p ON p.running_room_id = r.running_room_id
                 WHERE r.running_room_id = %d
@@ -98,7 +98,7 @@ class SessionRunningStartE2eTest extends E2eTestSupport {
 
         // then
         assertThat(((Number) again.get("runningRoomId")).longValue()).isEqualTo(runningRoomId);
-        assertThat(queryRunningDbSql("""
+        assertThat(queryRunningDb("""
                 SELECT r.status, p.status FROM running_rooms r
                 JOIN running_players p ON p.running_room_id = r.running_room_id
                 WHERE r.running_room_id = %d
@@ -122,7 +122,7 @@ class SessionRunningStartE2eTest extends E2eTestSupport {
 
         // then
         assertThat(error).containsEntry("code", "NOT_ROOM_PLAYER");
-        assertThat(queryRunningDbSql("SELECT status FROM running_rooms WHERE running_room_id = %d"
+        assertThat(queryRunningDb("SELECT status FROM running_rooms WHERE running_room_id = %d"
                 .formatted(runningRoomId))).containsExactly("MATCHED");
     }
 

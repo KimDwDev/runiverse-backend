@@ -34,13 +34,13 @@ class ScheduledJobRedriveE2eTest extends E2eTestSupport {
         long room = applied.number("runningRoomId");
 
         // when - 타이머를 든 인스턴스가 죽어 마감을 놓친 것처럼 예약 시각을 기준(5분)보다 앞으로 돌린다
-        executeSql("UPDATE scheduled_jobs SET execute_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '10 minutes' "
+        executeMainDb("UPDATE scheduled_jobs SET execute_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '10 minutes' "
                 + "WHERE job_type = 'MATCH_CLOSE' AND target_id = '" + room + "'");
 
         // then - 주기 작업이 실행 핸들러로 다시 불러 방이 확정되고 예약은 실행으로 적힌다. 실패는 없다
         assertThat(awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + room,
                 rows -> rows.equals(List.of("MATCHED")))).containsExactly("MATCHED");
-        assertThat(querySql("SELECT is_sent || '|' || failed_attempts FROM scheduled_jobs "
+        assertThat(queryMainDb("SELECT is_sent || '|' || failed_attempts FROM scheduled_jobs "
                 + "WHERE job_type = 'MATCH_CLOSE' AND target_id = '" + room + "'")).containsExactly("true|0");
     }
 }

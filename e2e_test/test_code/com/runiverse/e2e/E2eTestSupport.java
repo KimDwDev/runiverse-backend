@@ -215,7 +215,7 @@ public abstract class E2eTestSupport {
         if (!state.equals(List.of("COMPLETED"))) {
             throw new IllegalStateException("탈퇴 saga가 끝나지 않았습니다: " + state);
         }
-        List<String> users = querySql("SELECT count(*) FROM users WHERE user_id = '" + user.userId() + "'");
+        List<String> users = queryMainDb("SELECT count(*) FROM users WHERE user_id = '" + user.userId() + "'");
         if (!users.equals(List.of("0"))) {
             throw new IllegalStateException("saga는 끝났는데 계정이 남았습니다: " + users);
         }
@@ -334,7 +334,7 @@ public abstract class E2eTestSupport {
     }
 
     private long runningPlayerIdOf(long room, TestUser user) {
-        List<String> rows = querySql("SELECT p.running_player_id FROM running_room_sessions s "
+        List<String> rows = queryMainDb("SELECT p.running_player_id FROM running_room_sessions s "
                 + "JOIN running_players p ON p.running_player_id = s.running_player_id "
                 + "WHERE s.running_room_id = " + room + " AND s.user_id = '" + user.userId() + "'");
         if (rows.size() != 1) {
@@ -432,7 +432,7 @@ public abstract class E2eTestSupport {
      */
     protected String sentVerificationCode(String email) {
         for (int attempt = 0; attempt < CODE_LOOKUP_RETRIES; attempt++) {
-            String code = findCode(containerLogs(), email);
+            String code = findCode(mainContainerLogs(), email);
             if (code != null) {
                 return code;
             }
@@ -518,7 +518,7 @@ public abstract class E2eTestSupport {
      * API로 만들 수 없는 상태를 DB에 직접 심는다. 매칭 러닝은 예약 슬롯 시각이 돼야 시작돼 E2E 안에서 끝까지 돌 수 없다.
      * 운영처럼 손으로 쓴 SQL이 실제 스키마의 제약을 통과하는지도 함께 확인된다.
      */
-    protected void executeSql(String sql) {
+    protected void executeMainDb(String sql) {
         runPsql(sql);
     }
 
@@ -526,7 +526,7 @@ public abstract class E2eTestSupport {
      * API로 볼 수 없는 저장 결과를 DB에서 직접 읽는다 — 행마다 한 줄, 열은 '|'로 잇는다.
      * 응답에 그대로 드러나지 않는 저장값(인앱 알림 행의 payload·읽음·갱신 시각)을 확인할 때 쓴다.
      */
-    protected List<String> querySql(String sql) {
+    protected List<String> queryMainDb(String sql) {
         String output = runPsql(sql, "--tuples-only", "--no-align");
         return output.lines().filter(line -> !line.isBlank()).toList();
     }
@@ -535,7 +535,7 @@ public abstract class E2eTestSupport {
      * 러닝 세션 서버의 DB(러닝 DB)를 읽는다 — 세션은 아직 읽기 API가 없어 메인이 보낸 방 확정이 닿았는지를 DB로 본다.
      * 계정 · DB 이름은 컨테이너 안의 환경변수로 풀어 명령줄에 값을 싣지 않는다
      */
-    protected List<String> queryRunningDbSql(String sql) {
+    protected List<String> queryRunningDb(String sql) {
         List<String> command = new ArrayList<>(List.of("docker", "exec", "-i", RUNNING_DB_CONTAINER,
                 "sh", "-c", "psql --quiet --username=\"$POSTGRES_USER\" --dbname=\"$POSTGRES_DB\" "
                         + "--set ON_ERROR_STOP=1 --tuples-only --no-align --file=-"));
@@ -548,10 +548,10 @@ public abstract class E2eTestSupport {
      */
     protected List<String> awaitRunningDb(String sql, Predicate<List<String>> condition) {
         long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-        List<String> rows = queryRunningDbSql(sql);
+        List<String> rows = queryRunningDb(sql);
         while (!condition.test(rows) && System.nanoTime() < deadline) {
             sleepQuietly(Duration.ofMillis(500));
-            rows = queryRunningDbSql(sql);
+            rows = queryRunningDb(sql);
         }
         return rows;
     }
@@ -562,10 +562,10 @@ public abstract class E2eTestSupport {
      */
     protected List<String> awaitMainDb(String sql, Predicate<List<String>> condition) {
         long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-        List<String> rows = querySql(sql);
+        List<String> rows = queryMainDb(sql);
         while (!condition.test(rows) && System.nanoTime() < deadline) {
             sleepQuietly(Duration.ofMillis(500));
-            rows = querySql(sql);
+            rows = queryMainDb(sql);
         }
         return rows;
     }
@@ -676,7 +676,7 @@ public abstract class E2eTestSupport {
      * Redis에 명령 하나를 보낸다 — 인스턴스 사이에 나누는 상태(끝내기 임대 등)를 심거나 지울 때 쓴다.
      * 비밀번호는 컨테이너 안의 환경변수로만 넘겨 명령줄에 남기지 않는다
      */
-    protected String redisCommand(String... arguments) {
+    protected String mainRedisCommand(String... arguments) {
         List<String> command = new ArrayList<>(List.of("docker", "exec", REDIS_CONTAINER, "sh", "-c",
                 "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" \"$@\"", "sh"));
         command.addAll(List.of(arguments));
@@ -765,7 +765,7 @@ public abstract class E2eTestSupport {
     }
 
     /** 응답·DB에 남지 않는 결과(local 프로필 발송 어댑터가 찍은 푸시)를 앱 로그에서 읽는다. */
-    protected static String containerLogs() {
+    protected static String mainContainerLogs() {
         try {
             Process process = new ProcessBuilder("docker", "logs", APP_CONTAINER)
                     .redirectErrorStream(true)

@@ -57,7 +57,7 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
         }
         // 2인 매칭 방을 깬 이탈이라 제재 상태지만 쿨다운은 없다 — 곧 지워질 사용자다
         assertThat(playerRow(room, younghee)).isEqualTo("MATCHED_LEFT_PENALTY|ACCOUNT_DELETION|false");
-        assertThat(queryRunningDbSql("SELECT status || '|' || current_player_count FROM running_rooms "
+        assertThat(queryRunningDb("SELECT status || '|' || current_player_count FROM running_rooms "
                 + "WHERE running_room_id = " + room)).containsExactly("MATCHED|1");
         assertThat(awaitCompleted(saga, 1)).containsExactly(
                 younghee.userId() + "|" + room + "|MATCHED_LEFT_PENALTY|ACCOUNT_DELETION|IN_PROGRESS");
@@ -85,7 +85,7 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
         assertThat(awaitCompleted(saga, 1)).containsExactly(
                 runner.userId() + "|" + room + "|COMPLETED|ACCOUNT_DELETION|CANCELLED");
         assertThat(playerRow(room, runner)).isEqualTo("COMPLETED|ACCOUNT_DELETION|false");
-        assertThat(queryRunningDbSql("SELECT count(*) FROM outbox_events WHERE topic = 'test.running-room.result' "
+        assertThat(queryRunningDb("SELECT count(*) FROM outbox_events WHERE topic = 'test.running-room.result' "
                 + "AND aggregate_id = '" + room + "'")).containsExactly("0");
     }
 
@@ -114,7 +114,7 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
         assertThat(awaitCompleted(saga, 2)).containsExactly(user.userId() + "||||", user.userId() + "||||");
         // 메인은 첫 완료로 계정을 지우고 saga를 끝냈다. 늦게 온 두 번째 완료는 '이미 끝난 saga'로 건너뛰어 보관하지 않는다
         awaitAccountDeleted(user);
-        assertThat(querySql("SELECT count(*) FROM inbox_archived_events WHERE topic = 'test.account-cleanup.completed' "
+        assertThat(queryMainDb("SELECT count(*) FROM inbox_archived_events WHERE topic = 'test.account-cleanup.completed' "
                 + "AND message_key = '" + user.userId() + "'")).containsExactly("0");
     }
 
@@ -169,7 +169,7 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
     // 메인 진행표에도 같은 saga를 넣어 둔다 — 없으면 메인이 세션의 정리 완료(14-6)를 'saga가 없다'로 보관한다(D-126).
     // 다시 보낼 시각은 앱 시각(KST)으로 1시간 뒤라 테스트 동안 다시 보내기가 끼지 않는다. 같은 saga를 다시 넣으면 그대로 둔다
     private void requestCleanup(String saga, TestUser user, String eventId) {
-        executeSql("""
+        executeMainDb("""
                 INSERT INTO saga_instances (saga_id, saga_type, target_id, state, attempts, next_retry_at,
                                             last_error, created_at, updated_at)
                 VALUES ('%1$s'::uuid, 'ACCOUNT_DELETION', '%2$s', 'PENDING', 1,
@@ -208,7 +208,7 @@ class SessionAccountCleanupE2eTest extends E2eTestSupport {
 
     // 상태 | 끝난 이유 | 쿨다운이 있는가
     private String playerRow(long room, TestUser user) {
-        List<String> rows = queryRunningDbSql("SELECT status || '|' || coalesce(end_reason, '') || '|' "
+        List<String> rows = queryRunningDb("SELECT status || '|' || coalesce(end_reason, '') || '|' "
                 + "|| (cooldown_until IS NOT NULL) FROM running_players WHERE running_room_id = " + room
                 + " AND user_id = '" + user.userId() + "'");
         assertThat(rows).hasSize(1);

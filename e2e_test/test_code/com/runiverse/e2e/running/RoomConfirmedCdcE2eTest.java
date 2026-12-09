@@ -33,7 +33,7 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
                 """.formatted(runningRoomId), rows -> !rows.isEmpty());
         assertThat(room).containsExactly("SOLO|MATCHED|1|1|t|t|t");
 
-        List<String> players = queryRunningDbSql("""
+        List<String> players = queryRunningDb("""
                 SELECT user_id, nickname, weight_kg, profile_image_key IS NULL
                 FROM running_players WHERE running_room_id = %d
                 """.formatted(runningRoomId));

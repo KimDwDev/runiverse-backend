@@ -52,13 +52,13 @@ class SessionRunningLeaveE2eTest extends E2eTestSupport {
                     .containsExactly(chulsu.userId());
             // 2인 매칭 방을 깬 이탈이라 제재가 붙고 인원이 준다. 방은 철수가 남아 열려 있다
             assertThat(playerRow(room, younghee)).isEqualTo("MATCHED_LEFT_PENALTY|LEFT_AFTER_CONFIRM|true");
-            assertThat(queryRunningDbSql("SELECT status || '|' || current_player_count FROM running_rooms "
+            assertThat(queryRunningDb("SELECT status || '|' || current_player_count FROM running_rooms "
                     + "WHERE running_room_id = " + room)).containsExactly("MATCHED|1");
             assertThat(awaitMainDb(mainPlayerState(room, younghee),
                     rows -> rows.equals(List.of("MATCHED_LEFT_PENALTY|true"))))
                     .as("결과가 메인에 반영되지 않았다 — 메인 보관 표(inbox_archived_events)를 본다")
                     .containsExactly("MATCHED_LEFT_PENALTY|true");
-            assertThat(Long.parseLong(redisCommand("PTTL", "match:cooldown:" + younghee.userId()).trim()))
+            assertThat(Long.parseLong(mainRedisCommand("PTTL", "match:cooldown:" + younghee.userId()).trim()))
                     .isPositive();
 
             // when - 나간 사람이 다시 대기 입장한다
@@ -108,7 +108,7 @@ class SessionRunningLeaveE2eTest extends E2eTestSupport {
             // then - 혼자라 제재가 없고 인원이 0이 되어 방이 닫힌다
             socket.await("RUNNING_LEFT");
             assertThat(playerRow(room, runner)).isEqualTo("MATCHED_LEFT_NO_PENALTY|LEFT_AFTER_CONFIRM|false");
-            assertThat(queryRunningDbSql("SELECT status || '|' || current_player_count || '|' || (close_at IS NOT NULL) "
+            assertThat(queryRunningDb("SELECT status || '|' || current_player_count || '|' || (close_at IS NOT NULL) "
                     + "FROM running_rooms WHERE running_room_id = " + room)).containsExactly("CANCELLED|0|true");
             assertThat(awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + room,
                     rows -> rows.equals(List.of("CANCELLED")))).containsExactly("CANCELLED");
@@ -161,7 +161,7 @@ class SessionRunningLeaveE2eTest extends E2eTestSupport {
 
     // 상태 | 끝난 이유 | 쿨다운이 있는가
     private String playerRow(long room, TestUser user) {
-        List<String> rows = queryRunningDbSql("SELECT status || '|' || coalesce(end_reason, '') || '|' "
+        List<String> rows = queryRunningDb("SELECT status || '|' || coalesce(end_reason, '') || '|' "
                 + "|| (cooldown_until IS NOT NULL) FROM running_players WHERE running_room_id = " + room
                 + " AND user_id = '" + user.userId() + "'");
         assertThat(rows).hasSize(1);

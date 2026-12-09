@@ -46,17 +46,17 @@ class ContractDuplicateDeliveryE2eTest extends E2eTestSupport {
         // then - 파티션 안은 순서대로 처리한다 — 나중 이벤트가 inbox에 있으면 그 앞의 중복도 처리가 끝났다
         assertThat(awaitRunningDb(inboxCount(laterEventId), rows -> rows.equals(List.of("1"))))
                 .containsExactly("1");
-        assertThat(queryRunningDbSql(inboxCount(eventId))).containsExactly("1");
+        assertThat(queryRunningDb(inboxCount(eventId))).containsExactly("1");
         // 중복이 inbox에서 걸러졌다 — 키 충돌 예외로 보관 표에 넘어간 것이 아니다(행 수만으로는 둘을 못 가른다)
-        assertThat(queryRunningDbSql("""
+        assertThat(queryRunningDb("""
                 SELECT count(*) FROM inbox_archived_events WHERE topic = '%s' AND message_key = '%s'
                 """.formatted(ROOM_CONFIRMED_TOPIC, key))).containsExactly("0");
 
         // 방이 이미 있으면 아무것도 바꾸지 않는다 — 처음 넣은 값이 남는다
-        assertThat(queryRunningDbSql(
+        assertThat(queryRunningDb(
                 "SELECT count(*) FROM running_rooms WHERE running_room_id = " + runningRoomId))
                 .containsExactly("1");
-        assertThat(queryRunningDbSql(
+        assertThat(queryRunningDb(
                 "SELECT nickname FROM running_players WHERE running_room_id = " + runningRoomId))
                 .containsExactly("첫닉네임");
     }

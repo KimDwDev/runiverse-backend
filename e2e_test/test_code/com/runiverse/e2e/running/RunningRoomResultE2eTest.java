@@ -68,21 +68,21 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
                 .as("결과가 반영되지 않았다 — 보관 표(inbox_archived_events)에 거절 까닭이 있는지 본다")
                 .containsExactly("COMPLETED|t|f");
         // 기록 · 조각은 받은 번호 그대로, 사본 created_at은 확정 시각이다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT running_record_id, total_distance, avg_cadence, created_at
                 FROM running_records WHERE running_room_id = %d
                 """.formatted(seat.runningRoomId())))
                 .containsExactly(recordId + "|5000|168|" + FINALIZED_AT);
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT running_segment_id, segment_number FROM running_segments
                 WHERE running_record_id = %d ORDER BY segment_number
                 """.formatted(recordId)))
                 .containsExactly((recordId + 1) + "|1", (recordId + 2) + "|2");
-        assertThat(querySql(splitCount(recordId))).containsExactly("3");
-        assertThat(querySql("SELECT status, close_at FROM running_rooms WHERE running_room_id = "
+        assertThat(queryMainDb(splitCount(recordId))).containsExactly("3");
+        assertThat(queryMainDb("SELECT status, close_at FROM running_rooms WHERE running_room_id = "
                 + seat.runningRoomId())).containsExactly("FINISHED|" + FINALIZED_AT);
         // inbox에는 본문 대신 요약이 남는다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT payload->>'running_record_id', payload->>'split_count', payload ? 'record'
                 FROM inbox_events WHERE topic = '%s' AND event_id = '%s'
                 """.formatted(RESULT_TOPIC, eventId)))
@@ -131,12 +131,12 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
         // then - 같은 방은 한 파티션이라 나중 것이 inbox에 있으면 앞의 중복도 처리가 끝났다
         assertThat(awaitMainDb(inboxCount(laterEventId), rows -> rows.equals(List.of("1"))))
                 .containsExactly("1");
-        assertThat(querySql(inboxCount(eventId))).containsExactly("1");
+        assertThat(queryMainDb(inboxCount(eventId))).containsExactly("1");
         // 보관으로 넘어간 것이 아니라 걸러졌다 — 행 수만으로는 둘을 못 가른다
-        assertThat(querySql(archivedErrors(seat))).isEmpty();
-        assertThat(querySql("SELECT count(*) FROM running_records WHERE running_room_id = "
+        assertThat(queryMainDb(archivedErrors(seat))).isEmpty();
+        assertThat(queryMainDb("SELECT count(*) FROM running_records WHERE running_room_id = "
                 + seat.runningRoomId())).containsExactly("1");
-        assertThat(querySql(splitCount(recordId))).containsExactly("3");
+        assertThat(queryMainDb(splitCount(recordId))).containsExactly("3");
     }
 
     @Test
@@ -148,8 +148,8 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
         Seat shorter = openSolo();
         Seat past = openSolo();
         OffsetDateTime until = OffsetDateTime.now(KST).plusMinutes(20).truncatedTo(ChronoUnit.SECONDS);
-        redisCommand("SET", cooldownKey(longer), "1", "PX", Long.toString(60 * MINUTE_MS));
-        redisCommand("SET", cooldownKey(shorter), "1", "PX", Long.toString(MINUTE_MS));
+        mainRedisCommand("SET", cooldownKey(longer), "1", "PX", Long.toString(60 * MINUTE_MS));
+        mainRedisCommand("SET", cooldownKey(shorter), "1", "PX", Long.toString(MINUTE_MS));
 
         // when
         produceToKafka(RESULT_TOPIC, noKey.key(), uuidV7().toString(), noShowBody(noKey, until));
@@ -207,9 +207,9 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
         // then - 막히지 않고 마지막 메시지까지 받았다
         assertThat(awaitMainDb(inboxCount(lastEventId), rows -> rows.equals(List.of("1"))))
                 .containsExactly("1");
-        assertThat(querySql(combos)).containsExactly("1|3|f", "2|2|t");
-        assertThat(querySql(inboxCount(brokenEventId))).containsExactly("0");
-        assertThat(querySql(archivedErrors(seat))).singleElement().asString()
+        assertThat(queryMainDb(combos)).containsExactly("1|3|f", "2|2|t");
+        assertThat(queryMainDb(inboxCount(brokenEventId))).containsExactly("0");
+        assertThat(queryMainDb(archivedErrors(seat))).singleElement().asString()
                 .contains("RunningResultNotApplicableException", "콤보 경로 점 수");
     }
 
@@ -237,12 +237,12 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
         assertThat(awaitMainDb(playerState(seat), rows -> rows.equals(List.of("MATCHED_LEFT_PENALTY|t|f"))))
                 .containsExactly("MATCHED_LEFT_PENALTY|t|f");
         // 거른 둘은 까닭과 함께 보관됐고, 아무것도 남기지 않았다(inbox · 기록 사본 모두 롤백)
-        List<String> errors = querySql(archivedErrors(seat));
+        List<String> errors = queryMainDb(archivedErrors(seat));
         assertThat(errors).hasSize(2);
         assertThat(errors.get(0)).contains("RunningResultNotApplicableException", "참가 번호가 다르다");
         assertThat(errors.get(1)).contains("InvalidRunningRoomResultMessageException", "ACCOUNT_DELETION");
-        assertThat(querySql(inboxCount(wrongPlayerEventId))).containsExactly("0");
-        assertThat(querySql("SELECT count(*) FROM running_records WHERE running_record_id = " + recordId))
+        assertThat(queryMainDb(inboxCount(wrongPlayerEventId))).containsExactly("0");
+        assertThat(queryMainDb("SELECT count(*) FROM running_records WHERE running_record_id = " + recordId))
                 .containsExactly("0");
     }
 
@@ -274,7 +274,7 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
         Response opened = post("/running-rooms/solo", Map.of(), user.accessToken());
         assertThat(opened.status()).isEqualTo(201);
         long runningRoomId = opened.number("runningRoomId");
-        List<String> player = querySql("""
+        List<String> player = queryMainDb("""
                 SELECT running_player_id FROM running_room_sessions
                 WHERE running_room_id = %d AND user_id = '%s'
                 """.formatted(runningRoomId, user.userId()));
@@ -355,7 +355,7 @@ class RunningRoomResultE2eTest extends E2eTestSupport {
     }
 
     private long pttl(Seat seat) {
-        return Long.parseLong(redisCommand("PTTL", cooldownKey(seat)).trim());
+        return Long.parseLong(mainRedisCommand("PTTL", cooldownKey(seat)).trim());
     }
 
     // 러닝 DB 번호 구간(1,000,000 이상, D-90)에서 실행마다 새 번호 — 조각은 그 뒤 두 번호를 쓴다

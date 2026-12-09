@@ -59,7 +59,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         }
         awaitAccountDeleted(runner);
         // 결과는 정리 완료에만 실려 메인이 사본을 남긴 뒤 계정을 지웠다 — 사본은 사용자와 함께 지우지 않는다
-        assertThat(querySql("SELECT count(*) FROM running_records WHERE running_room_id = " + room
+        assertThat(queryMainDb("SELECT count(*) FROM running_records WHERE running_room_id = " + room
                 + " AND user_id = '" + runner.userId() + "'")).containsExactly("1");
         // 세션 답이 다시 보내기 기준(E2E 5초)보다 늦으면 한 번 더 보냈을 수 있어 끝났는지만 본다
         assertThat(sagaRow(runner)).hasSize(1).first().asString().startsWith("COMPLETED|");
@@ -77,7 +77,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         // then
         assertThat(post("/auth/login",
                 Map.of("email", user.email(), "password", user.password())).status()).isEqualTo(401);
-        assertThat(querySql("SELECT payload->>'deleted' || '|' || coalesce(payload->>'profile', 'null') "
+        assertThat(queryMainDb("SELECT payload->>'deleted' || '|' || coalesce(payload->>'profile', 'null') "
                 + "FROM outbox_events WHERE topic = 'test.user.changed' AND aggregate_id = '" + user.userId()
                 + "' AND payload->>'deleted' = 'true'")).containsExactly("true|null");
     }
@@ -89,7 +89,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         //         다시 보낼 시각은 1시간 뒤라 테스트 동안 다시 보내기가 집지 않는다
         TestUser user = signUpAndOnboard();
         String saga = UUID.randomUUID().toString();
-        executeSql("""
+        executeMainDb("""
                 INSERT INTO saga_instances (saga_id, saga_type, target_id, state, attempts, next_retry_at,
                                             last_error, created_at, updated_at)
                 VALUES ('%s'::uuid, 'ACCOUNT_DELETION', '%s', 'PENDING', 1, %s + interval '1 hour',
@@ -107,7 +107,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
             assertThat(post("/auth/login", Map.of("email", user.email(), "password", "wrong-password1!"))
                     .status()).isEqualTo(401);
         } finally {
-            executeSql("DELETE FROM saga_instances WHERE saga_id = '" + saga + "'::uuid");
+            executeMainDb("DELETE FROM saga_instances WHERE saga_id = '" + saga + "'::uuid");
         }
     }
 
@@ -117,7 +117,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         // given - 정리 요청을 한 번 쓰고 답을 못 받은 채 다시 보낼 시각이 지난 탈퇴(아웃박스 줄은 없다)
         TestUser user = signUpAndOnboard();
         String saga = UUID.randomUUID().toString();
-        executeSql("""
+        executeMainDb("""
                 INSERT INTO saga_instances (saga_id, saga_type, target_id, state, attempts, next_retry_at,
                                             last_error, created_at, updated_at)
                 VALUES ('%s'::uuid, 'ACCOUNT_DELETION', '%s', 'PENDING', 1, %s - interval '1 second',
@@ -135,7 +135,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
         assertThat(stateAndAttempts[0]).isEqualTo("COMPLETED");
         int attempts = Integer.parseInt(stateAndAttempts[1]);
         assertThat(attempts).isGreaterThanOrEqualTo(2);
-        assertThat(querySql("SELECT count(*) FROM outbox_events WHERE topic = 'test.account-cleanup.requested' "
+        assertThat(queryMainDb("SELECT count(*) FROM outbox_events WHERE topic = 'test.account-cleanup.requested' "
                 + "AND payload->>'saga_id' = '" + saga + "'")).containsExactly(String.valueOf(attempts - 1));
     }
 
@@ -152,7 +152,7 @@ class SessionAccountDeletionE2eTest extends E2eTestSupport {
 
     // 상태 | 정리 요청을 쓴 횟수
     private List<String> sagaRow(TestUser user) {
-        return querySql("SELECT state || '|' || attempts FROM saga_instances WHERE saga_type = 'ACCOUNT_DELETION' "
+        return queryMainDb("SELECT state || '|' || attempts FROM saga_instances WHERE saga_type = 'ACCOUNT_DELETION' "
                 + "AND target_id = '" + user.userId() + "'");
     }
 

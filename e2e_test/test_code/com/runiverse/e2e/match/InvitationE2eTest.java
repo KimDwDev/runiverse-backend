@@ -315,10 +315,10 @@ class InvitationE2eTest extends E2eTestSupport {
         deleteAccountAndAwait(leaver);
 
         // then
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT status FROM running_room_invitations WHERE invitee_id = '%s';
                 """.formatted(leaver.userId()))).isEmpty();
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT status FROM running_room_invitations WHERE inviter_id = '%s';
                 """.formatted(leaver.userId()))).containsExactly("EXPIRED");
         assertThat(post("/match-rooms/leave", null, declinedHost.accessToken()).status()).isEqualTo(204);

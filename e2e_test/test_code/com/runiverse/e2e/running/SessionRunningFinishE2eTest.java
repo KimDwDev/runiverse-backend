@@ -136,7 +136,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
 
             // then
             youngheeSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
-            assertThat(queryRunningDbSql("SELECT status || '|' || (close_at IS NOT NULL) FROM running_rooms "
+            assertThat(queryRunningDb("SELECT status || '|' || (close_at IS NOT NULL) FROM running_rooms "
                     + "WHERE running_room_id = " + room)).isEqualTo(List.of("FINISHED|true"));
         }
     }
@@ -180,7 +180,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
             // then - 상태는 확정하고 기록만 남기지 않는다
             socket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
             assertThat(playerRow(room, runner)).isEqualTo("COMPLETED|COMPLETED|false");
-            assertThat(queryRunningDbSql("SELECT count(*) FROM running_records WHERE running_room_id = " + room))
+            assertThat(queryRunningDb("SELECT count(*) FROM running_records WHERE running_room_id = " + room))
                     .isEqualTo(List.of("0"));
             assertThat(roomStatus(room)).isEqualTo("CANCELLED");
         }
@@ -208,9 +208,9 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
             assertThat(awaitMainDb(mainPlayerState(room, chulsu), rows -> rows.equals(List.of("RUNNING_LEFT_PENALTY|true"))))
                     .as("결과가 메인에 반영되지 않았다 — 메인 보관 표(inbox_archived_events)에 거절 까닭이 있는지 본다")
                     .containsExactly("RUNNING_LEFT_PENALTY|true");
-            assertThat(querySql(recordSummary(room, chulsu))).isEqualTo(queryRunningDbSql(recordSummary(room, chulsu)));
+            assertThat(queryMainDb(recordSummary(room, chulsu))).isEqualTo(queryRunningDb(recordSummary(room, chulsu)));
             // 쿨다운은 세션이 정한 절대 시각으로 메인 매칭 Redis에 걸린다
-            assertThat(Long.parseLong(redisCommand("PTTL", "match:cooldown:" + chulsu.userId()).trim())).isPositive();
+            assertThat(Long.parseLong(mainRedisCommand("PTTL", "match:cooldown:" + chulsu.userId()).trim())).isPositive();
 
             // when - 영희가 마지막으로 끝낸다
             youngheeSocket.send("RUNNING_FINISH", Map.of("forced", true));
@@ -219,7 +219,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
             // then - 방은 그 결과에 실린 상태로 닫힌다
             assertThat(awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + room,
                     rows -> rows.equals(List.of("FINISHED")))).containsExactly("FINISHED");
-            assertThat(querySql(mainPlayerState(room, younghee))).containsExactly("RUNNING_LEFT_PENALTY|true");
+            assertThat(queryMainDb(mainPlayerState(room, younghee))).containsExactly("RUNNING_LEFT_PENALTY|true");
         }
     }
 
@@ -315,7 +315,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
 
     // 상태 | 끝난 이유 | 쿨다운이 있는가
     private String playerRow(long room, TestUser user) {
-        List<String> rows = queryRunningDbSql("SELECT status || '|' || coalesce(end_reason, '') || '|' "
+        List<String> rows = queryRunningDb("SELECT status || '|' || coalesce(end_reason, '') || '|' "
                 + "|| (cooldown_until IS NOT NULL) FROM running_players WHERE running_room_id = " + room
                 + " AND user_id = '" + user.userId() + "'");
         assertThat(rows).hasSize(1);
@@ -324,7 +324,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
 
     // 기록 수 | 원본 트랙 key가 있는가 — psql은 이어 붙인 불리언을 true/false로 쓴다
     private List<String> recordRows(long room, TestUser user) {
-        return queryRunningDbSql("SELECT count(*) || '|' || bool_and(gps_track_key <> '') FROM running_records "
+        return queryRunningDb("SELECT count(*) || '|' || bool_and(gps_track_key <> '') FROM running_records "
                 + "WHERE running_room_id = " + room + " AND user_id = '" + user.userId() + "'");
     }
 
@@ -351,7 +351,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
     }
 
     private String roomStatus(long room) {
-        return queryRunningDbSql("SELECT status FROM running_rooms WHERE running_room_id = " + room).getFirst();
+        return queryRunningDb("SELECT status FROM running_rooms WHERE running_room_id = " + room).getFirst();
     }
 
     private static void awaitProgressStatus(RunningWebSocket socket, TestUser user, String status) {

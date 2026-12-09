@@ -65,7 +65,7 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
                     .as("강제 종료가 방을 닫지 않았다 — 세션 로그의 [러닝] 강제 종료 줄을 본다")
                     .containsExactly("FINISHED");
             assertThat(playerRow(room, chulsu)).isEqualTo("RUNNING_LEFT_PENALTY|EARLY_FINISH|true");
-            assertThat(queryRunningDbSql("SELECT count(*) FROM running_records WHERE running_room_id = " + room
+            assertThat(queryRunningDb("SELECT count(*) FROM running_records WHERE running_room_id = " + room
                     + " AND user_id = '" + chulsu.userId() + "'")).containsExactly("1");
             assertThat(playerRow(room, younghee)).isEqualTo("MATCHED_LEFT_PENALTY|NO_SHOW|true");
             // 다 끝난 것을 본 알람이 예약을 완료로 적는다
@@ -77,7 +77,7 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
             assertThat(awaitMainDb(mainPlayerState(room, younghee),
                     rows -> rows.equals(List.of("MATCHED_LEFT_PENALTY|true"))))
                     .containsExactly("MATCHED_LEFT_PENALTY|true");
-            assertThat(querySql(mainPlayerState(room, chulsu))).containsExactly("RUNNING_LEFT_PENALTY|true");
+            assertThat(queryMainDb(mainPlayerState(room, chulsu))).containsExactly("RUNNING_LEFT_PENALTY|true");
         }
     }
 
@@ -155,14 +155,14 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
 
     // 청소기 기준(시작 + 6시간)을 넘기게 러닝 DB의 시작 시각만 당긴다 — 혼자 달리기 방은 만드는 순간이 시작이다
     private void agePastSweepOffset(long room) {
-        queryRunningDbSql("UPDATE running_rooms SET start_at = start_at - interval '6 hours 1 minute' "
+        queryRunningDb("UPDATE running_rooms SET start_at = start_at - interval '6 hours 1 minute' "
                 + "WHERE running_room_id = " + room);
     }
 
     // 청소기 주기(1분) · 첫 주기 지연까지 덮는다 — 공용 기다리기(60초)로는 모자랄 수 있다
     private List<String> awaitSweep(String sql, List<String> expected) {
         long deadline = System.nanoTime() + SWEEP_TIMEOUT.toNanos();
-        List<String> rows = queryRunningDbSql(sql);
+        List<String> rows = queryRunningDb(sql);
         while (!rows.equals(expected) && System.nanoTime() < deadline) {
             try {
                 Thread.sleep(1_000);
@@ -170,7 +170,7 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
                 Thread.currentThread().interrupt();
                 break;
             }
-            rows = queryRunningDbSql(sql);
+            rows = queryRunningDb(sql);
         }
         return rows;
     }
@@ -200,7 +200,7 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
 
     // 상태 | 끝난 이유 | 쿨다운이 있는가
     private String playerRow(long room, TestUser user) {
-        List<String> rows = queryRunningDbSql(playerRowSql(room, user));
+        List<String> rows = queryRunningDb(playerRowSql(room, user));
         assertThat(rows).hasSize(1);
         return rows.getFirst();
     }
@@ -215,7 +215,7 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
     }
 
     private String roomStatusValue(long room) {
-        return queryRunningDbSql(roomStatus(room)).getFirst();
+        return queryRunningDb(roomStatus(room)).getFirst();
     }
 
     private static String pendingForceFinish(long room) {
