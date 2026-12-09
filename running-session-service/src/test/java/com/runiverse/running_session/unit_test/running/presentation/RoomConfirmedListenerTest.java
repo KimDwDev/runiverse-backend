@@ -9,6 +9,8 @@ import com.runiverse.running_session.presentation.running.kafka.RoomConfirmedLis
 import com.runiverse.running_session.presentation.running.kafka.RoomConfirmedMessageMapper;
 import com.runiverse.running_session.support.ContractFixtures;
 import com.runiverse.running_session.support.ContractFixtures.Fixture;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.record.TimestampType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,12 +25,15 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -84,6 +89,27 @@ class RoomConfirmedListenerTest {
         assertThat(command.earlyFinishCooldownSeconds()).isEqualTo(1200);
         assertThat(command.players()).containsExactly(new ConfirmRunningRoomCommand.Player(
                 USER_A, 301L, new BigDecimal("68.5"), "완두콩", PROFILE_IMAGE_KEY));
+    }
+
+    @Test
+    @DisplayName("Kafka 레코드 시각을 받기 지연 기준으로 넘기고, 시각이 없으면 null로 넘긴다")
+    void passesRecordTimestamp() {
+        // given -> 레코드 시각은 메인 커넥터가 이벤트를 처리한 때다
+        ConsumerRecord<String, String> base = MATCH.record(ENV);
+        long timestamp = 1_796_000_000_000L;
+        ConsumerRecord<String, String> stamped = new ConsumerRecord<>(base.topic(), base.partition(), base.offset(),
+                timestamp, TimestampType.CREATE_TIME, -1, -1, base.key(), base.value(), base.headers(),
+                Optional.empty());
+
+        // when
+        listener.onMessage(stamped);
+        listener.onMessage(base);
+
+        // then
+        ArgumentCaptor<ConfirmRunningRoomCommand> captor = ArgumentCaptor.forClass(ConfirmRunningRoomCommand.class);
+        verify(usecase, times(2)).handle(captor.capture());
+        assertThat(captor.getAllValues().get(0).occurredAt()).isEqualTo(Instant.ofEpochMilli(timestamp));
+        assertThat(captor.getAllValues().get(1).occurredAt()).isNull();
     }
 
     @Test

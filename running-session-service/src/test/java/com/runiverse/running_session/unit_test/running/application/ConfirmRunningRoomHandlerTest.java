@@ -4,7 +4,9 @@ import com.runiverse.running_session.application.common.port.out.RecordInboxEven
 import com.runiverse.running_session.application.running.command.confirmroom.ConfirmRunningRoomCommand;
 import com.runiverse.running_session.application.running.command.confirmroom.ConfirmRunningRoomCommand.Player;
 import com.runiverse.running_session.application.running.command.confirmroom.ConfirmRunningRoomHandler;
+import com.runiverse.running_session.application.running.common.RoomConfirmedLagRecorder;
 import com.runiverse.running_session.application.running.common.RunningScheduleProperties;
+import com.runiverse.running_session.application.running.port.out.RecordRoomConfirmedMetricPort;
 import com.runiverse.running_session.application.running.port.out.SaveConfirmedRoomPort;
 import com.runiverse.running_session.application.scheduling.port.out.ScheduleJobPort;
 import com.runiverse.running_session.domain.running.room.RunningRoom;
@@ -21,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +31,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -45,6 +49,7 @@ class ConfirmRunningRoomHandlerTest {
     private static final UUID USER_B = UUID.fromString("01a1ee0f-4fee-7d58-a7b2-925ef4d37f36");
     private static final LocalDateTime START_AT = LocalDateTime.of(2026, 12, 2, 20, 0);
     private static final LocalDateTime FORCE_FINISH_AT = START_AT.plusHours(6);
+    private static final Instant OCCURRED_AT = Instant.parse("2026-12-02T10:50:00Z");
 
     @Mock
     private RecordInboxEventPort recordInboxEventPort;
@@ -52,13 +57,16 @@ class ConfirmRunningRoomHandlerTest {
     private SaveConfirmedRoomPort saveConfirmedRoomPort;
     @Mock
     private ScheduleJobPort scheduleJobPort;
+    @Mock
+    private RecordRoomConfirmedMetricPort recordRoomConfirmedMetricPort;
 
     private ConfirmRunningRoomHandler handler;
 
     @BeforeEach
     void setUp() {
         handler = new ConfirmRunningRoomHandler(recordInboxEventPort, saveConfirmedRoomPort, scheduleJobPort,
-                new RunningScheduleProperties(Duration.ofSeconds(10)));
+                new RunningScheduleProperties(Duration.ofSeconds(10)),
+                new RoomConfirmedLagRecorder(recordRoomConfirmedMetricPort));
     }
 
     @Test
@@ -92,7 +100,7 @@ class ConfirmRunningRoomHandlerTest {
 
         // when
         handler.handle(new ConfirmRunningRoomCommand(TOPIC, EVENT_ID, ROOM_ID, RunningRoomType.SOLO, START_AT,
-                null, null, null, 1, 0, 0, List.of(player(USER_A, 301L)), PAYLOAD));
+                null, null, null, 1, 0, 0, List.of(player(USER_A, 301L)), PAYLOAD, OCCURRED_AT));
 
         // then
         verify(saveConfirmedRoomPort).saveIfAbsent(any());
@@ -109,8 +117,8 @@ class ConfirmRunningRoomHandlerTest {
         // when
         handler.handle(matchCommand(List.of(player(USER_A, 301L))));
 
-        // then
-        verifyNoInteractions(saveConfirmedRoomPort, scheduleJobPort);
+        // then -> 다시 받은 것은 받기 지연에 넣지 않는다
+        verifyNoInteractions(saveConfirmedRoomPort, scheduleJobPort, recordRoomConfirmedMetricPort);
     }
 
     @Test
@@ -140,6 +148,35 @@ class ConfirmRunningRoomHandlerTest {
         verifyNoInteractions(scheduleJobPort);
     }
 
+    @Test
+    @DisplayName("처음 받은 이벤트면 레코드 시각부터의 받기 지연을 남긴다")
+    void recordsLagForFirstEvent() {
+        // given -> 단위 테스트는 트랜잭션 동기화가 없어 바로 성공으로 남긴다
+        givenFirstEvent();
+        given(saveConfirmedRoomPort.saveIfAbsent(any())).willReturn(true);
+
+        // when
+        handler.handle(matchCommand(List.of(player(USER_A, 301L))));
+
+        // then
+        verify(recordRoomConfirmedMetricPort).confirmed(eq(OCCURRED_AT), any(Instant.class), eq(true));
+    }
+
+    @Test
+    @DisplayName("레코드 시각이 없으면 받기 지연을 남기지 않는다")
+    void skipsLagWithoutRecordTime() {
+        // given
+        givenFirstEvent();
+        given(saveConfirmedRoomPort.saveIfAbsent(any())).willReturn(true);
+
+        // when
+        handler.handle(new ConfirmRunningRoomCommand(TOPIC, EVENT_ID, ROOM_ID, RunningRoomType.SOLO, START_AT,
+                null, null, null, 1, 0, 0, List.of(player(USER_A, 301L)), PAYLOAD, null));
+
+        // then
+        verifyNoInteractions(recordRoomConfirmedMetricPort);
+    }
+
     private void givenFirstEvent() {
         given(recordInboxEventPort.recordIfAbsent(TOPIC, EVENT_ID, String.valueOf(ROOM_ID), PAYLOAD))
                 .willReturn(true);
@@ -147,7 +184,7 @@ class ConfirmRunningRoomHandlerTest {
 
     private static ConfirmRunningRoomCommand matchCommand(List<Player> players) {
         return new ConfirmRunningRoomCommand(TOPIC, EVENT_ID, ROOM_ID, RunningRoomType.MATCH, START_AT,
-                START_AT.minusMinutes(10), FORCE_FINISH_AT, 5000, 4, 1200, 1200, players, PAYLOAD);
+                START_AT.minusMinutes(10), FORCE_FINISH_AT, 5000, 4, 1200, 1200, players, PAYLOAD, OCCURRED_AT);
     }
 
     private static Player player(UUID userId, long runningPlayerId) {
