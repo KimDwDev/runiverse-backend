@@ -1,7 +1,7 @@
 {
   "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
   "tasks.max": "1",
-  "database.hostname": "<러닝 DB 주소>",
+  "database.hostname": "${file:/opt/kafka/config/secrets/debezium-prod-running-db.properties:database.hostname}",
   "database.port": "5432",
   "database.dbname": "runiverse_running_session",
   "database.user": "debezium",
