@@ -1,5 +1,7 @@
 package com.runiverse.running_service.integration_test.running;
 
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.match.common.InviteProperties;
@@ -153,7 +155,8 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
                 runningStore,        // LoadUserStatusPort
                 matchCooldownStore,  // MatchCooldownPort
                 new RecruitmentClosePolicy(MATCH_PROPERTIES, new InviteStartPolicy(
-                        INVITE_PROPERTIES, MATCH_PROPERTIES))   // 모집 마감 계산
+                        INVITE_PROPERTIES, MATCH_PROPERTIES)),   // 모집 마감 계산
+                new SessionRoomStartPolicy(new FakeRunningEngineSwitch())   // 옛 엔진
         );
     }
 

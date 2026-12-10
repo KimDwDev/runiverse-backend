@@ -1,5 +1,7 @@
 package com.runiverse.running_service.integration_test.running;
 
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
@@ -133,6 +135,7 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                 resultStore,                                                     // LoadRunningSplitsPort
                 new InMemoryPlayerProfileStore(userStore, onboardingStore),       // LoadPlayerProfilesPort
                 new FakeViewUrlGenerator(),                                       // GenerateViewUrlPort
+                new SessionRoomStartPolicy(new FakeRunningEngineSwitch()),        // 옛 엔진
                 PROPERTIES);
     }
 

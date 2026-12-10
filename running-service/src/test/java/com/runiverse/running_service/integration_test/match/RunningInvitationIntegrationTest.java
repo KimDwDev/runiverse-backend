@@ -1,5 +1,6 @@
 package com.runiverse.running_service.integration_test.match;
 
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.match.command.broadcast.BroadMatchEventHandler;
@@ -160,7 +161,8 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
                 runningStore,        // UpdateMatchRoomPort
                 relationshipStore,   // CheckFriendPort
                 runningStore,        // LoadUserStatusPort — 친구의 지금 상태
-                inviteStartPolicy, INVITE_PROPERTIES, roomInfoAssembler,
+                inviteStartPolicy, INVITE_PROPERTIES, new SessionRoomStartPolicy(new FakeRunningEngineSwitch()),
+                roomInfoAssembler,
                 (userId, payload) -> { },   // SendUserNotificationPort — 알림 저장은 이 테스트의 관심사가 아니다
                 eventPublisher);
         acceptHandler = new AcceptInvitationHandler(
