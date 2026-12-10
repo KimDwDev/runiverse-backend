@@ -36,6 +36,12 @@ DELETE FROM running_room_sessions WHERE running_room_id >= 800000000;
 DELETE FROM running_rooms WHERE running_room_id >= 800000000;
 DELETE FROM running_players WHERE running_player_id >= 800000000;
 
+-- B2의 방 확정(보낸 것) · 참가자 결과(받은 것). 지우는 것은 CDC로 나가지 않는다 — A′에는 지울 줄이 없다
+DELETE FROM outbox_events
+WHERE topic LIKE '%.running-room.confirmed' AND aggregate_id ~ '^[0-9]+$' AND aggregate_id::bigint >= 800000000;
+DELETE FROM inbox_events
+WHERE topic LIKE '%.running-room.result' AND aggregate_id ~ '^[0-9]+$' AND aggregate_id::bigint >= 800000000;
+
 DELETE FROM user_relationships
 WHERE user_id::text LIKE '00000000-0000-7000-8000-%'
    OR target_id::text LIKE '00000000-0000-7000-8000-%';

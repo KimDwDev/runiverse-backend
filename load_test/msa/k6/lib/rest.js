@@ -5,7 +5,7 @@
 // 시나리오가 부른다:
 //   restMix(phaseAt)     db_heavy 6개 중 하나
 //   restStatus(phaseAt)  2-2 상태 조회
-//   probeReadiness(host, phaseAt) / probeLight(host, phaseAt)  인스턴스마다 1 rps 프로브(probeHosts())
+//   probeReadiness(host, phaseAt) / probeLight(host, phaseAt)  인스턴스마다 1 rps 프로브(대상은 probeHosts() · restHosts())
 
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
@@ -119,4 +119,9 @@ export function probeLight(host, phaseAt) {
 
 export function probeHosts() {
   return PROBE_HOSTS;
+}
+
+// probeLight 대상 — 2-2는 메인 API라 B2의 세션 주소에는 보내지 않는다
+export function restHosts() {
+  return REST_HOSTS;
 }

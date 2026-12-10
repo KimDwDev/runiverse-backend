@@ -21,7 +21,7 @@
 
 import exec from 'k6/execution';
 import { runRunner } from '../lib/runner.js';
-import { probeHosts, probeLight, probeReadiness, restMix, restStatus } from '../lib/rest.js';
+import { probeHosts, probeLight, probeReadiness, restHosts, restMix, restStatus } from '../lib/rest.js';
 
 const JWT_SECRET = __ENV.JWT_SECRET;
 const RUN_ID = Number(__ENV.RUN_ID || 1);
@@ -147,7 +147,7 @@ export const options = {
       executor: 'constant-arrival-rate',
       exec: 'light',
       duration: dur(TOTAL_SEC),
-      rate: probeHosts().length,
+      rate: restHosts().length,
       timeUnit: '1s',
       preAllocatedVUs: 10,
       maxVUs: 50,
@@ -211,6 +211,6 @@ export function readiness(data) {
 }
 
 export function light(data) {
-  const hosts = probeHosts();
+  const hosts = restHosts();
   probeLight(hosts[exec.scenario.iterationInTest % hosts.length], phaseFn(data.startMs));
 }

@@ -54,6 +54,9 @@ const FINISH_GIVE_UP_MS = 60000;
 const FINISH_RETRY_CODES = ['INTERNAL_SERVER_ERROR', 'RUNNING_TRACK_UNAVAILABLE'];
 // RUNNING_STARTED를 이 시간 안에 못 받으면 닫고 다시 붙는다 — 응답 없는 연결이 VU를 붙잡지 않게
 const START_TIMEOUT_MS = 30000;
+// B2: 방 확정이 세션에 아직 닿지 않았으면(D-98) 닫지 않고 같은 소켓으로 다시 시작한다 — START_TIMEOUT_MS까지
+const START_UNAVAILABLE_CODE = 'RUNNING_SESSION_UNAVAILABLE';
+const START_RETRY_MS = 2000;
 // 서버가 끊었을 때 앱처럼 다시 붙는 간격과 최대 횟수(탐침의 의도한 끊김은 세지 않는다)
 const RECONNECT_GAP_SECONDS = 3;
 const MAX_UNEXPECTED_RECONNECTS = 5;
@@ -324,6 +327,14 @@ function onMessage(socket, runner, connection, raw) {
       wsErrors.add(1, { ...tags(runner, now), code, source });
       if (!connection.started) {
         startFailed.add(1, { ...tags(runner, connection.startSentAt), code });
+        if (code === START_UNAVAILABLE_CODE) {
+          socket.setTimeout(() => {
+            if (connection.open && !connection.started) {
+              send(socket, 'RUNNING_START', { runningRoomId: runner.roomId });
+            }
+          }, START_RETRY_MS);
+          break;
+        }
         // 시작이 거절되면 보낼 것이 없다 — 닫고 바깥 루프가 다시 붙는다
         socket.close();
         break;
