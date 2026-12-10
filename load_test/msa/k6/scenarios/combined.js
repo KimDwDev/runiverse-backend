@@ -131,7 +131,8 @@ export const options = {
       duration: dur(restLength),
       rate: STATUS_RPS,
       timeUnit: '1s',
-      preAllocatedVUs: 20,
+      // 앱이 멈췄을 때 VU를 새로 만드느라 못 보내지 않게 상한까지 미리 만든다(무효 규칙)
+      preAllocatedVUs: 100,
       maxVUs: 100,
     },
     probe_readiness: {
@@ -140,7 +141,7 @@ export const options = {
       duration: dur(TOTAL_SEC),
       rate: probeHosts().length,
       timeUnit: '1s',
-      preAllocatedVUs: 10,
+      preAllocatedVUs: 50,
       maxVUs: 50,
     },
     probe_light: {
@@ -149,7 +150,7 @@ export const options = {
       duration: dur(TOTAL_SEC),
       rate: restHosts().length,
       timeUnit: '1s',
-      preAllocatedVUs: 10,
+      preAllocatedVUs: 50,
       maxVUs: 50,
     },
   },
