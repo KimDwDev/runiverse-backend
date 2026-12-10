@@ -12,6 +12,12 @@
 
 ## 1. 클러스터 (약 15분)
 
+운영 VPC의 DNS 호스트 이름이 켜져 있어야 한다 — 꺼져 있으면 노드가 클러스터에 붙지 못한다.
+
+```bash
+aws ec2 modify-vpc-attribute --vpc-id <운영 VPC> --enable-dns-hostnames
+```
+
 ```bash
 export ACCOUNT_ID=<…> VPC_ID=<…> SUBNET_B=<사설 2b> SUBNET_C=<사설 2c> ADMIN_CIDR=<작업 PC IP>/32
 envsubst < cluster.yaml | eksctl create cluster -f -
@@ -45,7 +51,39 @@ envsubst '$SESSION_IMAGE' < session.yaml | kubectl apply -f -
 kubectl -n runiverse rollout status deploy/running-session --timeout 10m
 ```
 
-## 4. ALB에 붙이기 — 아직 트래픽 0
+## 4. 지표 수집 — 트래픽을 옮기기 전에
+
+지금 Prometheus(모니터링 EC2)가 파드를 직접 긁는다. 빠뜨리면 트래픽을 옮긴 뒤 Grafana 알람이 울리지 않는다.
+
+`CLUSTER_SG`에 모니터링 보안 그룹에서 오는 443(파드 목록) · 8080(메인) · 8090(세션)을 연다.
+
+```bash
+for p in 443 8080 8090; do
+  aws ec2 authorize-security-group-ingress --group-id "$CLUSTER_SG" --protocol tcp --port $p --source-group <모니터링 보안 그룹>
+done
+kubectl apply -f monitoring.yaml
+ssh <모니터링> 'sudo mkdir -p /etc/prometheus/eks && sudo chown root:prometheus /etc/prometheus/eks && sudo chmod 750 /etc/prometheus/eks'
+export API_SERVER=$(aws eks describe-cluster --name runiverse --query cluster.endpoint --output text)
+envsubst '$API_SERVER' < prometheus-eks.yml | ssh <모니터링> 'sudo tee /etc/prometheus/eks/scrape.yml >/dev/null'
+for k in token ca.crt; do
+  kubectl -n runiverse get secret prometheus-token -o jsonpath="{.data['${k/./\\.}']}" | base64 -d \
+    | ssh <모니터링> "sudo tee /etc/prometheus/eks/$k >/dev/null"
+done
+```
+
+모니터링 서버에서 설정 맨 아래에 한 줄을 더하고 다시 읽힌다(재시작하지 않는다). 검사가 실패하면 백업을 되돌린다.
+
+```bash
+sudo chown root:prometheus /etc/prometheus/eks/* && sudo chmod 640 /etc/prometheus/eks/*
+sudo cp /etc/prometheus/prometheus.yml /etc/prometheus/prometheus.yml.bak
+printf '\nscrape_config_files:\n  - /etc/prometheus/eks/scrape.yml\n' | sudo tee -a /etc/prometheus/prometheus.yml >/dev/null
+P=$(command -v promtool) && sudo "$P" check config /etc/prometheus/prometheus.yml && sudo pkill -HUP -x prometheus
+sleep 60; curl -s 'localhost:9090/api/v1/query?query=up' | grep -o '"pod":"[^}]*}[^]]*'
+```
+
+메인 파드 2개와 세션 파드 1개가 끝 값 `"1"`로 나와야 다음으로 간다. 메인 파드는 지금 EC2와 같은 `job="runiverse-app"`, 세션은 `job="runiverse-eks"`로 들어온다.
+
+## 5. ALB에 붙이기 — 아직 트래픽 0
 
 ```bash
 export ALB_SG=<운영 ALB 보안 그룹>
@@ -62,7 +100,7 @@ aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --query 
 
 파드 두 개가 `healthy`여야 다음으로 간다.
 
-## 5. 옮기기 · 되돌리기
+## 6. 옮기기 · 되돌리기
 
 [weight.sh](weight.sh)가 HTTPS 기본 규칙의 비율만 바꾼다. 10 → 50 → 100 순서로, 단계마다 5xx와 앱 로그를 10분 본다.
 
@@ -74,8 +112,8 @@ aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --query 
 - 러닝 시간(18–22시)과 달리는 사람이 있을 때는 바꾸지 않는다. 이미 열린 WebSocket · SSE는 끊기지 않고 새 연결부터 옮겨 간다.
 - 옮긴 뒤에도 ASG는 켜 둔다 — 되돌릴 자리다.
 
-## 6. 동작 확인
+## 7. 동작 확인
 
 로그인 → 닉네임 변경 → 매칭 신청 · 취소 → 혼자 달리기 시작 · 끝내기 → 기록 보기. 커넥터가 `RUNNING`인지도 본다.
 
-로그는 `kubectl -n runiverse logs deploy/main-api`로 본다 — Kibana · Prometheus에는 아직 붙이지 않았다.
+로그는 `kubectl -n runiverse logs deploy/main-api`로 본다 — Kibana에는 아직 붙이지 않았다.
