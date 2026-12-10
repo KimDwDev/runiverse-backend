@@ -1,10 +1,13 @@
 package com.runiverse.running_service.application.running.common;
 
 import com.runiverse.running_service.application.common.port.out.ExistsUserPort;
+import com.runiverse.running_service.application.match.common.MatchRoomChangedEvent;
 import com.runiverse.running_service.application.match.common.RoomChatPresenceWriter;
+import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
 import com.runiverse.running_service.application.match.port.out.LockMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.LockMatchRoomPort;
 import com.runiverse.running_service.application.match.port.out.MatchCooldownPort;
+import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
 import com.runiverse.running_service.application.running.exception.RunningResultNotApplicableException;
@@ -23,6 +26,7 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -51,6 +55,8 @@ public class ParticipantResultApplier {
     private final ExistsUserPort existsUserPort;
     private final ExistsOnboardingPort existsOnboardingPort;
     private final RoomChatPresenceWriter roomChatPresenceWriter;
+    private final RoomInfoAssembler roomInfoAssembler;
+    private final ApplicationEventPublisher eventPublisher;
 
     public void apply(ParticipantResult result) {
         RunningRoomId roomId = result.runningRoomId();
@@ -95,7 +101,7 @@ public class ParticipantResultApplier {
         updateMatchApplicationPort.releaseSeat(roomId, userId, playerId, now);
         // 8.
         if (userExists && result.endReason().leavesRoom()) {
-            leaveRoom(room, userId, now);
+            leaveRoom(room, userId, result.roomStatus(), now);
         }
         // 9.
         closeRoom(room, result, now);
@@ -143,12 +149,17 @@ public class ParticipantResultApplier {
     }
 
     // 확정 뒤 이탈 · 탈퇴 정산 — 채팅 멤버는 자리 · 연결에서 계산되므로 줄만 남긴다(커밋 뒤 발행, D-112 9)
-    private void leaveRoom(RunningRoom room, UserId userId, LocalDateTime now) {
+    private void leaveRoom(RunningRoom room, UserId userId, ResultRoomStatus roomStatus, LocalDateTime now) {
         RunningRoomId roomId = room.getRunningRoomId().orElseThrow();
         updateMatchRoomPort.markInvitationLeft(roomId, userId, now);
         // 시작되면 대기방 채팅이 닫힌다 — 사본은 시작됨을 몰라 시각으로 본다
         if (room.getStatus() == RunningRoomStatus.MATCHED && now.isBefore(room.getStartAt())) {
             roomChatPresenceWriter.left(room, userId);
+            // 남은 참가자의 명단을 갱신한다 — 자리는 이미 풀려 나간 사람이 빠진다. 방이 닫혔으면 받을 사람이 없다
+            if (roomStatus.closedStatus().isEmpty()) {
+                eventPublisher.publishEvent(new MatchRoomChangedEvent(
+                        MatchStreamEvent.updated(roomInfoAssembler.assemble(room))));
+            }
         }
     }
 
