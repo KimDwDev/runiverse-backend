@@ -12,11 +12,7 @@
 
 ## 1. 클러스터 (약 15분)
 
-운영 VPC의 DNS 호스트 이름이 켜져 있어야 한다 — 꺼져 있으면 노드가 클러스터에 붙지 못한다.
-
-```bash
-aws ec2 modify-vpc-attribute --vpc-id <운영 VPC> --enable-dns-hostnames
-```
+운영 VPC의 DNS 호스트 이름이 켜져 있어야 한다 — 꺼져 있으면 노드가 클러스터에 붙지 못한다(12-10에 켰다).
 
 ```bash
 export ACCOUNT_ID=<…> VPC_ID=<…> SUBNET_B=<사설 2b> SUBNET_C=<사설 2c> ADMIN_CIDR=<작업 PC IP>/32
