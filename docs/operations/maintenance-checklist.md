@@ -126,7 +126,7 @@
 - [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
   1. 토픽 `{env}.running-room.result`(파티션 3 — 만든 뒤 늘리지 않는다, D-115)와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
   2. 위 보관 표 `inbox_archived_events`.
-  3. D-92 「켜기 전에 갖출 것」(러닝 DB heartbeat 나이 알람 포함 — 위 D-134 항목)과 D-99(세션일 때 메인이 옛 예약을 걸지 않기), SESSION 확정 방의 메인 '나가기' 막기 — [msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M2 · M3.
+  3. D-92 「켜기 전에 갖출 것」(러닝 DB heartbeat 나이 알람 포함 — 위 D-134 항목)과 D-135(세션일 때 메인이 옛 러닝 예약을 돌리지 않기), SESSION 확정 방의 메인 '나가기' 막기 — [msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M2 · M3.
   4. 손 스키마가 사본 쓰기와 맞는지 — 콤보 자연키 UNIQUE(4열)가 있어야 `ON CONFLICT`가 돈다(없으면 콤보가 모두 보관된다). 기록 · 조각 IDENTITY는 `BY DEFAULT`여야 받은 번호로 넣을 수 있다(`ALWAYS`면 모두 보관된다).
      ```sql
      SELECT pg_get_constraintdef(oid) FROM pg_constraint
@@ -140,10 +140,15 @@
   2. 보관 표 `inbox_archived_events`와 진행표 `saga_instances`(위 두 항목).
   3. 설정을 켠다 — `KAFKA_CONSUMER_ACCOUNT_CLEANUP_ENABLED=true`. `kafka.consumer.enabled`도 켜져 있어야 뜬다.
   4. Grafana에 멈춘 탈퇴 알람(`max(runiverse.user.deletion.stalled) > 0`, 5분 지속 — [metrics-convention.md](../metrics-convention.md) 「알람」, D-127)을 건다. 다시 보내기 주기 작업은 설정 없이 늘 돈다 — 처리 중인 탈퇴가 없으면 조회만 한다.
-- [ ] **엔진 스위치(`running_engine_switch.engine`)를 바꾸는 작업이면 열린 방이 0개일 때만 바꾼다**(D-113) — 메인은 방마다 엔진을 적지 않고 지금 스위치로 '세션이 맡은 방'을 판정한다. 열린 방이 있을 때 바꾸면 그 방들의 나가기를 반대로 판정한다(세션 방을 메인이 끝내거나, 옛 엔진 방에서 나가지 못한다).
-  ```sql
-  SELECT status, count(*) FROM running_rooms WHERE status IN ('MATCHING', 'MATCHED', 'STARTED') GROUP BY status;
-  ```
+- [ ] **엔진 스위치(`running_engine_switch.engine`)를 바꾸는 작업이면 `MATCHED` · `STARTED` 방이 0개일 때만 바꾼다**(D-113 · D-135) — 메인은 방마다 엔진을 적지 않고 지금 스위치로 '세션이 맡은 방'을 판정한다. 확정된 방이 있을 때 바꾸면 그 방들의 나가기를 반대로 판정하고, 그 방을 돌릴 엔진이 없어진다. `MATCHING` 방은 남아 있어도 된다 — 마감하는 순간의 스위치로 갈린다.
+  1. 모든 인스턴스가 D-135가 든 버전이다 — 그 전 버전이 `SESSION`에서 마감하면 두 엔진이 같은 방을 돈다.
+  2. 아래 둘을 본다 — 방이 0, 다음 마감까지 10분 이상. 바꾼 직후 첫 SQL을 한 번 더 본다(스위치를 바꾸는 순간 마감이 겹쳤는지).
+     ```sql
+     SELECT status, count(*) FROM running_rooms WHERE status IN ('MATCHED', 'STARTED') GROUP BY status;
+     SELECT min(execute_at) - (now() AT TIME ZONE 'Asia/Seoul') FROM scheduled_jobs
+     WHERE job_type = 'MATCH_CLOSE' AND is_sent = false;
+     ```
+  3. D-135가 든 버전보다 앞으로 앱을 되돌리려면 스위치부터 `LEGACY`로 바꾼다.
 - [ ] **뛰고 있는 방이 있는가**
   ```sql
   SELECT status, count(*) FROM running_rooms WHERE status IN ('STARTED', 'MATCHED') GROUP BY status;
@@ -161,7 +166,6 @@
   - `running:finish-lease:*`(끝내기 임대, 30초)는 늘리지 않는다 — 늘린 만큼 그 러너의 끝내기가 막힌다.
   - 백업(AOF · RDB 복사)으로 대신하지 않는다 — 만료가 시각으로 저장돼 되살려도 지난 키는 바로 지워진다.
 - [ ] **Redis 서버를 바꿔 끼우는 작업이면** 뛰는 방 0일 때만 한다 — 늘린 키도 새 서버로 가지 않는다([msa/platform.md](../msa/platform.md) 「Redis」).
-- [ ] **되돌리는 배포면 예약 거는 곳을 본다** — 마감 예약(D-99) ② 배포(방 만들 때 거는 셋을 뺌) 뒤에는 ① 이전 버전으로 되돌리지 않는다. 그 버전은 마감에서 셋을 걸지 않아 새로 만든 방이 시작 · 강제 종료 예약 없이 남는다([msa/running-session-service/migration.md](../msa/running-session-service/migration.md) M3).
 
 ## 뒤
 

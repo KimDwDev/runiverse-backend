@@ -21,7 +21,8 @@ import org.hibernate.annotations.ColumnDefault;
 import java.time.LocalDateTime;
 
 // 도메인 테이블이 아니라 기전 테이블이다 — 무엇을 언제 실행할지만 담고 결과는 대상 테이블이 갖는다.
-// 실행 후에도 지우지 않는다: 이력이 곧 "그 시각에 실제로 돌았는가"의 근거다
+// 실행 후에도 지우지 않는다: 이력이 곧 "그 시각에 실제로 돌았는가"의 근거다.
+// 세션에 넘긴 방의 러닝 예약은 돌리지 않고 실행됨으로 적는다(D-135) — sent_at이 execute_at보다 이르면 그 행이다
 @Getter
 @Entity
 @Table(

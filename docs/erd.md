@@ -413,13 +413,13 @@
 | job_type | varchar(50) | NOT NULL | 무엇을 할 것인가 — [§5 enum 사전](#5-enum-사전) |
 | target_id | varchar(100) | NOT NULL | 대상 식별자. 타입마다 가리키는 테이블이 달라(`MATCH_CLOSE`면 `running_room_id`) FK 없이 문자열로 둔다 |
 | execute_at | timestamp | NOT NULL | 실행할 시각. `MATCH_CLOSE`는 `running_rooms.start_at - 모집 마감 오프셋`, `RUNNING_REMINDER`는 `start_at - 리마인더 오프셋`, `RUNNING_READY`는 `start_at - 리드타임`, `RUNNING_START`는 `start_at` 정각, `RUNNING_FORCE_FINISH`는 `start_at + 강제 종료 유예` |
-| is_sent | boolean | NOT NULL | 실행 완료 여부. 여러 인스턴스가 같은 예약을 들고 있어도 여기서 하나만 이긴다 |
-| sent_at | timestamp | nullable | 실제 실행 시각. `execute_at`과의 차이가 곧 지연이라 운영 지표로 쓴다 |
+| is_sent | boolean | NOT NULL | 실행 완료 여부. 돌리지 않고 거둔 예약도 `true`다(아래 D-135). 여러 인스턴스가 같은 예약을 들고 있어도 여기서 하나만 이긴다 |
+| sent_at | timestamp | nullable | 실제 실행 시각. `execute_at`과의 차이가 곧 지연이라 운영 지표로 쓴다 — `execute_at`보다 이른 행은 거둔 예약이라 뺀다 |
 | failed_attempts | int | NOT NULL DEFAULT 0 | 밀린 예약 다시 돌리기가 이 행을 실행하다 실패한 횟수(D-128). 실패는 실행 트랜잭션 밖 별도 트랜잭션으로 올려 롤백되지 않는다. 타이머 · 부팅 복구의 실패는 세지 않는다 |
 | created_at | timestamp | NOT NULL | |
 
 > **밀린 예약은 주기 작업이 다시 돌린다(D-128)** — 인스턴스마다 30초마다 `is_sent=false`이고 `execute_at`이 30초(`scheduling.redrive.grace`) 넘게 지났고 `failed_attempts` < 5인 행을 시각 순으로 100개까지 집어 위 잠금 실행을 다시 부른다. 실패하면 `failed_attempts`를 올리고, 5번이 되면 더 집지 않고 멈춘 것으로 센다(`runiverse.scheduling.jobs.stuck`). 멈춘 행을 다시 돌리려면 원인을 고친 뒤 `failed_attempts`를 0으로 되돌린다.
-> **러닝 셋(`RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`)은 마감 때 건다(D-99)** — 엔진 스위치가 `LEGACY`일 때만이다. `SESSION`이면 방 확정만 쓰고 세션이 자기 표에 건다. 배포 ①인 지금은 방을 만들 때도 그대로 걸어 두고(같은 종류 · 대상이 있으면 `save`가 그대로 써 겹치지 않는다), ②에서 뺀다.
+> **러닝 셋(`RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`)은 세션이 맡으면 마감 때 거둔다(D-135)** — 방을 만들 때 다섯을 모두 걸고, 마감 때 엔진 스위치가 `SESSION`이고 방 확정을 썼으면 셋을 돌리지 않고 `is_sent=true` · `sent_at=지금`으로 적는다. 세션이 자기 표에 같은 셋을 건다. 실행은 `execute_at` 전에 하지 않으므로 `sent_at < execute_at`이면 거둔 행이다(마감이 `execute_at`보다 늦은 방만 가르지 못한다).
 > UNIQUE (job_type, target_id, execute_at) — 한 대상·종류·시각의 예약은 하나다. 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다. 대상으로 찾는 조회는 이 인덱스의 앞 두 컬럼을 탄다.
 > **끝나지 않은 작업은 새 행으로 다시 건다** — 지금은 강제 종료뿐이다(뛰는 사람이 남으면 1분 뒤, D-83). 실행한 행은 `is_sent=true`로 이력에 남고 다음 시각의 새 행이 생긴다. 행의 `execute_at`을 바꾸지 않는 이유는 인스턴스 타이머가 ID로 걸려 있어서다 — 같은 ID가 다른 시각으로 다시 오면 이미 타이머를 든 인스턴스가 새 시각을 놓친다.
 > CHECK `ck_scheduled_job_type`: `job_type in ('MATCH_CLOSE', 'RUNNING_REMINDER', 'RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH')`

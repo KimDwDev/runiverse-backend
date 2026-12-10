@@ -208,14 +208,14 @@ class RoomConfirmedPublisherTest {
     @DisplayName("실을 사람이 하나도 없으면 쓰지 않는다")
     void skipsWhenNoPlayerLeft() {
         // given -> 빈 players는 계약 위반이다(세션이 받으면 보관 후 건너뛴다)
-        givenSession();
         given(loadPlayerProfilesPort.loadProfiles(any())).willReturn(Map.of());
         given(loadUserWeightPort.loadWeightKg(new UserId(ALICE))).willReturn(Optional.of(new BigDecimal("68.5")));
 
         // when
-        publisher.publishIfSession(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
+        boolean published = publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
 
-        // then
+        // then -> 부르는 쪽이 메인 예약을 남길지 이 답으로 정한다(D-135)
+        assertThat(published).isFalse();
         verifyNoInteractions(publishRoomConfirmedPort);
     }
 
@@ -226,9 +226,10 @@ class RoomConfirmedPublisherTest {
         givenPlayer(ALICE, "완두콩", "profiles/a.jpg", new BigDecimal("68.5"));
 
         // when
-        publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
+        boolean published = publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
 
         // then
+        assertThat(published).isTrue();
         assertThat(published().runningRoomId()).isEqualTo(new RunningRoomId(ROOM_ID));
         verifyNoInteractions(loadRunningEnginePort);
     }

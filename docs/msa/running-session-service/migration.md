@@ -203,7 +203,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 `정함 (D-78)` — 방마다 엔진을 고르는 라우터는 두지 않는다(D-36을 바꿨다).
 
 - **공개 주소는 경로 규칙으로 나눈다** — dev는 compose의 경로 프록시, 운영은 ALB([architecture.md](architecture.md) 「공개 경로」).
-- **메인에 엔진 스위치 하나** — 마감하는 순간 한 번만 본다(D-99). 세션이면 메인은 방 확정 이벤트만 쓰고 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH` 예약을 걸지 않는다 — 세션이 방 확정으로 같은 셋을 건다. 옛 엔진이면 메인이 마감 때 셋을 건다. `MATCH_CLOSE` · `RUNNING_REMINDER`는 지금처럼 방을 만들 때 건다. 방마다가 아니라 전체 스위치다.
+- **메인에 엔진 스위치 하나** — 마감하는 순간 한 번만 본다(D-99). 세션이면 메인은 방 확정 이벤트만 쓰고 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH` 예약을 거둔다 — 세션이 방 확정으로 같은 셋을 건다. 옛 엔진이면 건드리지 않는다. 예약 다섯은 지금처럼 모두 방을 만들 때 건다(D-135). 방마다가 아니라 전체 스위치다.
 - **ALB 가중치 대상 그룹은 쓰지 않는다** — 가중치는 연결 단위라 한 방의 참가자가 두 서비스로 갈린다.
 
 ## 진행 중 방과 되돌리기
@@ -304,7 +304,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
   - 12-08 3단계 앞 둘 — 세션 Redis 연결(D-117), 연결표 · 방 명부 · 방 채널 `running-session:room:*`(D-118 1) · `SUPERSEDE`. 갈아타기는 닫기 전에 연결표 · 명부에서 빼고, 통지보다 늦게 등록된 연결은 닫지 않는다(D-118 2 · 3). 방 채널 리스너 · 줄은 메인 구조 그대로다(D-87) — 지금은 작은 줄(`SUPERSEDE`)만 있다. compose에 두 번째 세션(`session2`, 8091, `multi` 프로필)을 두고 다중 인스턴스 E2E 197개 통과(같은 · 다른 인스턴스 갈아타기, 다른 인스턴스에 갔다 돌아오기)
   - 12-08 3단계 셋째 — 화면 상태(`running-session:track:{방}:{사용자}:status`, 메인과 같은 Lua 원자 변경 · TTL 7h)와 `RUNNING_PROGRESS_UPDATED` 알리기 — 시작은 RUNNING, 자기 연결이 빠질 때만 DISCONNECTED라 갈아타기로 닫힌 연결은 끊김을 퍼뜨리지 않는다(D-118 2). 스냅샷은 상태를 세션 Redis에서 읽는다(없으면 DISCONNECTED). 방 채널 큰 줄(진행)을 더했고 상태 저장소 지표 `runiverse.running.state.access`도 메인과 같은 이름으로 낸다(PREREG K-SC0-1). 상태 통지의 거리 · 페이스는 좌표가 들어오는 위치 단계 전까지 0 · `null`이다. 두 사람 방 E2E는 메인 매칭으로 방을 만들고 확정만 Kafka에 직접 넣는다(메인 확정은 모집 마감 예약에서만 나간다). 다중 인스턴스 E2E 201개 통과
   - 12-08 3단계 넷째 — 스냅샷 사진 주소를 사용자 자산 버킷 서명 주소(1시간)로 낸다. 사진 key가 없으면 `null`. 값 이름은 메인과 같다(`S3_REGION` · `S3_USER_ASSET_BUCKET`). 다중 인스턴스 E2E 201개 통과
-  - 12-08 4단계 대기 입장 — 계약 `RUNNING_WAIT` → `RUNNING_WAITING`(D-119, api-spec 5-C). 방 행을 잠그지 않고 읽어 끝나지 않은 참가자 · 사진 서명 주소를 싣고, 상태를 바꾸지 않고 연결만 등록한다(시작 표시인 방 번호는 `RUNNING_START`만 새긴다). 다중 인스턴스 E2E 206개 통과 — 확정 뒤 대기 두 건 중 '대기 중 다른 인스턴스로 다시 붙기'는 넣었고, '다른 인스턴스에서 대기 입장 → READY 한 번'은 러닝 DB 예약 작업과 함께 넣는다
+  - 12-08 4단계 대기 입장 — 계약 `RUNNING_WAIT` → `RUNNING_WAITING`(D-119, api-spec 5-C). 방 행을 잠그지 않고 읽어 끝나지 않은 참가자 · 사진 서명 주소를 싣고, 상태를 바꾸지 않고 연결만 등록한다(시작 표시인 방 번호는 `RUNNING_START`만 새긴다). 다중 인스턴스 E2E 206개 통과 — 확정 뒤 대기 두 건 중 '대기 중 다른 인스턴스로 다시 붙기'는 넣었고, '다른 인스턴스에서 대기 입장 → READY 한 번'은 러닝 DB 예약 작업과 함께 넣는다(12-10 `SessionRunningScheduleE2eTest`에 넣음)
   - 12-08 5단계 첫째 좌표 받기 — `RUNNING_LOCATION_UPDATE`를 메인과 같은 흐름으로 받는다(일시정지 구간 검사 → 좌표 저장 → 누적 거리 → `RUNNING_PROGRESS_UPDATED`, 새 좌표가 오면 화면 상태 RUNNING). 좌표 · 누적 거리는 세션 Redis `running-session:track:{방}:{사용자}` 아래 메인과 같은 형식이다. 시작 표시가 없는 연결(대기 입장만 한 연결 포함)은 `RUNNING_NOT_STARTED`(D-119 3). 다시 붙기 스냅샷의 이어 쓸 번호 · 일시정지 구간 · 거리 · 페이스와 화면 상태 통지의 거리 · 페이스가 실제 값이 됐다. 콤보 · 목표 도달 자동 종료 · 일시정지/재개는 뒤 단계다. 다중 인스턴스 E2E 210개 통과(앱 한 대 188 통과 · 22 건너뜀)
   - 12-08 5단계 둘째 일시정지 · 재개 — `RUNNING_PAUSE` · `RUNNING_RESUME`을 메인과 같이 받아 화면 상태를 PAUSED · RUNNING으로 바꾸고 진행 통지로 알린다(ack 없음, data 안 봄, 시작 표시가 없으면 `RUNNING_NOT_STARTED`). 상태 변경 · 알리기는 3단계 셋째 것을 그대로 쓴다. 처음 보는 좌표가 멈춤을 풀고 재전송분만 온 배치는 그대로인 것도 E2E로 확인했다. 다중 인스턴스 E2E 214개 통과(앱 한 대 191 통과 · 23 건너뜀)
   - 12-08 5단계 셋째 콤보(러닝 중) — 메인 판정을 그대로 옮겼다. `RUNNING_START`에서 기준선(등록 → 화면 상태 → 콤보 → 스냅샷), 처음 보는 좌표가 든 배치마다 방 전체 판정(진행 통지 뒤), `RUNNING_PAUSE`는 콤보 일시정지 표시로 바로 끊는다. 상태는 세션 Redis `running-session:combo:{방}:dist|pair|seg`(옛 저장 형식 호환 없음), 알림은 방 채널 `COMBO`(큰 줄) → `RUNNING_COMBO_UPDATED`, 스냅샷 `comboPeers`도 실제 값이다. 종료 표시 · 이력 읽기 · 상태 삭제 · 러닝 DB 보관 · 방 콤보 이벤트는 끝내기 단계다. 두 사람 배치가 동시에 판정되면 그 배치에서는 붙지 않는다(다음 배치가 붙인다, 메인과 같다) — E2E는 한쪽 판정 뒤에 다른 쪽이 보낸다. 다중 인스턴스 E2E 218개 통과(앱 한 대 194 통과 · 24 건너뜀)
@@ -323,11 +323,12 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
   - 12-09 7단계 넷째 혼자 달리기 청소기 — 1분마다 시작 + 6시간을 넘기고 닫히지 않은 혼자 달리기 방을 찾아 방마다 강제 종료 정리를 돌린다(D-122). D-122는 `RUNNING`만 적었지만 시작하지 않은 혼자 달리기(`JOINED`)도 확정 뒤 나갈 길이 없어 다음 러닝이 막히므로 함께 닫는다(제재 없는 노쇼, 방 `CANCELLED`). E2E에서 뛰던 혼자 달리기는 완주 · `FINISHED`, 시작하지 않은 것은 노쇼 · `CANCELLED`로 닫혀 메인에 반영되는 것을 본다. 다중 인스턴스 E2E 233개 통과(건너뜀 0)
 - [x] 대기방 채팅을 시작 시각에 닫는다 — 메인 사본은 `STARTED`를 모르므로 `MATCHED`이고 지금 ≥ 시작 시각이면 닫힌 것으로 본다(「채팅」)
   - 12-09 `RoomChatAccessPolicy`가 `MATCHED`면 시작 시각까지만 연다(보내기 · 목록 · 수정 · 삭제 모두 409 `ROOM_CHAT_CLOSED`). 엔진과 상관없이 본다 — 옛 엔진도 그 시각에 `STARTED`로 넘어가 결과가 같다. `MATCHING`은 시작 시각이 지나도 상태대로 둔다(마감이 빠진 방은 D-99에서 정하지 않음). E2E는 `MATCHED` 방의 시작 시각을 1분 전으로 옮겨 409를 본다
-- [ ] 메인 예약 옮기기(D-99) — `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`를 방 만들 때(`MatchRoomAssigner` · `OpenInviteRoomHandler`)에서 마감 트랜잭션으로 옮기고 엔진 스위치를 한 번만 본다. 마감 누락 점검 · 'MATCHING인데 마감 + 30초' 알람(D-71)을 같이 넣는다
-  - 12-09 배포 ① 코드 — 마감 때 스위치를 한 번 읽어 `LEGACY`면 셋을 걸고 `SESSION`이면 방 확정만 쓴다. 밀린 예약 다시 돌리기(30초 주기, grace 30초, 같은 행 5번 실패면 멈춤 · `failed_attempts`), 게이지 `runiverse.scheduling.jobs.stuck` · `runiverse.match.close.overdue`와 알람(D-128). 운영 손 DDL(`failed_attempts`)이 앱보다 먼저다(maintenance-checklist). 남은 것은 ①을 운영에 배포한 뒤 별도 PR로 ②(만들 때 거는 셋 빼기)
-  - **배포는 둘로 나눈다(D-99)** — ① 마감에서도 셋을 건다(`save`가 같은 종류 · 대상 행이 있으면 그대로 써서 겹치지 않는다). 방 만들 때 거는 것도 그대로 둔다. ② M7 전 다음 배포에서 방 만들 때 거는 셋을 뺀다. ② 뒤에는 ① 이전으로 되돌리지 않는다(maintenance-checklist). 다중 인스턴스 E2E로 '새 인스턴스가 만들고 옛 인스턴스가 마감'을 확인하고 PR 테스트 내용에 적는다
+- [x] 메인 러닝 예약을 세션 방에서 거두기(D-135, D-99를 바꿈) — 방 만들 때 거는 것은 그대로 두고, 마감 트랜잭션에서 엔진 스위치를 한 번만 보아 세션이면 `RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`를 거둔다. 마감 누락 점검 · 'MATCHING인데 마감 + 30초' 알람(D-71)을 같이 넣는다
+  - 12-09 배포 ① 코드 — 마감 때 스위치를 한 번 읽는다(마감 때 거는 것은 12-10에 뺐다). 밀린 예약 다시 돌리기(30초 주기, grace 30초, 같은 행 5번 실패면 멈춤 · `failed_attempts`), 게이지 `runiverse.scheduling.jobs.stuck` · `runiverse.match.close.overdue`와 알람(D-128). 운영 손 DDL(`failed_attempts`)이 앱보다 먼저다(maintenance-checklist)
+  - **12-10 배포는 한 번이다(D-135)** — 만들 때 거는 셋을 빼지 않으므로 나누지 않는다. 세션이면 마감이 셋을 실행됨으로 적고(방 확정을 썼을 때만), 옛 엔진이면 그대로 돈다. E2E는 `ScheduledJobRedriveE2eTest`(세션: 셋만 거둠 · 시각이 지나도 돌지 않음 · 마감이 빠진 방 정리, 옛 엔진: 시작 · 강제 종료가 그대로 돎)
   - **엔진 스위치는 메인 DB 설정 행(D-102)** — 마감 · 혼자 달리기 생성 · 탈퇴 분기 트랜잭션에서 읽는다
-  - **밀린 예약 다시 돌리기(같은 PR)** — 메인 주기 작업이 `is_sent = false`이고 `execute_at < 지금 − 30초`인 행을 `RunScheduledJobUsecase`로 다시 부른다(행 잠금 + `markSent`라 모든 인스턴스에서 돌아도 한 번). 같은 행이 N번 실패하면 알람을 내고 멈춘다. 'MATCHING인데 마감 + 30초 지남' 지표를 둔다 — 지금은 강제 종료가 마감이 빠진 방도 정리하는데 D-99가 이 길을 없앤다. 시작 시각이 지난 `MATCHING` 방을 어떻게 닫을지는 정하지 않음
+  - **밀린 예약 다시 돌리기(같은 PR)** — 메인 주기 작업이 `is_sent = false`이고 `execute_at < 지금 − 30초`인 행을 `RunScheduledJobUsecase`로 다시 부른다(행 잠금 + `markSent`라 모든 인스턴스에서 돌아도 한 번). 같은 행이 N번 실패하면 알람을 내고 멈춘다. 'MATCHING인데 마감 + 30초 지남' 지표를 둔다. 마감이 빠진 방은 지금처럼 메인 강제 종료가 정리한다(D-135)
+  - **남은 것(정하지 않음)** — 세션에서 뛰는 사람의 내 상태(2-2)가 `READY`로 나온다. 메인 방이 `MATCHED`로 남아서다(D-99 ②로 해도 같다). 시각으로 판정할지 정한다
 - [x] 넘기기 지연 알람(D-101) — 메인 커넥터 heartbeat 나이, 세션 컨슈머의 `{env}.running-room.confirmed` 지연(시간 기준), 세션 inbox 보관 1건 이상(즉시). metrics-convention 「알람」 표에 먼저 적는다
   - 12-09 메인 heartbeat 나이 게이지 `runiverse.cdc.heartbeat.age`(설정으로 켬), 세션 방 확정 받기 지연 타이머 `runiverse.running.room.confirmed.lag` + Kafka 클라이언트 건수 지연, inbox 보관은 기존 ARCHIVED 알람(D-129). 운영은 앱 계정 `SELECT` 권한 · 플래그 · Grafana 규칙(maintenance-checklist)
 - [x] 탈퇴 정리 요청을 받으면 모든 인스턴스의 소켓을 세션 Redis 채널로 닫는다 (D-89) — 방 채널 `ACCOUNT_CLOSE`, 빼고 닫아 끊김이 퍼지지 않는다(D-124)
@@ -346,6 +347,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
   - 12-09 E2E 프록시(`e2e_test/proxy/nginx.conf`)의 러닝 WS를 세션으로 돌렸다(E2E 엔진 스위치는 이미 `SESSION`). 세션 WS E2E는 앱처럼 프록시로 붙어 이 규칙도 함께 본다 — 인스턴스를 고르는 다중 인스턴스 검사만 세션 포트에 바로 붙고, 다중 인스턴스 검사의 첫 메인 인스턴스도 프록시 대신 메인 포트(8080)다. 옛 엔진 WS E2E(솔로 · 시작 뒤 취소 · 기록 카드용 솔로 기록 · 구버전 WS 403)는 메인 포트에 바로 붙어 M8까지 옛 엔진 회귀를 본다. 세션 핸드셰이크는 최소 버전을 보지 않는다(D-117). 운영 ALB 규칙은 M7
 
 **나가는 조건** — 두 구성의 E2E와 다중 인스턴스 실행 통과. 골든 트랙 차이 0. 진짜 CDC로 전체 흐름(매칭 → 확정 → 시작 → 끝내기 → 결과 → 6-1 · 7-1 · 9-2 카드)이 통과하고, CDC 끝-끝 지연 지표(메인 → 세션 · 세션 → 메인)가 나오고, 대조 누락 0(I5) — M2에서 옮겼다(D-116). 다중 인스턴스 E2E에 확정 뒤 대기 두 건을 둔다 — '다른 인스턴스에서 대기 입장 → READY 한 번', '대기 중 다른 인스턴스로 다시 붙기 → 옛 소켓 닫힘 · 가짜 DISCONNECTED 0'(runtime 「다중 인스턴스」).
+- 12-10 E2E 몫 — 전체 흐름 `SessionRunningFullFlowE2eTest`: 메인 마감(밀린 예약 다시 돌리기) → 메인 커넥터 CDC → 세션 대기 · 곧 시작 · 시작 · 콤보 · 끝내기 → 러닝 DB 커넥터 CDC → 메인 반영 → 6-1 · 6-2 · 7-1 → 9-1 · 9-2 카드를 한 테스트로 보고, CDC 끝-끝 지연 지표 두 방향(세션 방 확정 받기 · 메인 결과 · 콤보 반영)과 대조 네 kind가 같아지는 것까지 본다. 콤보 보관 테스트도 대조 네 kind를 본다(콤보 불일치 진단은 자연키). 확정 뒤 대기 두 건은 모두 다중 인스턴스 E2E에 있다 — 'READY 한 번'(`SessionRunningScheduleE2eTest`, STARTED 뒤 두 번째 통지 · 닫힘 없음), '다시 붙기'(`SessionRunningWaitE2eTest`). 로컬 결과(254개 중): SESSION 한 대 실패 0 · 건너뜀 31, 두 대 실패 0 · 건너뜀 23, LEGACY 한 대 실패 0 · 건너뜀 111 — 두 대 · LEGACY의 건너뜀 20개는 자정 직전 실행이라 초대 · 알림 테스트의 시각 가정이 뺐다. LEGACY 두 대는 12-09(D-133) 뒤 다시 돌리지 않았다 — 그 뒤 바뀐 것은 세션 전용 테스트와 E2E 지원 클래스의 헬퍼다. 나가는 조건의 E2E 몫은 갖췄다. M3 목록에 남은 것은 러닝 DB 커넥터 test · 운영(사람, 압축 · 요청 한도 포함), 버려진 WAL 구간 다시 내기 도구(절차 정하지 않음, cdc 「정하지 않은 것」 2)
 
 ### M4 앱 변경 출시 + 최소 버전 (운영 카나리 없음, D-78)
 
@@ -361,7 +363,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 ### M5 별도 프로세스 검증 (B2, test)
 
 test만. 겹치는 EKS 단계: E5.
-- [ ] test Kafka에 세션 분리 토픽 · 계정 · 권한을 한 번에 만든다(12-08 사용자 결정) — 분리가 끝나 스위치만 바꾸면 도는 상태에서, **이 브랜치의 메인을 test에 배포하기 전에** 만든다. 토픽 `{env}.running-room.confirmed` · `{env}.user.changed` · `{env}.running-room.result` · `{env}.account-cleanup.requested` · `{env}.account-cleanup.completed`, 세션 계정 `{env}.running-session-service`와 그룹, ACL은 platform 「새 이름」. 순서: 토픽 · 권한 → 배포(스위치는 `LEGACY`) → 엔진 스위치 `SESSION`(열린 방 0, D-113) — `user.changed`는 스위치와 상관없이 메인이 바로 쓰므로 배포보다 먼저다(D-116)
+- [ ] test Kafka에 세션 분리 토픽 · 계정 · 권한을 한 번에 만든다(12-08 사용자 결정) — 분리가 끝나 스위치만 바꾸면 도는 상태에서, **이 브랜치의 메인을 test에 배포하기 전에** 만든다. 토픽 `{env}.running-room.confirmed` · `{env}.user.changed` · `{env}.running-room.result` · `{env}.account-cleanup.requested` · `{env}.account-cleanup.completed`, 세션 계정 `{env}.running-session-service`와 그룹, ACL은 platform 「새 이름」. 순서: 토픽 · 권한 → 배포(스위치는 `LEGACY`) → 엔진 스위치 `SESSION`(`MATCHED` · `STARTED` 방 0, D-135) — `user.changed`는 스위치와 상관없이 메인이 바로 쓰므로 배포보다 먼저다(D-116)
 - [ ] 새 앱 이미지를 test 서버 compose에 두 번째 앱으로 올린다(test에는 EKS가 없다, D-75) — 「앱 모양」, 러닝 DB · 세션 Redis 자리는 platform 「test 환경」
 - [ ] 세션의 사진 서명 준비 — 세션 Parameter Store 경로에 `S3_REGION` · `S3_USER_ASSET_BUCKET`, 세션 역할에 user-assets `profiles/*` 읽기(`s3:GetObject`, D-97). 읽기 권한이 없어도 서명은 만들어지고 앱이 사진을 열 때 403이 나므로, 배포 뒤 사진 주소를 한 번 열어 본다
 - [ ] 시드가 넘기기 이벤트를 내게 한다 — 지금 `load_test/sql/seed.sql`은 `MATCHED` 방을 바로 넣는다
@@ -409,7 +411,7 @@ test만. 겹치는 EKS 단계: E5.
   - RunningErrorCode — ROOM_NOT_FOUND·INVALID_ROOM_STATE·RUNNING_SESSION_UNAVAILABLE·RUNNING_TRACK_UNAVAILABLE·PAUSE_SEGMENT_DECREASED(:11-19)를 지운다. 같은 PR에서 GlobalExceptionHandler.toStatus의 case(:324-330)와 ErrorExposurePolicy.java:58 주석도 지운다. switch가 빠짐없이 가르므로 함께 지워야 컴파일된다
   - RedisKey — RUNNING_TRACK·RUNNING_COMBO·RUNNING_FINISH_LEASE(:9-11)를 지운다
   - S3Properties — gpsTrackBucket(:15, @NotBlank), storage.s3.gps-track-bucket(application.properties:295), 환경변수 S3_GPS_TRACK_BUCKET을 같은 PR에서 지운다. 필드만 남기고 키를 먼저 지우면 기동이 실패한다
-  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_READY·RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖)를 정리한다. 실행기 `RunningReadyExecutor`도 같은 PR에서 지운다. 순서는 마감 때 스위치로 메인 예약 막기(D-99) → 미발송 행 0 확인 → 실행기와 상수·CHECK를 한 PR에서. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91)
+  - ScheduledJobType·ScheduledJobJpaEntity — RUNNING_READY·RUNNING_START·RUNNING_FORCE_FINISH 상수, CHECK(:35-37), 손 DDL의 CHECK(저장소 밖)를 정리한다. 실행기 `RunningReadyExecutor`도 같은 PR에서 지운다. 순서는 배포 둘이다(D-135) — (가) 방 만들 때 거는 셋을 뺀다(마감 때 거두기는 남긴다) → 그전에 만든 방이 모두 닫혀 미발송 행 0인지 확인(취소된 방에 남은 행은 SQL로 실행됨 표시) → (나) 거두기·실행기·상수·CHECK를 한 PR에서. 한 번에 빼면 옛 인스턴스가 만든 방을 새 인스턴스가 거두지 않고 마감한다. 남은 행이 있으면 executorOf가 IllegalStateException을 던진다(RunScheduledJobHandler.java:84-91)
   - RunningFinishProperties — penalty-distance-ratio·min-distance-meters·min-duration-seconds·elevation-noise-threshold-meters 필드와 키(application.properties:112-119)를 줄인다. split-distance-meters는 6-2가 써서 남긴다. cooldown(:120)은 남긴다 — 방 확정(14-1)이 쿨다운 길이를 싣는다
   - UserPersistenceAdapter·LoadUserWeightPort — 남긴다. 마감이 방 확정(14-1)에 몸무게를 실을 때 쓴다(D-97)
   - RunningRoom(domain) — 러닝 메서드 start·rejoin·finishSession·finish·cancel을 줄인다(migration.md 「지금 얽힌 곳」·M8, 문서 )

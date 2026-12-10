@@ -48,14 +48,15 @@ public class RoomConfirmedPublisher {
         }
     }
 
-    // 스위치를 이미 본 쪽이 부른다 — 모집 마감은 같은 값으로 예약까지 가르므로 다시 읽지 않는다(D-99)
-    public void publish(RunningRoom room) {
+    // 스위치를 이미 본 쪽이 부른다 — 모집 마감은 같은 값으로 예약까지 가르므로 다시 읽지 않는다(D-99).
+    // 썼으면 true — 못 쓴 방은 세션이 모르므로 부르는 쪽이 메인 예약을 남긴다(D-135)
+    public boolean publish(RunningRoom room) {
         RunningRoomId roomId = room.getRunningRoomId().orElseThrow();
         List<RoomConfirmed.Player> players = players(roomId, room);
         if (players.isEmpty()) {
             // 확정 순간 방에 남은 사람을 하나도 못 실었다 — 세션은 이 방을 모르게 되므로 사람이 봐야 한다
             log.error("[러닝] 방 확정 전송 건너뜀: 실을 참가자 없음 - roomId={}", roomId.value());
-            return;
+            return false;
         }
         boolean solo = room.getType() == RunningRoomType.SOLO;
         LocalDateTime startAt = room.getStartAt();
@@ -70,6 +71,7 @@ public class RoomConfirmedPublisher {
                 matchProperties.cooldown(),
                 runningFinishProperties.cooldown(),
                 players));
+        return true;
     }
 
     // 확정 순간 방에 남은 사람(connected)만 싣는다. 몸무게·프로필을 못 읽은 사람은 빼고 ERROR로 남긴다 —

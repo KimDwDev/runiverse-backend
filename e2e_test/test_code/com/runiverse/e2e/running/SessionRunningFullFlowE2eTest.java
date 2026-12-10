@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 대기 입장 · 곧 시작 · 시작 · 콤보 · 끝내기 → 결과 · 방 콤보 아웃박스 → 러닝 DB 커넥터 CDC → 메인 사본 반영 →
 // 6-1 · 6-2 · 7-1 → 세션 기록에 기록 카드(9-1 · 9-2). CDC 끝-끝 지연 지표와 대조 수(I5)도 본다.
 // 마감이 돌게 하려고 메인 방의 시작 시각을 곧으로 당기고 마감 예약만 기준(5분)보다 앞으로 돌린다. 메인이 만들 때 건
-// 곧 시작 · 시작 · 강제 종료 예약은 건드리지 않는다 — 당기면 옛 엔진이 세션 방을 시작하거나 노쇼로 닫는다(D-99).
+// 곧 시작 · 시작 · 강제 종료 예약은 마감이 거둔다(D-135) — 남으면 옛 엔진이 세션 방을 시작하거나 노쇼로 닫는다.
 // 끝내기는 짧은 트랙의 조기 종료라 두 사람 모두 페널티 이탈이다(목표 3 km의 80% 미만)
 @SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 전체 흐름(매칭 → CDC → 세션 러닝 → CDC → 결과 · 기록 카드) E2E 테스트")
@@ -104,11 +104,11 @@ class SessionRunningFullFlowE2eTest extends E2eTestSupport {
         assertThat(queryMainDb("SELECT payload->>'start_at' || '|' || jsonb_array_length(payload->'players') "
                 + "FROM outbox_events WHERE topic = 'test.running-room.confirmed' AND aggregate_id = '" + room + "'"))
                 .containsExactly(startAt + "+09:00|2");
-        // 만들 때 건 옛 엔진 예약은 슬롯 시각(17일 뒤)에 그대로 미실행이다 — 위 준비가 이것까지 당겼다면 다시 돌리기가
-        // 마감과 함께 실행해 실행으로 적힌다(당기면 옛 엔진이 세션 방을 시작하거나 노쇼로 닫는다, D-99)
-        assertThat(queryMainDb("SELECT job_type || '|' || is_sent FROM scheduled_jobs WHERE target_id = '" + room
+        // 만들 때 건 옛 엔진 예약은 마감이 거뒀다(D-135) — 슬롯 시각(17일 뒤)보다 먼저 실행됨으로 적혀 돌지 않는다.
+        // 진짜로 돌았다면 적힌 시각이 예약 시각보다 늦다
+        assertThat(queryMainDb("SELECT job_type || '|' || is_sent || '|' || (sent_at < execute_at) FROM scheduled_jobs WHERE target_id = '" + room
                 + "' AND job_type IN ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH') ORDER BY job_type"))
-                .containsExactly("RUNNING_FORCE_FINISH|false", "RUNNING_READY|false", "RUNNING_START|false");
+                .containsExactly("RUNNING_FORCE_FINISH|true|true", "RUNNING_READY|true|true", "RUNNING_START|true|true");
 
         // then - 메인 커넥터 CDC로 세션에 닿아 같은 시각으로 확정되고 세 예약이 걸린다
         assertThat(awaitRunningDb("SELECT count(*) FROM running_players WHERE running_room_id = " + room,

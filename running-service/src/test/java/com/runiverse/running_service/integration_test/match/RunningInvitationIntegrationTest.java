@@ -19,7 +19,6 @@ import com.runiverse.running_service.application.match.command.invitesend.SendIn
 import com.runiverse.running_service.application.match.common.InviteProperties;
 import com.runiverse.running_service.application.match.common.InviteStartPolicy;
 import com.runiverse.running_service.application.match.common.MatchProperties;
-import com.runiverse.running_service.application.match.common.RunningJobScheduler;
 import com.runiverse.running_service.application.match.common.MatchPushRequester;
 import com.runiverse.running_service.application.match.common.MatchRoomChangedEvent;
 import com.runiverse.running_service.application.match.common.RecruitmentClosePolicy;
@@ -185,8 +184,7 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
         closeHandler = new CloseMatchingHandler(
                 runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher,
                 RoomConfirmedPublishers.legacy(), new FakeRunningEngineSwitch(),
-                new RunningJobScheduler(new ScheduleJobHandler(new InMemoryScheduledJobStore(), event -> {
-                }), MATCH_PROPERTIES));
+                (types, targetId, cancelledAt) -> { });   // CancelScheduledJobsPort — 옛 엔진이라 부르지 않는다
     }
 
     @Test
