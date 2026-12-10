@@ -79,6 +79,9 @@ jobs:
         with:
           context: running-service
           file: running-service/Dockerfile
+          # 두 비교군의 JRE를 같게 — A′ 이미지를 만든 JRE로 고정한다(PREREG 「실행 규칙」 2). Dockerfile은 그대로다
+          build-contexts: |
+            eclipse-temurin:21-jre=docker-image://eclipse-temurin:21-jre@sha256:1b1f65b66cf774a04826fcb658b572c8b5c5dbdc7063c52f5874c309619a6ae6
           push: true
           platforms: linux/amd64
           tags: ghcr.io/${{ steps.src.outputs.owner }}/running-service:${{ github.ref_name }}
