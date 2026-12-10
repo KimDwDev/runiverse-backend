@@ -5,12 +5,12 @@
 \if :{?env}
 \else
   \warn 'env(test | prod)를 지정하세요'
-  \quit 3
+  \quit
 \endif
 \if :{?app_user}
 \else
   \warn 'app_user(앱 DB 계정)를 지정하세요'
-  \quit 3
+  \quit
 \endif
 
 BEGIN;
