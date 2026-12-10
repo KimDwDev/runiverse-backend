@@ -147,6 +147,8 @@ class SessionRunningFullFlowE2eTest extends E2eTestSupport {
             start(chulsuSocket, room);
             start(youngheeSocket, room);
             drainStart(chulsuSocket, youngheeSocket);
+            // 메인 방은 MATCHED로 남지만 시작 시각이 지나 뛰는 중으로 답한다(D-136) — READY면 앱이 러닝으로 돌아가지 못한다
+            assertThat(get("/users/me/status", chulsu.accessToken()).text("status")).isEqualTo("RUNNING");
             sendInTurn(chulsuSocket, youngheeSocket, 0);
             awaitComboPeer(chulsuSocket, younghee, peer -> true);
             sleep(ONE_TICK);
@@ -157,6 +159,15 @@ class SessionRunningFullFlowE2eTest extends E2eTestSupport {
             // when - 둘 다 조기 종료한다. 마지막 러너가 끝내 방이 닫힌다
             chulsuSocket.send("RUNNING_FINISH", Map.of("forced", true));
             chulsuSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
+            // 철수 결과가 메인에 오면 6-1은 철수 완주 · 영희 달리는 중이고, 아직 뛰는 영희도 403이 아니다(D-92 · D-136)
+            assertThat(awaitMainDb(mainPlayerState(room, chulsu), rows -> rows.equals(List.of("RUNNING_LEFT_PENALTY|true"))))
+                    .containsExactly("RUNNING_LEFT_PENALTY|true");
+            Response midway = get("/running-rooms/" + room + "/results", younghee.accessToken());
+            assertThat(midway.status()).isEqualTo(200);
+            assertThat(midway.objects("players"))
+                    .extracting(player -> player.get("userId") + "|" + player.get("status"))
+                    .containsExactlyInAnyOrder(chulsu.userId() + "|COMPLETED", younghee.userId() + "|RUNNING");
+            assertThat(get("/running-rooms/" + room + "/split-results", younghee.accessToken()).status()).isEqualTo(200);
             youngheeSocket.send("RUNNING_FINISH", Map.of("forced", true));
             youngheeSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
         }

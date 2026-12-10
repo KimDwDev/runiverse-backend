@@ -122,7 +122,7 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
         // then - 메인이 먼저 끝내면 세션이 보낼 결과가 반영되지 않는다
         assertThat(leave.status()).isEqualTo(409);
         assertThat(leave.text("code")).isEqualTo("MATCH_LEAVE_UNAVAILABLE");
-        assertThat(get("/users/me/status", user.accessToken()).text("status")).isEqualTo("READY");
+        assertThat(get("/users/me/status", user.accessToken()).text("status")).isEqualTo("RUNNING");
     }
 
     @Test

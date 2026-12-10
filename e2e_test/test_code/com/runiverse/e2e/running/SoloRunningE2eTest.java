@@ -58,7 +58,8 @@ class SoloRunningE2eTest extends E2eTestSupport {
         long runningRoomId = opened.number("runningRoomId");
         Response ready = get("/users/me/status", user.accessToken());
         assertThat(ready.status()).isEqualTo(200);
-        assertThat(ready.text("status")).isEqualTo("READY");
+        // 세션 엔진이면 시작 여부를 시각으로 본다(D-136) — 혼자 달리기는 만든 순간이 시작 시각이다
+        assertThat(ready.text("status")).isEqualTo(isSessionEngine() ? "RUNNING" : "READY");
         assertThat(ready.text("type")).isEqualTo("SOLO");
         assertThat(ready.number("runningRoomId")).isEqualTo((int) runningRoomId);
         assertThat(ready.number("targetDistanceMeters")).isNull();
