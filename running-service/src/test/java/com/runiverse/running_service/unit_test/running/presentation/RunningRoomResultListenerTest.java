@@ -3,6 +3,7 @@ package com.runiverse.running_service.unit_test.running.presentation;
 import com.runiverse.running_service.application.common.port.out.ExistsUserPort;
 import com.runiverse.running_service.application.common.port.out.RecordInboxEventPort;
 import com.runiverse.running_service.application.match.common.RoomChatPresenceWriter;
+import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
 import com.runiverse.running_service.application.match.port.out.LockMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.LockMatchRoomPort;
 import com.runiverse.running_service.application.match.port.out.MatchCooldownPort;
@@ -48,6 +49,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.NullNode;
@@ -289,7 +291,8 @@ class RunningRoomResultListenerTest {
                 mock(LockMatchRoomPort.class), mock(SaveRunningRecordReplicaPort.class),
                 mock(UpdateMatchApplicationPort.class), mock(UpdateMatchRoomPort.class),
                 mock(MatchCooldownPort.class), mock(RunningAvgPaceRecalculator.class), mock(ExistsUserPort.class),
-                mock(ExistsOnboardingPort.class), mock(RoomChatPresenceWriter.class));
+                mock(ExistsOnboardingPort.class), mock(RoomChatPresenceWriter.class),
+                mock(RoomInfoAssembler.class), mock(ApplicationEventPublisher.class));
 
         // when & then
         assertThatThrownBy(() -> applier.apply(result))

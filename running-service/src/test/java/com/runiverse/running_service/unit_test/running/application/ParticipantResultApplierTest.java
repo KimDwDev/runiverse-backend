@@ -2,10 +2,14 @@ package com.runiverse.running_service.unit_test.running.application;
 
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.ExistsUserPort;
+import com.runiverse.running_service.application.match.common.MatchRoomChangedEvent;
 import com.runiverse.running_service.application.match.common.RoomChatPresenceWriter;
+import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
 import com.runiverse.running_service.application.match.port.out.LockMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.LockMatchRoomPort;
 import com.runiverse.running_service.application.match.port.out.MatchCooldownPort;
+import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
+import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
 import com.runiverse.running_service.application.running.common.ParticipantEndReason;
@@ -39,6 +43,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -96,6 +101,10 @@ class ParticipantResultApplierTest {
     private ExistsOnboardingPort existsOnboardingPort;
     @Mock
     private RoomChatPresenceWriter roomChatPresenceWriter;
+    @Mock
+    private RoomInfoAssembler roomInfoAssembler;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private ParticipantResultApplier applier;
@@ -410,6 +419,7 @@ class ParticipantResultApplierTest {
             // given
             RunningRoom room = room(RunningRoomStatus.MATCHED, LocalDateTime.now().plusMinutes(5));
             given(lockMatchRoomPort.lockById(roomId)).willReturn(Optional.of(room));
+            given(roomInfoAssembler.assemble(room)).willReturn(roomInfo(room));
 
             // when
             applier.apply(leftAfterConfirm());
@@ -417,6 +427,41 @@ class ParticipantResultApplierTest {
             // then
             verify(updateMatchRoomPort).markInvitationLeft(eq(roomId), eq(new UserId(userId)), any());
             verify(roomChatPresenceWriter).left(room, new UserId(userId));
+        }
+
+        @Test
+        @DisplayName("시작 전 확정 뒤 이탈이면 자리를 푼 뒤 조립한 방 정보를 남은 참가자에게 알린다")
+        void notifiesRemainingPlayersBeforeStart() {
+            // given
+            RunningRoom room = room(RunningRoomStatus.MATCHED, LocalDateTime.now().plusMinutes(5));
+            given(lockMatchRoomPort.lockById(roomId)).willReturn(Optional.of(room));
+            RoomInfo roomInfo = roomInfo(room);
+            given(roomInfoAssembler.assemble(room)).willReturn(roomInfo);
+
+            // when
+            applier.apply(leftAfterConfirm());
+
+            // then
+            InOrder order = inOrder(updateMatchApplicationPort, roomInfoAssembler, eventPublisher);
+            order.verify(updateMatchApplicationPort).releaseSeat(any(), any(), any(), any());
+            order.verify(roomInfoAssembler).assemble(room);
+            order.verify(eventPublisher).publishEvent(
+                    new MatchRoomChangedEvent(MatchStreamEvent.updated(roomInfo)));
+        }
+
+        @Test
+        @DisplayName("마지막 사람이 나가 방이 닫히면 방 정보를 알리지 않는다")
+        void doesNotNotifyClosedRoom() {
+            // given
+            given(lockMatchRoomPort.lockById(roomId))
+                    .willReturn(Optional.of(room(RunningRoomStatus.MATCHED, LocalDateTime.now().plusMinutes(5))));
+
+            // when
+            applier.apply(result(ParticipantEndReason.LEFT_AFTER_CONFIRM,
+                    RunningPlayerStatus.MATCHED_LEFT_PENALTY, null, null, ResultRoomStatus.CANCELLED));
+
+            // then
+            verifyNoInteractions(roomInfoAssembler, eventPublisher);
         }
 
         @Test
@@ -431,7 +476,7 @@ class ParticipantResultApplierTest {
 
             // then
             verify(updateMatchRoomPort).markInvitationLeft(any(), any(), any());
-            verifyNoInteractions(roomChatPresenceWriter);
+            verifyNoInteractions(roomChatPresenceWriter, roomInfoAssembler, eventPublisher);
         }
 
         @Test
@@ -442,7 +487,7 @@ class ParticipantResultApplierTest {
 
             // then
             verify(updateMatchRoomPort, never()).markInvitationLeft(any(), any(), any());
-            verifyNoInteractions(roomChatPresenceWriter);
+            verifyNoInteractions(roomChatPresenceWriter, roomInfoAssembler, eventPublisher);
         }
 
         @Test
@@ -464,7 +509,8 @@ class ParticipantResultApplierTest {
             verify(updateMatchApplicationPort).writeResultStatus(any(), any(), any());
             verify(updateMatchApplicationPort).releaseSeat(any(), any(), any(), any());
             verify(updateMatchRoomPort).closeIfOpen(eq(roomId), eq(RunningRoomStatus.CANCELLED), any(), any());
-            verifyNoInteractions(runningAvgPaceRecalculator, matchCooldownPort, roomChatPresenceWriter);
+            verifyNoInteractions(runningAvgPaceRecalculator, matchCooldownPort, roomChatPresenceWriter,
+                    roomInfoAssembler, eventPublisher);
             verify(updateMatchRoomPort, never()).markInvitationLeft(any(), any(), any());
         }
     }
@@ -520,6 +566,11 @@ class ParticipantResultApplierTest {
                 .targetDistance(5000)
                 .startAt(START)
                 .build();
+    }
+
+    private static RoomInfo roomInfo(RunningRoom room) {
+        return new RoomInfo(ROOM_ID, room.getType(), room.getStatus(), room.getStartAt(), room.getStartAt(),
+                5000, 502, List.of(), List.of());
     }
 
     private RunningRoom room(RunningRoomStatus status, LocalDateTime startAt) {
