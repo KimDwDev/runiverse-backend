@@ -69,7 +69,10 @@ spec:
           env:
             - { name: REDIS_HOST, value: session-redis }
             - { name: REDIS_PORT, value: "6379" }
+            # 엔진 스위치를 SESSION으로 켜기 전에 "true"로 바꾼다
             - { name: KAFKA_CONSUMER_ENABLED, value: "false" }
+          volumeMounts:
+            - { name: kafka-ca, mountPath: /app/config, readOnly: true }
           resources:
             requests: { cpu: 500m, memory: 1536Mi }
             limits: { memory: 1536Mi }
@@ -87,6 +90,9 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
+      volumes:
+        - name: kafka-ca
+          secret: { secretName: kafka-ca }
 ---
 apiVersion: v1
 kind: Service
