@@ -118,7 +118,7 @@ runiverse-backend/
 - **1 · 2** — 따로 검사하지 않는다. 별도 Gradle 프로젝트라 서로 import하면 컴파일되지 않는다(D-78).
 - **3** — 옛 엔진 목록은 [running-service/legacy-engine.txt](../../../running-service/legacy-engine.txt)(파일 219개, 12-02 점검 — 넣는 기준: 지금 엔진만 쓰고 분리 뒤 메인도 쓰지 않는 클래스, 얽힌 클래스는 빼고 M8에 줄인다). 검사는 [check_legacy_engine.py](../../../.claude/skills/spec-check/scripts/check_legacy_engine.py) — 목록의 `@baseline`(b4e3c37f, A′) 뒤에 새로 생긴 `src/main` 파일이 목록 클래스를 쓰면(import · static · `*` · FQCN · 같은 패키지 이름) 종료 코드 1이다. check_conventions.py와 달리 CI 관문이라 따로 둔다. `local-ci`(기능 브랜치 push)와 `backend-ci-cd`(dev push — dev로 가는 PR은 local-ci가 돌지 않는다)의 테스트 job 맨 앞에서 돈다.
 - **4** — PR 템플릿 「🔀 옛 엔진」 체크 상자(사람이 확인). PR마다 바뀐 파일을 자동으로 보지는 않는다.
-- **5** — 저장소를 나누며 자동 검사(`check_db_boundary.py`)를 없앴다(D-136) — 다른 쪽 코드가 한 저장소에 없어 견줄 목록이 없다. 두 DB는 접속 계정이 달라 다른 쪽 테이블을 읽는 SQL은 실행되지 않고, E2E가 본다.
+- **5** — 저장소를 나누며 자동 검사(`check_db_boundary.py`)를 없앴다(D-137) — 다른 쪽 코드가 한 저장소에 없어 견줄 목록이 없다. 두 DB는 접속 계정이 달라 다른 쪽 테이블을 읽는 SQL은 실행되지 않고, E2E가 본다.
 - **6** — [check_sync_calls.py](../../../.claude/skills/spec-check/scripts/check_sync_calls.py)(12-09, M3, D-130). 메인 `src/main`에서(세션 저장소는 아직 검사가 없다) HTTP 클라이언트(`RestClient` · `WebClient` · `RestTemplate` · `java.net.http.HttpClient` · `HttpURLConnection` · `@HttpExchange` · `@FeignClient`)를 쓰는 파일이 스크립트의 허용 목록에 없으면, 또는 목록의 파일이 더는 쓰지 않으면 종료 코드 1이다. 목록 항목마다 분류(`외부` 또는 architecture 「동기 호출 허용 목록」 `#번호`)를 붙인다 — 지금은 외부 API 3개(메인 OAuth · 날씨)뿐이다. CI(`local-ci` · `backend-ci-cd`) 관문.
 
 | # | 규칙 | 막는 것 |
@@ -224,7 +224,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 
 1. **옛 엔진은 M1부터 얼린다** — 데이터 손실 · 장애 · 보안 · 끝내기 폭주 회귀만 고친다. 고치면 세션 저장소에도 같은 수정을 낸다.
 2. **새 실시간 기능은 새 앱에만** — 운영에 나가는 것은 M7 뒤다.
-3. **`TrackFilter` · `TrackAnalyzer`는 골든 트랙 동등성 테스트를 지난다** — 익명화한 실제 트랙으로 옛 것과 새 것을 견준다. 한쪽만 바꾸면 같이 바꾸거나 '의도한 차이'로 날짜와 함께 decisions.md에 적는다. 12-09부터 두 앱의 `GoldenTrackEquivalenceTest`가 `contracts/golden-tracks/`의 같은 기대값(옛 엔진으로만 만든다)과 견준다. 복사한 클래스의 글자 비교(D-132 4)는 저장소를 나누며 없앴다(D-136).
+3. **`TrackFilter` · `TrackAnalyzer`는 골든 트랙 동등성 테스트를 지난다** — 익명화한 실제 트랙으로 옛 것과 새 것을 견준다. 한쪽만 바꾸면 같이 바꾸거나 '의도한 차이'로 날짜와 함께 decisions.md에 적는다. 12-09부터 두 앱의 `GoldenTrackEquivalenceTest`가 `contracts/golden-tracks/`의 같은 기대값(옛 엔진으로만 만든다)과 견준다. 복사한 클래스의 글자 비교(D-132 4)는 저장소를 나누며 없앴다(D-137).
 4. **메인 기능은 그대로 간다** — 매칭 · 채팅 · 기록 목록 · 기록 카드는 새 앱이 베끼지 않는다. 결합은 이벤트 계약뿐이고 더하기만 한다.
 5. **기간을 정한다** — M1에서 M7까지 목표 기간을 decisions.md에 적고, 넘으면 이유를 적는다.
 
@@ -375,8 +375,8 @@ test만. 겹치는 EKS 단계: E5.
 
 `정함 (D-62, D-78)` — 별도 저장소는 `정함 (D-47)`.
 - [ ] 다시 붙기 빠른 길(runtime 「시작 · 재연결」) — 측정(M5) 뒤에 세션에 넣는다(D-118 4)
-- [x] 새 저장소로 이력을 남겨 폴더를 옮긴다 — 12-11: `runiverse-running-session-backend`, `git subtree split`(D-136)
-- [x] 양쪽 계약 테스트를 건다 — 12-11: 버전 붙은 산출물 대신 `contracts/`를 두 저장소에 복사한다(D-136)
+- [x] 새 저장소로 이력을 남겨 폴더를 옮긴다 — 12-11: `runiverse-running-session-backend`, `git subtree split`(D-137)
+- [x] 양쪽 계약 테스트를 건다 — 12-11: 버전 붙은 산출물 대신 `contracts/`를 두 저장소에 복사한다(D-137)
 - [x] 서비스별 이미지 · ECR · Parameter Store 경로 · CI(테스트 도는 prod 빌드) — 12-11: 새 저장소 `main` 머지가 테스트 → 이미지 → EKS 배포까지 한다
 - [x] ~~러닝 DB Flyway (D-56)~~ — 버림, 손 SQL 그대로(D-103)
 - [x] 메인 저장소의 E2E compose는 새 저장소 이미지를 받아 쓴다 — 12-11: `E2E_SESSION_IMAGE` 기본값이 GHCR의 `running-session-service:latest`다. 메인 ↔ 세션이 이어지는 E2E는 메인 저장소에 남는다
