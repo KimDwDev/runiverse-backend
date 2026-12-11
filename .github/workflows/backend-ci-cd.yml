@@ -32,6 +32,10 @@ jobs:
         with:
           # 경계 검사가 기준 커밋(legacy-engine.txt의 @baseline)과 비교한다 — 이력이 다 있어야 한다
           fetch-depth: 0
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
 
       # 경계 검사 3 — 새 파일이 옛 엔진(M8에 지움)을 쓰면 실패한다. dev로 가는 PR은 local-ci가 돌지 않아 여기서 한 번 더 본다
       - name: Check legacy engine boundary
@@ -84,6 +88,10 @@ jobs:
     steps:
       - name: Checkout backend
         uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
 
       - name: Set up Java 21
         uses: actions/setup-java@v5
@@ -119,6 +127,10 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다
       - name: Checkout backend
         uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
 
       # java 21 설치
       - name: Set up Java 21
@@ -190,6 +202,10 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다
       - name: Checkout backend
         uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
       # e2e_test는 자체 래퍼 없이 running-service의 gradlew를 빌려 쓴다
       - name: Set up Java 21
         uses: actions/setup-java@v5
