@@ -92,6 +92,8 @@ tasks.named('test') {
 	useJUnitPlatform()
 
 	jvmArgs "-javaagent:${configurations.mockitoAgent.asPath}"
+	// 앱은 APP_TIME_ZONE(운영 KST)으로 돈다 — CI 러너(UTC)에서도 같은 시간대로 테스트한다
+	systemProperty 'user.timezone', 'Asia/Seoul'
 }
 
 tasks.named('jar') {
