@@ -181,8 +181,8 @@ jobs:
       fail-fast: false
       matrix:
         engine: [LEGACY, SESSION]
-    # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다
-    timeout-minutes: 20
+    # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다. SESSION은 로컬에서도 테스트만 13분 걸린다
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: e2e_test
