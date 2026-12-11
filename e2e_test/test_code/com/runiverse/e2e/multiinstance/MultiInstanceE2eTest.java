@@ -285,7 +285,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
             int room = apply(one(), chulsu, TOMORROW.atTime(21, 0), 10000).number("runningRoomId");
             assertThat(apply(two(), younghee, TOMORROW.atTime(21, 0), 10000).number("runningRoomId")).isEqualTo(room);
             // 시작 스케줄러를 기다리지 않고 확정·시작 시각 경과 상태로 만든다 — RUNNING_START가 방을 STARTED로 올린다
-            executeSql("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
                     + "- interval '1 minute' WHERE running_room_id = " + room);
 
             try (RunningWebSocket chulsuSocket = connectRunningWebSocketOn(one(), chulsu.accessToken());
@@ -382,7 +382,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
         private long startedRoom(TestUser first, TestUser second, LocalDateTime slot, int distance) {
             int room = apply(one(), first, slot, distance).number("runningRoomId");
             assertThat(apply(two(), second, slot, distance).number("runningRoomId")).isEqualTo(room);
-            executeSql("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
                     + "- interval '1 minute' WHERE running_room_id = " + room);
             return room;
         }
@@ -448,12 +448,12 @@ class MultiInstanceE2eTest extends E2eTestSupport {
         }
 
         private int recordCount(long room, TestUser user) {
-            return Integer.parseInt(querySql("SELECT count(*) FROM running_records WHERE running_room_id = "
+            return Integer.parseInt(queryMainDb("SELECT count(*) FROM running_records WHERE running_room_id = "
                     + room + " AND user_id = '" + user.userId() + "'").get(0).trim());
         }
 
         private String playerStatus(long room, TestUser user) {
-            return querySql("SELECT p.status FROM running_players p JOIN running_room_sessions s "
+            return queryMainDb("SELECT p.status FROM running_players p JOIN running_room_sessions s "
                     + "ON s.running_player_id = p.running_player_id WHERE s.running_room_id = " + room
                     + " AND s.user_id = '" + user.userId() + "'").get(0).trim();
         }
@@ -489,7 +489,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
             long deadline = System.nanoTime() + timeout.toNanos();
             List<String> rows = List.of();
             while (System.nanoTime() < deadline) {
-                rows = querySql(sql);
+                rows = queryMainDb(sql);
                 if (!rows.isEmpty() && rows.get(0).trim().equals(expected)) {
                     return;
                 }
@@ -512,7 +512,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
             TestUser younghee = signUpAndOnboard();
             int room = apply(one(), chulsu, TOMORROW.atTime(20, 0), 10000).number("runningRoomId");
             assertThat(apply(two(), younghee, TOMORROW.atTime(20, 0), 10000).number("runningRoomId")).isEqualTo(room);
-            executeSql("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
                     + "- interval '1 minute' WHERE running_room_id = " + room);
             try (RunningWebSocket chulsuSocket = startOn(one(), chulsu, room);
                  RunningWebSocket youngheeSocket = startOn(two(), younghee, room)) {
@@ -548,7 +548,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
             try (RunningWebSocket socket = startOn(two(), runner, room)) {
                 socket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", track(40)));
                 socket.await("RUNNING_PROGRESS_UPDATED", FINISH_TIMEOUT);
-                redisCommand("SET", leaseKey(room, runner), "held-by-instance-one", "PX", "30000");
+                mainRedisCommand("SET", leaseKey(room, runner), "held-by-instance-one", "PX", "30000");
 
                 // when
                 socket.send("RUNNING_FINISH", Map.of("forced", true));
@@ -561,13 +561,13 @@ class MultiInstanceE2eTest extends E2eTestSupport {
                 assertThat(recordCount(room, runner)).isZero();
 
                 // when - 앞 요청이 끝나 임대가 풀린 뒤 앱이 다시 보낸다
-                redisCommand("DEL", leaseKey(room, runner));
+                mainRedisCommand("DEL", leaseKey(room, runner));
                 socket.send("RUNNING_FINISH", Map.of("forced", true));
 
                 // then - 한 번만 확정되고 임대도 남지 않는다
                 socket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
                 assertThat(recordCount(room, runner)).isOne();
-                assertThat(redisCommand("EXISTS", leaseKey(room, runner)).trim()).isEqualTo("0");
+                assertThat(mainRedisCommand("EXISTS", leaseKey(room, runner)).trim()).isEqualTo("0");
             }
         }
 
@@ -593,7 +593,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
 
             // then - 판정 → 봉인 → 확정이 한 번만 저장했다
             assertThat(recordCount(room, runner)).isOne();
-            assertThat(redisCommand("EXISTS", leaseKey(room, runner)).trim()).isEqualTo("0");
+            assertThat(mainRedisCommand("EXISTS", leaseKey(room, runner)).trim()).isEqualTo("0");
         }
 
         @Test
@@ -604,13 +604,13 @@ class MultiInstanceE2eTest extends E2eTestSupport {
             TestUser younghee = signUpAndOnboard();
             int room = apply(one(), chulsu, TOMORROW.atTime(22, 0), 10000).number("runningRoomId");
             assertThat(apply(one(), younghee, TOMORROW.atTime(22, 0), 10000).number("runningRoomId")).isEqualTo(room);
-            executeSql("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHED', start_at = (now() AT TIME ZONE 'Asia/Seoul') "
                     + "- interval '1 minute' WHERE running_room_id = " + room);
             try (RunningWebSocket chulsuSocket = startOn(one(), chulsu, room)) {
                 chulsuSocket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", track(40)));
                 chulsuSocket.await("RUNNING_PROGRESS_UPDATED", FINISH_TIMEOUT);
                 // 6시간을 기다리지 않는다 — 강제 종료 예약을 지난 시각으로 돌려 기동 복구가 바로 돌게 한다
-                executeSql("UPDATE scheduled_jobs SET execute_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '1 minute' "
+                executeMainDb("UPDATE scheduled_jobs SET execute_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '1 minute' "
                         + "WHERE job_type = 'RUNNING_FORCE_FINISH' AND target_id = '" + room + "'");
 
                 // when - 인스턴스 2를 SIGTERM으로 내렸다 올린다(배포와 같은 길)
@@ -630,7 +630,7 @@ class MultiInstanceE2eTest extends E2eTestSupport {
                         "t", SETTLE_TIMEOUT);
                 // 뛰던 사람이 있었으니 첫 알람은 실행 이력으로 남고 1분 뒤 시각의 새 행이 생겼다 —
                 // 다음 알람이 다 끝난 것을 보고 완료로 적는다(D-83). UNIQUE (job_type, target_id, execute_at)가 받아 준다
-                assertThat(querySql("SELECT is_sent, execute_at > (now() AT TIME ZONE 'Asia/Seoul') FROM scheduled_jobs "
+                assertThat(queryMainDb("SELECT is_sent, execute_at > (now() AT TIME ZONE 'Asia/Seoul') FROM scheduled_jobs "
                         + "WHERE job_type = 'RUNNING_FORCE_FINISH' AND target_id = '" + room + "' ORDER BY scheduled_job_id")
                         .stream().map(String::trim).toList())
                         .containsExactly("t|f", "f|t");

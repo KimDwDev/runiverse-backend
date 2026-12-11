@@ -6,19 +6,19 @@
 
 | 무엇 | 어디 |
 |---|---|
-| 왜 재는가 · 비교군 · 시나리오 · 지표의 뜻 | [verification.md](../../docs/msa/running-session-server/verification.md) 「원칙」 「비교군」 「지표」 |
+| 왜 재는가 · 비교군 · 시나리오 · 지표의 뜻 | [verification.md](../../docs/msa/running-session-service/verification.md) 「원칙」 「비교군」 「지표」 |
 | 기준 숫자 · 실행 규칙 · 판정 방식 | [PREREG.md](PREREG.md) |
 | 실행 순서 (0단계 운영 증거부터) | [RUNBOOK.md](RUNBOOK.md) |
 | 잰 숫자 | [RESULTS.md](RESULTS.md) |
 | 1차 캠페인 · 그 숫자 | [../README.md](../README.md) · [../RESULTS.md](../RESULTS.md) |
 | 러닝 WebSocket 계약 | [api-spec.md](../../docs/api-spec.md) 5-C · 5-D |
-| 앱 재접속 값 (Flutter) | [runtime.md](../../docs/msa/running-session-server/runtime.md) 「앱 재접속 정책」 |
+| 앱 재접속 값 (Flutter) | [runtime.md](../../docs/msa/running-session-service/runtime.md) 「앱 재접속 정책」 |
 
 > 주소·키·비밀값은 적지 않는다. JWT 비밀값은 파일에서 읽고 출력하지 않는다.
 
 ## 목적 · 구성
 
-- **재는 것** — 메인 배포·장애 때 진행 중 러닝이 이어지는가 (D-45). 같은 부하를 비교군 A · A′ · B0 · B2에 넣고 견준다 — 정함 (D-57), 기준 숫자는 PREREG를 얼리기 전까지 초안.
+- **재는 것** — ① 정합성: 넘기기 · 결과 복제 · 탈퇴 saga · 다시 신청이 0건인지(B2) ② 정량화: 메인 배포 · 장애 · 과부하 때 러닝 연속성과 반영 지연이 A → A′ → B2에서 어떻게 바뀌는지 (D-88). 같은 부하를 비교군 A · A′ · B0 · B2에 넣고 견준다 — 정함 (D-57), 기준 숫자는 PREREG를 얼리기 전까지 초안.
 - **원칙** — 앱과 같은 클라이언트, 실제 ALB 뒤 둘 이상의 인스턴스, 운영에서 뽑은 부하 모양. 회차 규칙은 PREREG 「실행 규칙」에만 둔다.
 
 | 경로 | 내용 | 상태 |
@@ -27,13 +27,18 @@
 | `scripts/deploy-cadence.sh` | 운영 배포마다 바뀐 파일을 실시간 · 끝내기 · 나머지로 가른다 | 있음 |
 | `sql/prod-evidence.sql` | 0단계 운영 증거 — 종료 순간 진행 중 러닝, 슬롯 시간 합계, 대조 기준선 (읽기 전용) | 있음 |
 | `results/0-prod-evidence/` | 0단계 화면 캡처 — ASG 활동 · Grafana · Kibana (11-25, RESULTS 「0. 운영 증거」) | 있음 |
-| `k6/lib/` | `runner.js`(소켓 하나), `room.js`(VU 하나 = 방 하나), `rest.js`(REST · 결과 조회 탐침), `sse.js`(스트림 유지), `metrics.js` | 계획 |
-| `k6/scenarios/` | 시나리오마다 한 파일 (아래 표) | 계획 |
+| `k6/lib/runner.js` · `rest.js` · `ids-v2.js` | VU 하나 = 러너 하나(소켓 하나, D-95) · REST 섞기와 프로브 · 보기 사용자 번호 규칙. 끝내기 ack만 `v2_finish_acked{user}`로 남겨 I1을 낸다 | 있음 |
+| `k6/lib/` 나머지 | `room.js`(VU 하나 = 방 하나 — D-95로 러너 하나가 됐다), `sse.js`(스트림 유지), `metrics.js` | 계획 |
+| `k6/scenarios/combined.js` | 합친 회차(SC10 → 회복 → SC9), 창마다 `phase` 태그 | 있음 |
+| `k6/scenarios/` 나머지 | 시나리오마다 한 파일 (아래 표) | 계획 |
 | `k6/profiles/` | `rates.json`(L30 · L60 · L100 고정 도착률), `baselines.json`(SC0), `rest-mix.json` · `pace.json` · `finish-density.json`(운영 합계에서), `prod-busiest-day.json`(SC13) | 계획 |
-| `scripts/` | `k6-run.sh`(digest 고정, 원시 CSV + native histogram), `presets.sh`, `gate.sh`, `arm-jobs.sh`, `deploy-sim.sh`, `weather-mode.sh`, `netem.sh`, `gc-sample.sh`, `lag-prober` | 계획 |
+| `scripts/seed-v2.sh` · `run-combined.sh` | 시드 넣기 · 합친 회차 실행(대상 대역 검사, k6 digest 고정, 원시 CSV · 요약 · 콘솔 · meta, T0 + 3 · 15초 스레드 덤프) | 있음 |
+| `scripts/` 나머지 | `presets.sh`, `gate.sh`, `arm-jobs.sh`, `deploy-sim.sh`, `weather-mode.sh`, `netem.sh`, `gc-sample.sh`, `lag-prober` | 계획 |
 | `chaos/` | 장애 주입 (아래 표) | 계획 |
-| `sql/` | `seed-slot.sql`, `seed-display.sql`, `verify-integrity.sql`, `reconcile-results.sql` | 계획 |
-| `analyze/` | `windowed.py`(구간별 백분위), `slope.py`(기울기 + 95% 구간), `verify-tracks.py` | 계획 |
+| `sql/seed-v2.sql` · `cleanup-v2.sql` · `integrity-v2.sql` | 러너 방 + 보기 사용자 시드 · v2 범위 정리 · 끝내기 방 무결성(규칙 19 — 기록 1건 · 구간 수 · 방 닫힘 · 남은 참가자, I1용 기록 목록) | 있음 |
+| `sql/` 나머지 | `reconcile-results.sql` | 계획 |
+| `analyze/combined.py` | 합친 회차 원시 CSV → 창별 백분위 · 잡음 N · 회복 관문 · `K-SC9-2` · `K-SC10-2` · SC9 끝내기 · I1 · 무효 사유 (보고 + JSON) | 있음 |
+| `analyze/` 나머지 | `slope.py`(기울기 + 95% 구간), `verify-tracks.py` | 계획 |
 | `stub/weather-stub.js` | 고정 지연(기본 2초)과 SC8 분포를 고르는 날씨 스텁 | 계획 |
 | `monitoring/` | 대시보드 v2 | 계획 |
 | `results/` | 회차별 원시 자료 목록만 — 원시 자료는 S3 (위치 정하지 않음, verification 「정하지 않은 것」) | 계획 |
@@ -56,7 +61,7 @@
 | 끝낼 때 | 남은 점을 먼저 보내고 `RUNNING_FINISH`. `FINISH_ACK_TIMEOUT_MS` 안에 ack가 없으면 `FINISH_RETRY_BACKOFF_MS`대로 다시 보내고, `FINISH_GIVE_UP_MS`까지 성공으로 센다. 목표 도달로 먼저 온 `RUNNING_FINISHED`도 ack로 받는다 |
 | 예상 못 한 끊김 | `RECONNECT_BACKOFF_MS` 목록대로 다시 붙고 첫 줄로 간다 |
 
-- **앱 값은 환경 변수로만 받는다** — `HEALTH_CHECK_SECONDS` · `RECONNECT_BACKOFF_MS` · `FINISH_ACK_TIMEOUT_MS` · `FINISH_RETRY_BACKOFF_MS` · `FINISH_GIVE_UP_MS` · `RESEND_CHUNK_POINTS`. 앱 값은 정하지 않음 — 노션 프론트 가이드에 있고, [runtime.md](../../docs/msa/running-session-server/runtime.md)의 앱 재접속 표로 옮겨 적는다. 그 전에는 같은 표의 하네스 임시값을 쓰고 회차 색인에 `임시값`이라 적는다. SC1 · SC2 · SC3 측정 회차는 앱 값이 올 때까지 돌리지 않는다(verification 「정하지 않은 것」 3). 어떤 클라이언트 제한도 서버 제한과 같게 두지 않는다 — PREREG 「실행 규칙」.
+- **앱 값은 환경 변수로만 받는다** — `HEALTH_CHECK_SECONDS` · `RECONNECT_BACKOFF_MS` · `FINISH_ACK_TIMEOUT_MS` · `FINISH_RETRY_BACKOFF_MS` · `FINISH_GIVE_UP_MS` · `RESEND_CHUNK_POINTS`. 앱 값은 정하지 않음 — 노션 프론트 가이드에 있고, [runtime.md](../../docs/msa/running-session-service/runtime.md)의 앱 재접속 표로 옮겨 적는다. 그 전에는 같은 표의 하네스 임시값을 쓰고 회차 색인에 `임시값`이라 적는다. SC1 · SC2 · SC3 측정 회차는 앱 값이 올 때까지 돌리지 않는다(verification 「정하지 않은 것」 3). 어떤 클라이언트 제한도 서버 제한과 같게 두지 않는다 — PREREG 「실행 규칙」.
 - **앱 버전 헤더** — `APP_PLATFORM` · `APP_VERSION`을 환경 변수로 받는다. 대상 DB `app_versions`의 최소 버전 이상이어야 한다.
 - **닫힘 분류** — 모든 닫힘을 셋 중 하나로 센다. 서버 코드는 태그로 그대로 남긴다(api-spec 5-C).
 
@@ -69,7 +74,7 @@
 - **`4500`은 둘로 가른다** — 모놀리스 이미지(A · A′ · B0)에서는 전송 한도 초과뿐이고, EKS에서는 계획 종료(D-85)도 `4500`으로 닫는다 (D-42). 닫힘 이유 문자열로 가르고 `reason` 태그를 단다.
 - **RUNNER_DONE** — 러너가 끝나면 JSON 한 줄을 남긴다: run_id · 방 · 자리 · 보낸 마지막 sequence · ack 여부 · 재연결 수 · 다시 보낸 점 수 · 닫힘 분류별 수. 무결성 검사와 트랙 검사가 이 줄을 DB · S3와 맞춘다. 사용자는 시드가 만든 합성 사용자뿐이다.
 - **REST · SSE** — 같은 회차에 REST를 도착률 고정(열린 모델)으로 보낸다. 요청마다 `api_group` 태그를 달고, 섞는 비율은 0단계에서 뽑은 18~23시 비율(`profiles/rest-mix.json`)이다. 부하 L30 · L60 · L100은 SC0에서 잰 REST_CAP(A)의 배수로 한 번 얼리고 모든 비교군에 같은 절대값을 넣는다 (verification 「번호」). SSE는 앱 스트림(`/app/stream`)을 잡고만 있는 연결을 `SSE_HOLDERS`개 둔다 — 수는 시나리오마다 verification의 SSE 수.
-- **결과 조회 탐침** — ack 직후 6-1을 한 번 GET하고, 기록이 7-1에 보일 때까지 짧게 다시 묻는다 — 끝낸 직후 결과는 세션이, 7-1은 메인이 반영한 뒤 보인다 (D-58).
+- **결과 조회 탐침** — ack(다시 보낸 ack 포함)에 자기 결과(요약 · 조각 · 구간)가 실렸는지 세고, ack 직후 6-1을 읽어 함께 뛴 사람이 '달리는 중'이 아니게 될 때까지, 기록이 7-1에 보일 때까지 짧게 다시 묻는다 — B2의 6-1 · 7-1은 메인 사본이다 (D-92 · D-94).
 
 ## 시드 · 스텁
 
@@ -81,7 +86,7 @@
 | 표시용 데이터 | `sql/seed-display.sql` | 기록 · 기록 카드 · 알림 · 친구를 가진 표시용 사용자 — REST 읽기가 운영 크기의 데이터를 읽게 한다. 러너와 겹치지 않아 끝내기 INSERT가 읽기 대상을 바꾸지 않는다 |
 | 앱 버전 | 시드 | `app_versions`에 헤더와 맞는 행을 넣는다 — 행이 없으면 핸드셰이크가 500, 최소 버전이 더 높으면 403이다 |
 | 날씨 | `stub/weather-stub.js` | 기본은 고정 2초, SC8만 분포 — 값은 PREREG 「실행 규칙」 9. C5는 `weather-mode.sh`로 응답을 멈춘다 |
-| 넘기기 이벤트 | 시드 | B2 회차는 시드한 방마다 메인 아웃박스에 방 확정을 쓴다(D-71) — 비교군 `넘기기-동기`는 쓰지 않고 시작 · 재연결 때 메인에서 당겨 온다 ([architecture.md](../../docs/msa/running-session-server/architecture.md) 「넘기기」) |
+| 넘기기 이벤트 | 시드 | B2 회차는 시드한 방마다 메인 아웃박스에 방 확정을 쓴다(D-71) — 비교군 `넘기기-동기`는 쓰지 않고 시작 · 재연결 때 메인에서 당겨 온다. 이 길은 설계에서 버렸다(D-98) — 비교군으로 남길지는 「정하지 않은 것」 ([architecture.md](../../docs/msa/running-session-service/architecture.md) 「넘기기」) |
 | S3 | — | test 버킷에 회차 접두어로 쓰고 회차 뒤 지운다 (RUNBOOK 「3. 상태 초기화」) |
 
 ## 시나리오 · 장애 스크립트
@@ -114,7 +119,7 @@
 |---|---|
 | `sql/verify-integrity.sql` | 유효 러너마다 기록 한 건, 구간 수 = 거리 ÷ 10m, 방이 닫혔다, `RUNNING`으로 남은 참가자 없음, ack를 받은 러너(RUNNER_DONE)마다 기록이 있다(`ack_without_record` = 0, I1) |
 | `analyze/verify-tracks.py` | S3 원본 트랙이 RUNNER_DONE이 보낸 sequence를 모두 담았다 |
-| `sql/reconcile-results.sql` | B2만 — 러닝 DB 기록 = 메인 사본(누락 0, I5), 중복 반영 · 건너뜀 · DLT 수, SC14는 세션 참가자 상태 = 메인 사본(K-SC14-2) ([consistency.md](../../docs/msa/running-session-server/consistency.md) 「대조」) |
+| `sql/reconcile-results.sql` | B2만 — 러닝 DB = 메인 사본의 기록 · 구간 수 · 콤보 수(누락 0, I5), 중복 반영 · 건너뜀 · DLT 수, SC14는 세션 참가자 상태 = 메인 사본(K-SC14-2) ([consistency.md](../../docs/msa/running-session-service/consistency.md) 「대조」) |
 
 검사를 통과하지 못한 회차는 성능 숫자로 쓰지 않고 RESULTS 「무결성」에 기능 결함으로 적는다.
 
@@ -124,9 +129,9 @@
 
 | 지표 | 계산하는 파일 | 원자료 |
 |---|---|---|
-| `ws_unexpected_close{code}` · `handshake_status{code}` · `reconnect_to_started_ms` · `reconnect_success` · `resend_points` · `resend_duration_ms` · `finish_success` · `finish_latency_to_ack` · 시작 시각 전 거부 비율 | `k6/lib/runner.js` | 소켓 이벤트 |
+| `ws_unexpected_close{code}` · `handshake_status{code}` · `reconnect_to_started_ms` · `reconnect_success` · `resend_points` · `resend_duration_ms` · `finish_success` · `finish_latency_to_ack` · `ack_missing_self_result`(B2) · 시작 시각 전 거부 비율 | `k6/lib/runner.js` | 소켓 이벤트 |
 | `partner_progress_gap_s` · `combo_broken_by_disconnect` · `false_disconnected_broadcast` | `k6/lib/room.js` | 같은 VU 안 네 소켓 — 한 시계 |
-| 그룹별 REST 지연 · 오류, health 탐침 성공, `results_first_get_not_found`, `ack_to_main_visible_ms` · `reapply_wait_ms`(B2) | `k6/lib/rest.js` | REST 응답 |
+| 그룹별 REST 지연 · 오류, health 탐침 성공, `results_first_get_not_found`, `ack_to_main_visible_ms` · `reapply_wait_ms` · `finish_to_results_visible_ms`(B2) | `k6/lib/rest.js` | REST 응답 |
 | SSE 재연결 | `k6/lib/sse.js` | 스트림 이벤트 |
 | 구간(이전 · 폭주 · 이후)별 백분위, 비율 | `analyze/windowed.py` | 원시 CSV |
 | 소켓당 힙 기울기 | `analyze/slope.py` | `gc-sample.sh` + 연결 수 |
@@ -160,12 +165,26 @@
 ## 로컬 smoke
 
 - **보는 것** — 스크립트가 끝까지 돌고, 무결성 검사 · 태그 · 닫힘 분류가 맞는지뿐이다. 로컬 숫자는 쓰지 않는다.
-- **스택** — `e2e_test/compose.yml`의 두 인스턴스(`app`과 `--profile multi`의 `app2` — 8081, `JPA_DDL=none`이라 첫 인스턴스가 스키마를 만든 뒤 띄운다) 앞에 ALB 대역 프록시(nginx 또는 haproxy)와 toxiproxy, v2 날씨 스텁을 둔다. 옛 `smoke-local.sh`처럼 compose 파일을 겹쳐 쓴다. B2 smoke는 루트 compose(D-78)를 쓰고, 그 경로 프록시가 ALB 대역이다.
+- **스택** — `e2e_test/compose.yml`의 두 인스턴스(`app`과 `--profile multi`의 `app2` — 8081, `JPA_DDL=none`이라 첫 인스턴스가 스키마를 만든 뒤 띄운다) 앞에 ALB 대역 프록시(nginx 또는 haproxy)와 toxiproxy, v2 날씨 스텁을 둔다. 옛 `smoke-local.sh`처럼 compose 파일을 겹쳐 쓴다. B2 smoke는 E2E compose(D-78 — 세션 · 경로 프록시 · `cdc` 프로필)를 쓰고, 그 경로 프록시가 ALB 대역이다.
 - **같이 돌리는 것** — 같은 두 인스턴스로 `MultiInstanceE2eTest`를 돌린다 (D-86, 실행법은 [architecture.md](../../docs/architecture.md) 「다중 인스턴스」).
 - **명령** — 하네스를 만드는 PR에서 여기에 적는다.
 
 ## 정하지 않은 것
 
-1. **앱 재접속 값** — [runtime.md](../../docs/msa/running-session-server/runtime.md) 「앱 재접속 정책」.
+1. **앱 재접속 값** — [runtime.md](../../docs/msa/running-session-service/runtime.md) 「앱 재접속 정책」.
 2. **원시 자료 자리** — verification 「정하지 않은 것」 2.
 3. **SC9 트랙을 Redis에 바로 넣을지** — 「시드 · 스텁」 미리 채운 트랙, 제안.
+4. **`넘기기-동기` 비교군을 남길지** — 설계에서는 버렸다(D-98). 남기면 동기 호출의 값을 재는 비교군일 뿐이고, 빼면 `K-SC5-7` · `K-SC3-2`를 고친다. PREREG 동결 전에 정한다.
+
+## PREREG 동결 전 할 일 (12-02 점검)
+
+수치는 바꾸지 않는다 — 판정 기준은 [PREREG.md](PREREG.md)에만 둔다.
+
+- [ ] **L-01 B2 방 확정 시드** — `seed-v2.sql`은 메인 표 모양이라 러닝 DB에 못 넣는다. `sql/seed-v2-confirm.sql`(B2만, `seed-v2.sql` 뒤)이 메인 아웃박스에 방마다 14-1 본문을 쓴다. 본문은 M2 계약 픽스처로 만들고, 측정 메인 DB에 M2의 넓힌 아웃박스 CHECK를 먼저 넣는다. 세션이 READY · START 예약을 바로 도는 차이는 PREREG 시드 절에 적는다. 위 「시드 · 스텁」 넘기기 이벤트 행과 migration M5도 같이 고친다 (M5 전)
+- [ ] **L-02 ack 안 내 결과 세기** — `runner.js`가 ack마다 요약 · 조각 · 구간 유무와 구간 수(= floor(거리/10))를 센다(`K-SC6-2`, D-94). 필드 이름은 M4 api-spec 5-D. 다시 보낸 ack는 B2만 도는 SC6 회차에서 일으킨다
+- [ ] **L-03 B2 초기화** — B2에서는 스냅샷 복원을 금지한다(RUNBOOK 3, CDC가 깨진다). `sql/cleanup-v2-session.sql`이 측정 범위의 러닝 DB 표 · `scheduled_jobs` · 그 방의 아웃박스 · inbox를 지운다. 순서: 메인 컨슈머 지연 0 → 무결성 → 두 DB 정리 → 두 Redis 비우기. '세션 미실행 예약 0'을 다음 회차 관문으로 둔다
+- [ ] **L-04 메인 CDC는 두 비교군 모두 켠다** — 메인 RDS 파라미터 그룹(logical)과 메인 커넥터는 운영과 같게 A′ · B2 모두 켠다. 회차마다 두 DB의 슬롯 지연 · RDS CPU를 남기고, 시작 전 슬롯 지연 0을 관문으로 둔다(`K-SC9-2`)
+- [ ] **L-05 `K-SC14-1`을 D-98 · D-99에 맞춘다** — 모르는 방 `RUNNING_SESSION_UNAVAILABLE` 수 · 대기 입장 지연(보고), D-101 알람 0, 메인에서 실제로 돈 러닝 예약 0(`sent_at >= execute_at`인 러닝 셋 0, D-135) · 세션 예약 3(겹침 0), 마감 누락 0. 초대 방 행을 따로 두고 기준을 READY보다 앞에 잡는다. '스위치 전에 만든 방을 스위치 뒤 마감' 묶음을 넣는다. `arm-jobs.sh`는 예약 종류로 DB를 고른다 (대기 입장 흐름은 M4 api-spec 뒤)
+- [ ] **L-06 측정 단계 문서를 D-95에 맞춘다** — migration M5(전용 EC2에 메인 1 · 세션 1, SC0 + 합친 회차 + B2 SC6 · SC7 · SC14, seed-v2 + 방 확정 시드), verification B2 행 'HS256(측정까지)', RUNBOOK 1 · 2를 PREREG 규칙 10 · 20에 맞춘다 — B2는 메인 · 세션 Kafka 소비를 켜고 `KAFKA_ENV`를 적는다 (M5 전)
+- [ ] **L-07 PREREG의 버린 문구** — 12-02에 :44 · `K-SC3-2`의 당겨 오기 문구만 고쳤다. `넘기기-동기` 비교군 · `K-SC5-7` · :153 · :282는 위 「정하지 않은 것」 4를 정한 뒤 고친다
+- [ ] **L-08 하네스 작은 구멍** — ① `RUNNING_SESSION_UNAVAILABLE`이면 같은 소켓으로 `RUNNING_START`를 다시 보낸다(계약대로, 닫지 않는다) ② B2 I1 · I5는 러닝 DB 출력을 `--integrity`로 받고 `reconcile-results.sql`로 I5를 따로 낸다 ③ SC7 · SC14를 세션 2대로 돌리거나 `K-SC7-3`의 '모든 인스턴스' 칸을 지운다 ④ `probeLight`가 세션 주소에 2-2를 보내지 않게 한다 ⑤ `K-SC0-1` 패널의 옛 지표 이름 ⑥ `K-SC14-3`의 '옛 평균 페이스'를 사용자 평균(D-91)으로 적는다

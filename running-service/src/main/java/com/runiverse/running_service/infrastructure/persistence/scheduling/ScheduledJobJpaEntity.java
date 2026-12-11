@@ -16,11 +16,13 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Check;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDateTime;
 
 // 도메인 테이블이 아니라 기전 테이블이다 — 무엇을 언제 실행할지만 담고 결과는 대상 테이블이 갖는다.
-// 실행 후에도 지우지 않는다: 이력이 곧 "그 시각에 실제로 돌았는가"의 근거다
+// 실행 후에도 지우지 않는다: 이력이 곧 "그 시각에 실제로 돌았는가"의 근거다.
+// 세션에 넘긴 방의 러닝 예약은 돌리지 않고 실행됨으로 적는다(D-135) — sent_at이 execute_at보다 이르면 그 행이다
 @Getter
 @Entity
 @Table(
@@ -56,6 +58,10 @@ public class ScheduledJobJpaEntity extends BaseCreatedAtEntity {
     // execute_at과의 차이가 곧 지연이라 운영 지표로 쓴다
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
+    // 밀린 예약 다시 돌리기가 센 실패 수(D-128) — 기본값이 있어야 이미 있는 행에 칸을 더할 수 있다
+    @ColumnDefault("0")
+    @Column(name = "failed_attempts", nullable = false)
+    private int failedAttempts;
 
     private ScheduledJobJpaEntity(ScheduledJobType jobType, String targetId,
                                   LocalDateTime executeAt) {

@@ -1,5 +1,7 @@
 package com.runiverse.running_service.integration_test.running;
 
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
@@ -14,6 +16,7 @@ import com.runiverse.running_service.application.running.command.start.StartRunn
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
 import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningResultNotFoundException;
@@ -31,6 +34,7 @@ import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryRunningResultStore;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -83,7 +87,9 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
         completeOnboardingHandler = new CompleteOnboardingHandler(
                 userStore, onboardingStore, onboardingStore, onboardingStore);
         openSoloRoomHandler = new OpenSoloRoomHandler(
-                runningStore, onboardingStore, runningStore, runningStore);
+                runningStore, onboardingStore, runningStore, runningStore,
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         startRunningHandler = new StartRunningHandler(
                 runningStore, runningStore, runningStore, runningStore);
         RunningFinisher runningFinisher = new RunningFinisher(
@@ -100,8 +106,7 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                         runningStore, // UpdateRunningRoomPort
                         (userId, cooldown) -> { }, // StartMatchCooldownPort
                         runningRecordStore, // ExistsRunningRecordPort
-                        runningRecordStore, // LoadRecentRunningPacesPort
-                        onboardingStore, // UpdateUserAvgPacePort
+                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
                         new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
                         newRunningComboArchiver(), // RunningComboArchiver
                         runningComboStore, // MarkRunningComboFinishedPort
@@ -130,6 +135,7 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                 resultStore,                                                     // LoadRunningSplitsPort
                 new InMemoryPlayerProfileStore(userStore, onboardingStore),       // LoadPlayerProfilesPort
                 new FakeViewUrlGenerator(),                                       // GenerateViewUrlPort
+                new SessionRoomStartPolicy(new FakeRunningEngineSwitch()),        // 옛 엔진
                 PROPERTIES);
     }
 

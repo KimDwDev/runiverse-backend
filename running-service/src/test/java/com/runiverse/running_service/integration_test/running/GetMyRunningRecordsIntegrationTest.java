@@ -14,6 +14,7 @@ import com.runiverse.running_service.application.running.command.start.StartRunn
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
 import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.port.out.TrackPoint;
 import com.runiverse.running_service.application.running.query.record.GetMyRunningRecordsHandler;
@@ -28,6 +29,7 @@ import com.runiverse.running_service.infrastructure.metrics.running.RunningMetri
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.FakeRecordCardViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryRunningRecordListStore;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -89,7 +91,9 @@ public class GetMyRunningRecordsIntegrationTest extends IntegrationTestSupport {
                 runningStore,     // ExistsActiveRunningPlayerPort
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
-                runningStore      // CreateRunningRoomPort
+                runningStore,     // CreateRunningRoomPort
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         startRunningHandler = new StartRunningHandler(
                 runningStore,     // LockRunningPlayerPort
@@ -111,8 +115,7 @@ public class GetMyRunningRecordsIntegrationTest extends IntegrationTestSupport {
                         runningStore, // UpdateRunningRoomPort
                         (userId, cooldown) -> { }, // StartMatchCooldownPort
                         runningRecordStore, // ExistsRunningRecordPort
-                        runningRecordStore, // LoadRecentRunningPacesPort
-                        onboardingStore, // UpdateUserAvgPacePort
+                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
                         new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
                         newRunningComboArchiver(), // RunningComboArchiver
                         runningComboStore, // MarkRunningComboFinishedPort

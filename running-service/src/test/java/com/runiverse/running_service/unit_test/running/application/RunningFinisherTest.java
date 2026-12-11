@@ -10,6 +10,7 @@ import com.runiverse.running_service.application.running.common.GoalCheck;
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
 import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningFinishInProgressException;
@@ -213,8 +214,8 @@ public class RunningFinisherTest {
                         updateRunningRoomPort, // UpdateRunningRoomPort
                         startMatchCooldownPort, // StartMatchCooldownPort
                         existsRunningRecordPort, // ExistsRunningRecordPort
-                        loadRecentRunningPacesPort, // LoadRecentRunningPacesPort
-                        updateUserAvgPacePort, // UpdateUserAvgPacePort
+                        // 평균 페이스는 실제 규칙으로 돌려 끝내기가 그대로인지 본다
+                        new RunningAvgPaceRecalculator(loadRecentRunningPacesPort, updateUserAvgPacePort),
                         liveRunningStatusChanger, // LiveRunningStatusChanger
                         runningComboArchiver, // RunningComboArchiver
                         markRunningComboFinishedPort, // MarkRunningComboFinishedPort

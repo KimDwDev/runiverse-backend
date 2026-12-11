@@ -41,7 +41,7 @@ running-service ──INSERT──▶ Postgres
 
 - **test와 prod는 DB 종류가 달라 준비 방법이 다르다** — 아래 「Postgres 쪽」의 표를 환경별로 따른다.
 - **test는 Kafka·DB·Connect가 한 EC2다** — WAL이 디스크를 채우면 Kafka도 같이 멈춘다.
-- **계획 중인 것은 이 표에 없다** — dev 루트 compose의 Kafka · Debezium(D-78)과 러닝 DB 커넥터(D-24)는 [platform.md](platform.md) 「test 환경」 · 「러닝 DB CDC」에 있고, 만들어 확인한 뒤 이 표에 더한다.
+- **계획 중인 것은 이 표에 없다** — E2E compose `cdc` 프로필의 Kafka · Debezium(D-78, 개발에도 씀)과 러닝 DB 커넥터(D-24)는 [platform.md](platform.md) 「test 환경」 · 「러닝 DB CDC」에 있고, 만들어 확인한 뒤 이 표에 더한다.
 
 ### `KAFKA_ENV`는 기계가 아니라 DB를 따른다
 
@@ -117,6 +117,7 @@ running-service ──INSERT──▶ Postgres
 - **스냅샷은 하지 않는다(`snapshot.mode=no_data`)** — 슬롯을 만든 뒤 들어온 행만 보낸다. 그래서 새 환경에서는 **커넥터를 먼저 붙이고 아웃박스 코드를 배포한다** — 반대면 그 사이 카드의 음악 요청이 나가지 않는다.
 - `tombstones.on.delete=false`.
 - 프로듀서 중복 방지는 Connect 워커 설정에서 켠다([kafka.md](kafka.md) 「보내는 쪽은 중복 방지를 켠다」).
+- **러닝 DB 커넥터만 압축 · 요청 한도를 커넥터에서 덮어쓴다** — `producer.override.compression.type=zstd`, `producer.override.max.request.size=8388608`. 참가자 결과(구간 배열)가 1 MB를 넘을 수 있어서다(D-120). 메인 아웃박스 커넥터는 기본값이다.
 
 ## Kafka Connect
 

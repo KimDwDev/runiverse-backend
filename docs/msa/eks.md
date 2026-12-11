@@ -2,17 +2,17 @@
 
 메인 서버(running-service), 러닝 세션 서버, AI 전용 서버의 앱 워크로드를 EKS에서 어떻게 돌릴지 정리한다. 클러스터·노드·워크로드·계획 종료·배포·비용·도입 단계를 다룬다. 데이터와 인프라(RDS 둘, Redis EC2 둘, Kafka·Connect EC2, S3)는 클러스터 밖에 두고, 클러스터에서 붙는다. EKS를 목표로 두는 것과 앱 워크로드만 올리는 것(D-23, D-48), 클러스터는 prod 하나(D-75), 노드는 Auto Mode(D-77)로 정했다. 나머지 선택은 제안이다(D-41).
 
-> 상태: 제안. 클러스터는 아직 없다. E단계 진행 상태는 이 문서에 두지 않고 running-session-server/README 「진행 단계」 한 곳에만 둔다. main-api와 ai-server의 단계도 거기에 둔다.
+> 상태: 제안. 클러스터는 아직 없다. E단계 진행 상태는 이 문서에 두지 않고 running-session-service/README 「진행 단계」 한 곳에만 둔다. main-api와 ai-server의 단계도 거기에 둔다.
 
 | 무엇 | 어디 |
 |---|---|
 | 데이터·인프라 배치, 지금의 배포·비밀값·관측 | [platform.md](platform.md) 「배치 — 지금과 목표」 「지금 (11-25 기준)」 |
-| 공개·관리·내부 포트, 역할 플래그 | [running-session-server/migration.md](running-session-server/migration.md) 「선행 조건」 |
-| ALB 경로 규칙 | [running-session-server/architecture.md](running-session-server/architecture.md) 「공개 경로」 |
-| 앱의 계획 종료 동작, 연결 시간 제한 사슬 | [running-session-server/runtime.md](running-session-server/runtime.md) |
-| 플랫폼 검증 R1–R9 | [running-session-server/verification.md](running-session-server/verification.md) 「플랫폼 검증 R1–R9」 |
+| 공개·관리·내부 포트, 역할 플래그 | [running-session-service/migration.md](running-session-service/migration.md) 「선행 조건」 |
+| ALB 경로 규칙 | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 |
+| 앱의 계획 종료 동작, 연결 시간 제한 사슬 | [running-session-service/runtime.md](running-session-service/runtime.md) |
+| 플랫폼 검증 R1–R9 | [running-session-service/verification.md](running-session-service/verification.md) 「플랫폼 검증 R1–R9」 |
 | 통과 기준 (`K-R*`·`K-SC*`) | [load_test/msa/PREREG.md](../../load_test/msa/PREREG.md) 「시나리오별 기준」 「후보 기준」 |
-| 단계 진행 상태 (E0–E7 포함) | [running-session-server/README.md](running-session-server/README.md) 「진행 단계」 |
+| 단계 진행 상태 (E0–E7 포함) | [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 |
 | 왜 이렇게 골랐나 | [decisions.md](decisions.md) D-23 · D-40 · D-41 · D-42 · D-48 · D-75 · D-76 · D-77 · D-85 · D-86 |
 
 > 주소·계정·키는 적지 않는다. Parameter Store 이름까지만 적는다.
@@ -62,7 +62,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 | 워크로드 | 하는 일 | 복제 | 자원 (메모리 요청 = 한도, CPU 한도 없음) | 배치 |
 |---|---|---|---|---|
 | `main-api` | 인증·사용자, 매칭·초대·채팅과 SSE, 기록 카드, 기록 목록(7-1), 알림, 메인 예약 작업, inbox 컨슈머 | 2–6 | 500m / 1.5Gi | `apps`. Deployment로 시작해 Argo Rollouts 카나리로 옮긴다 |
-| `session-ws` | 러닝 WebSocket, 결과 조회 6-1·6-2(D-58). 예약 작업과 컨슈머는 없다 | 2–8 | 500m / 1.5Gi | `apps` on-demand만. 우선순위 클래스 `runiverse-critical`, 존 분산 `maxSkew 1` `DoNotSchedule`, PDB, ALB 준비 게이트 |
+| `session-ws` | 러닝 WebSocket(결과 조회는 메인, D-92). 예약 작업과 컨슈머는 없다 | 2–8 | 500m / 1.5Gi | `apps` on-demand만. 우선순위 클래스 `runiverse-critical`, 존 분산 `maxSkew 1` `DoNotSchedule`, PDB, ALB 준비 게이트 |
 | `session-worker` | `RUNNING_START`·`RUNNING_FORCE_FINISH` 예약 작업(DB 행 점유는 그대로), 러너마다 따로 하는 강제 종료(F3), 방 확정·사용자 변경 이벤트 inbox, 내부 API, 세션 Redis 채널로 ws 파드에 팬아웃 | 2 고정 | 250m / 1Gi | `apps`, PDB `minAvailable 1` |
 | `ai-server` | 기록 카드 음악 요청 소비 (Python) | 1–3 | AI 쪽이 정함 | `spot`. KEDA Kafka 지연 + SageMaker 완료 SQS — [ai-server/architecture.md](ai-server/architecture.md) 「실행 환경」 |
 
@@ -75,7 +75,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 
 ## 계획 종료
 
-**상태** — 제안 (D-41). 계획 종료로 재연결하는 것과 닫기 코드 `4500`은 정함 (D-42, D-77, D-85). 드레이너(readiness 내림 · `4500` 나눠 닫기 등)와 SSE 먼저 완료는 EKS에서만 한다 — 지금 EC2 ASG는 graceful 종료(F9)만 한다(D-85, migration 「선행 수정 F1–F9」). 이 절에는 파드 스펙 값만 적는다. 앱이 소켓을 닫는 순서와 시간은 [running-session-server/runtime.md](running-session-server/runtime.md) 「계획 종료」에 있다.
+**상태** — 제안 (D-41). 계획 종료로 재연결하는 것과 닫기 코드 `4500`은 정함 (D-42, D-77, D-85). 드레이너(readiness 내림 · `4500` 나눠 닫기 등)와 SSE 먼저 완료는 EKS에서만 한다 — 지금 EC2 ASG는 graceful 종료(F9)만 한다(D-85, migration 「선행 수정 F1–F9」). 이 절에는 파드 스펙 값만 적는다. 앱이 소켓을 닫는 순서와 시간은 [running-session-service/runtime.md](running-session-service/runtime.md) 「계획 종료」에 있다.
 
 | 값 | `session-ws` | `main-api` (SSE) | `session-worker` |
 |---|---|---|---|
@@ -83,7 +83,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 | PDB | `maxUnavailable 1` | `maxUnavailable 1` | `minAvailable 1` |
 | ALB 준비 게이트 | 켬 — 새 파드가 ALB에서 건강해진 뒤에야 다음 옛 파드를 내린다 | 켬 | — (ALB 대상이 아니다) |
 | `preStop` | `sleep 15초` — 등록 해제가 모든 ALB 노드에 퍼질 때까지 기존 소켓을 그대로 둔다 | `sleep 15초` | — |
-| 앱 종료 | 드레이너가 소켓을 `4500`으로 나눠 닫는다(runtime.md) | 열린 SseEmitter(매칭 스트림, 앱 스트림)를 완료하고 Spring graceful(시간은 [runtime.md](running-session-server/runtime.md)). 앱은 지금 계약대로 다시 연결한다([api-spec.md](../api-spec.md) 5-A, 앱 스트림). 앱에서 할 일은 migration 「선행 조건」에 있다 | Spring graceful(F9). 진행 중인 강제 종료 워커는 그 뒤 `forceFinishExecutor` 종료 대기(20초, `AsyncConfig`)까지 기다리고, 못 마친 러너는 다음 알람이 다른 파드에서 다시 한다 |
+| 앱 종료 | 드레이너가 소켓을 `4500`으로 나눠 닫는다(runtime.md) | 열린 SseEmitter(매칭 스트림, 앱 스트림)를 완료하고 Spring graceful(시간은 [runtime.md](running-session-service/runtime.md)). 앱은 지금 계약대로 다시 연결한다([api-spec.md](../api-spec.md) 5-A, 앱 스트림). 앱에서 할 일은 migration 「선행 조건」에 있다 | Spring graceful(F9). 진행 중인 강제 종료 워커는 그 뒤 `forceFinishExecutor` 종료 대기(20초, `AsyncConfig`)까지 기다리고, 못 마친 러너는 다음 알람이 다른 파드에서 다시 한다 |
 | `terminationGracePeriodSeconds` | 90 | 60 | 정하지 않음 — graceful 상한(`SHUTDOWN_TIMEOUT` 20초)과 워커 종료 대기(20초)를 다 쓰면 40초라 기본값 30초를 넘는다. 최악을 재고 정한다 |
 | ALB 등록 해제 지연 | 90초 — preStop과 앱 종료 시간(runtime.md)을 합한 것보다 길다. 남은 연결이 없으면 AWS가 일찍 끝낸다 | 45초 | — |
 | 대상 그룹 `slow_start` | 30초 — 막 뜬 JVM에 부하가 한꺼번에 몰리지 않게 | — | — |
@@ -97,12 +97,12 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 
 **상태** — 제안 (D-41).
 
-**엣지** — Ingress는 Auto Mode의 로드 밸런서 기능으로 만들고(D-77), 클러스터가 하나라(D-75) IngressGroup ALB도 하나다. 설정은 `target-type: ip`, ACM 인증서, `ELBSecurityPolicy-TLS13-1-2-2021-06`, `drop_invalid_header_fields`, 삭제 보호, S3 접근 로그다. idle timeout은 WS 유휴 시간보다 길게 잡는다. 값은 연결 시간 제한 사슬([running-session-server/runtime.md](running-session-server/runtime.md))을 따른다. Route 53 레코드는 ExternalDNS가 쓴다. 지금은 Ingress를 쓰고(D-41), Gateway API는 E7에 임시 EKS(D-76)에서 시험한다.
+**엣지** — Ingress는 Auto Mode의 로드 밸런서 기능으로 만들고(D-77), 클러스터가 하나라(D-75) IngressGroup ALB도 하나다. 설정은 `target-type: ip`, ACM 인증서, `ELBSecurityPolicy-TLS13-1-2-2021-06`, `drop_invalid_header_fields`, 삭제 보호, S3 접근 로그다. idle timeout은 WS 유휴 시간보다 길게 잡는다. 값은 연결 시간 제한 사슬([running-session-service/runtime.md](running-session-service/runtime.md))을 따른다. Route 53 레코드는 ExternalDNS가 쓴다. 지금은 Ingress를 쓰고(D-41), Gateway API는 E7에 임시 EKS(D-76)에서 시험한다.
 
 | `group.order` | 규칙 | 보내는 곳 |
 |---|---|---|
 | -10 | 고정 응답 — 막는 경로(옛 경로, 내부 경로, actuator) | ALB가 바로 응답 |
-| 5 | 러닝 세션 경로 — WS, 결과 조회 6-1 · 6-2 (architecture 「공개 경로」) | `session-ws` |
+| 5 | 러닝 세션 경로 — WS (architecture 「공개 경로」 — 6-1 · 6-2는 메인, D-92) | `session-ws` |
 | 10 | 그 밖의 `/api/v1/*` | `main-api` |
 | 20 | 운영 도구 UI (Argo CD) | ALB OIDC 뒤 |
 
@@ -127,7 +127,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 - **Argo CD app-of-apps** — 별도 GitOps 저장소를 동기화한다. 저장소에는 공유 Helm 차트, 서비스별 values, 환경별 디렉터리를 둔다. sync wave는 CRD → 오퍼레이터 → NodePool·ClusterSecretStore → 앱 순서다. `selfHeal`을 켠다.
 - **동기화 금지 창** — AppProject SyncWindow `deny`를 17:30–24:00 KST(UTC `30 8 * * *`부터 6시간 30분)에 main-api와 session-*에 건다. 핫픽스는 수동 동기화로 낸다.
 - **같은 digest를 올린다** — CI는 테스트 → 다중 아키텍처 이미지를 바꿀 수 없는 sha 태그로 ECR에 올림 → compose E2E(앱 한 대 — 다중 인스턴스 E2E는 로컬, D-86) → test 서버 compose에 같은 digest를 올리는 순서로 돈다(test에는 EKS가 없다, D-75). prod 승격은 같은 digest를 옮기는 PR로만 한다.
-- **main-api 카나리** — Argo Rollouts ALB 가중치를 10% → 분석(5xx 비율, p95, Hikari 대기) → 50% → 100%로 올린다. 분석 값은 A′ 기준선으로 정한다(PREREG 「후보 기준」). 옛 엔진에서 새 엔진으로 넘길 때는 ALB 가중치를 쓰지 않는다 — 진행 중 방이 0인 조용한 시간에 ALB 경로 규칙과 메인 엔진 스위치를 함께 돌린다(D-78, [running-session-server/migration.md](running-session-server/migration.md) 「진행 중 방과 되돌리기」).
+- **main-api 카나리** — Argo Rollouts ALB 가중치를 10% → 분석(5xx 비율, p95, Hikari 대기) → 50% → 100%로 올린다. 분석 값은 A′ 기준선으로 정한다(PREREG 「후보 기준」). 옛 엔진에서 새 엔진으로 넘길 때는 ALB 가중치를 쓰지 않는다 — 진행 중 방이 0인 조용한 시간에 ALB 경로 규칙과 메인 엔진 스위치를 함께 돌린다(D-78, [running-session-service/migration.md](running-session-service/migration.md) 「진행 중 방과 되돌리기」).
 
 ## IaC · 비밀값 · 신원 · 네트워크 · 관측
 
@@ -195,24 +195,24 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 
 ## 도입 단계 E0–E7
 
-**상태** — 제안 (D-41). 단계 상태는 running-session-server/README 「진행 단계」에만 둔다. 아래 `- [ ]`는 할 일 단위다 — 모두 체크해도 단계 상태는 README에서 정한다. 통과 기준 숫자는 PREREG의 K id로만 가리킨다. 겹치는 M 단계는 표에 적었고, E단계와 M단계는 서로 다른 순서로 끝날 수 있다.
+**상태** — 제안 (D-41). 단계 상태는 running-session-service/README 「진행 단계」에만 둔다. 아래 `- [ ]`는 할 일 단위다 — 모두 체크해도 단계 상태는 README에서 정한다. 통과 기준 숫자는 PREREG의 K id로만 가리킨다. 겹치는 M 단계는 표에 적었고, E단계와 M단계는 서로 다른 순서로 끝날 수 있다.
 
 | E | 이름 | 겹치는 M | 나가는 조건 |
 |---|---|---|---|
-| E0 | 측정 | M0 | SC0 관문(`K-SC0-*`) 통과. 0단계 운영 증거와 비교군 A 기준선이 RESULTS에 있다 |
-| E1 | 모놀리스 안 수정 + Kubernetes 준비 | M0 | 비교군 A′(F1 · F3 · F5–F9)가 PREREG 「후보 기준」의 `K-SC9-5`(채택한 행만)를 넘는다. `K-SC1-5`(나눠 닫기)는 EKS에서 본다 — 「계획 종료」 |
+| E0 | 측정 | M0 | 0단계 운영 증거가 RESULTS에 있다. SC0 관문(`K-SC0-*`)은 M5 뒤 A′ · B2 측정에서 본다 — A는 재지 않는다(D-95) |
+| E1 | 모놀리스 안 수정 + Kubernetes 준비 | M0 | F1 · F3 · F5–F9 코드 · 다중 인스턴스 E2E가 끝났다(D-86). `K-SC9-5`는 M5 뒤 A′ · B2 측정에서 본다(D-95). `K-SC1-5`(나눠 닫기)는 EKS에서 본다 — 「계획 종료」 |
 | E2 | Kubernetes 기초 — test는 compose, 매니페스트는 임시 EKS에서 확인 (D-75, D-76) | M1 | 임시 EKS의 파드 둘에서 E2E와 `MultiInstanceE2eTest` 통과. R1(`K-R1-1`, 채택하면 `K-R1-2`) 통과 |
 | E3 | 같은 이미지를 세 워크로드로 — 증거이며 관문이 아니다 | M1–M3 | R2·R3·R7·R8·R9 결과가 [load_test/msa/RESULTS.md](../../load_test/msa/RESULTS.md) 「회차 색인」에 있다 |
 | E4 | 운영 EKS — 아직 함대만 나눈 모놀리스 | M4 전후 | 운영 슬롯 2주가 PREREG 「후보 기준」을 넘는다. 불변식 I1–I4 어긋남 0 |
-| E5 | 코드 · 데이터 분리 | M1–M7 | `K-R4-1` · `K-R5-1` · `K-R5-2` · `K-R6-1` 통과. B2 구성 확인 `K-SC3-4` · `K-SC4-5` · `K-SC6-2` · `K-SC6-4` 통과. 대조 누락 0(I5) |
+| E5 | 코드 · 데이터 분리 | M1–M7 | `K-SC6-2` · `K-SC6-4` 통과, 대조 누락 0(I5). `K-R4-1` · `K-R5-1` · `K-R5-2` · `K-R6-1` · `K-SC3-4` · `K-SC4-5`는 D-95에서 `안 돌림` — EKS 단계에서 다시 정한다 |
 | E6 | AI 서버 EKS — 우리 EKS가 자리 잡은 뒤 같은 클러스터에 합류할 수 있다 (D-75) | — | AI 쪽이 정한다 |
 | E7 | 다듬기 | M8 뒤 | 없음 — 증거가 필요하다고 할 때 한다 |
 
 ### E0 측정 (지금 ASG)
-M0와 같은 할 일이다 — [running-session-server/migration.md](running-session-server/migration.md) 「단계 M0–M9」 M0에서 체크한다.
+M0와 같은 할 일이다 — [running-session-service/migration.md](running-session-service/migration.md) 「단계 M0–M9」 M0에서 체크한다.
 
 ### E1 모놀리스 안 수정 + Kubernetes 준비 (지금 ASG)
-M0와 같은 할 일이다 — [running-session-server/migration.md](running-session-server/migration.md) 「단계 M0–M9」 M0에서 체크한다. M0 목록에 없는 것:
+M0와 같은 할 일이다 — [running-session-service/migration.md](running-session-service/migration.md) 「단계 M0–M9」 M0에서 체크한다. M0 목록에 없는 것:
 - [ ] 관리 포트, 역할 플래그 (migration 「선행 조건」의 포트 · 역할 표) — probe를 관리 포트로 옮긴다
 - [ ] 다중 아키텍처(arm64 포함) 이미지 빌드
 - A′만으로 풀린 근거는 분리 근거에서 뺀다(verification 「판정과 결과」).
@@ -224,11 +224,11 @@ M0와 같은 할 일이다 — [running-session-server/migration.md](running-ses
 
 ### E3 같은 이미지를 세 워크로드로
 - [ ] main-api, session-ws, session-worker Deployment(역할 플래그)
-- [ ] ALB 경로 규칙에 WS와 6-1 · 6-2를 넣는다 (architecture 「공개 경로」, D-58)
+- [ ] ALB 경로 규칙에 WS를 넣는다 (architecture 「공개 경로」 — 6-1 · 6-2는 메인, D-92)
 - [ ] KEDA ScaledObject, PDB, 준비 게이트, 존 분산, NetworkPolicy, PSA `restricted`
 - [ ] main-api Argo Rollouts 카나리
 - [ ] R2·R3·R7·R8·R9. SC11로 파드당 연결 한계를 재서 KEDA 임계값을 정한다
-- 관문이 아니다 — 나누는 것은 이미 정했다(D-45, D-47). 결과는 AG6(같은 jar 두 함대)의 EKS 쪽 증거로 쓴다.
+- 관문이 아니다 — 나누는 것은 이미 정했다(D-47, D-88). 결과는 AG6(같은 jar 두 함대)의 EKS 쪽 증거로 쓴다.
 
 ### E4 운영 EKS — 함대만 나눈 모놀리스
 - [ ] Terraform prod: 지금 운영 VPC에 EKS 서브넷을 더하고, 지금 있는 RDS·Redis EC2·Kafka EC2를 import한다
@@ -246,7 +246,7 @@ M0와 같은 할 일이다 — [running-session-server/migration.md](running-ses
 - [ ] R4·R5·R6. E3까지의 결과가 나빠지지 않았는지 본다
 
 ### E6 AI 서버 EKS
-AI 쪽이 준비되고 정하면 한다. `spot` 풀, KEDA Kafka 지연 + SQS, SageMaker·S3용 Pod Identity, arm64 휠을 쓴다. 파티션이 1이라 병렬도도 1이다([kafka.md](kafka.md) 「정하지 않은 것」 1). 실행 환경은 [ai-server/architecture.md](ai-server/architecture.md) 「실행 환경」, 진행 상태는 [running-session-server/README.md](running-session-server/README.md) 「진행 단계」 E6 행.
+AI 쪽이 준비되고 정하면 한다. `spot` 풀, KEDA Kafka 지연 + SQS, SageMaker·S3용 Pod Identity, arm64 휠을 쓴다. 파티션이 1이라 병렬도도 1이다([kafka.md](kafka.md) 「정하지 않은 것」 1). 실행 환경은 [ai-server/architecture.md](ai-server/architecture.md) 「실행 환경」, 진행 상태는 [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 E6 행.
 
 ### E7 다듬기
 - [ ] Multi-AZ RDS — 장애 조치 뒤에도 슬롯이 남는지 임시 RDS로 확인한 다음에 켠다([cdc.md](cdc.md) 「정하지 않은 것」 6)

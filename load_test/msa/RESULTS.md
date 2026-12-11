@@ -1,6 +1,6 @@
 # 러닝 세션 분리 검증 결과
 
-러닝 세션 분리 검증(2차 캠페인)에서 잰 숫자 전부와 0단계 운영 증거의 합계를 둔다. [verification.md](../../docs/msa/running-session-server/verification.md) 「판정과 결과」는 여기서 판정 낱말과 run_id만 옮긴다. 1차 캠페인의 숫자는 [../RESULTS.md](../RESULTS.md)에 있고 run id로만 가리킨다.
+러닝 세션 분리 검증(2차 캠페인)에서 잰 숫자 전부와 0단계 운영 증거의 합계를 둔다. [verification.md](../../docs/msa/running-session-service/verification.md) 「판정과 결과」는 여기서 판정 낱말과 run_id만 옮긴다. 1차 캠페인의 숫자는 [../RESULTS.md](../RESULTS.md)에 있고 run id로만 가리킨다.
 
 > 상태: 0단계 운영 증거 일부 — ASG 활동 · 세부 정보, Kibana 로그, Grafana를 11-25에 뽑았다(「0. 운영 증거」). 운영 DB 집계(`sql/prod-evidence.sql`), 대조일, 10-06(18:35 뒤) · 10-23 · 11-20 배포 창의 끊김 · 재연결, 18–23시 REST 비율, CPU 크레딧, Hikari 풀 기준선은 아직이다. 잰 회차는 없다.
 
@@ -8,14 +8,14 @@
 |---|---|
 | 뽑는 법 · 돌리는 법 | [RUNBOOK.md](RUNBOOK.md) |
 | 기준 숫자 · 예측 · 판정 방식 | [PREREG.md](PREREG.md) 「시나리오별 기준」 「비교군별 예측」 「판정 방식」 |
-| 비교군 · 시나리오 · 지표의 뜻 | [verification.md](../../docs/msa/running-session-server/verification.md) 「비교군」 「지표」 |
+| 비교군 · 시나리오 · 지표의 뜻 | [verification.md](../../docs/msa/running-session-service/verification.md) 「비교군」 「지표」 |
 
 > 운영 증거는 합계만 적는다 — 사용자 ID · 좌표 · 방 번호 · 인스턴스 ID · 주소는 적지 않는다.
 
 - **덧붙이기만 한다** — 무효 회차도 한 줄씩 남긴다. 지난 행은 고치지 않고, 고칠 것은 날짜를 단 새 행으로 적는다.
 - **모든 회차 행에 PREREG sha와 이미지 digest를 적는다** — 동결 뒤 바뀐 것은 「편차」에만 적는다.
 - **숫자는 중앙값 [최솟값–최댓값], n을 같이 적는다** — 가장 좋은 회차만 적지 않는다.
-- **판정이 바뀌면** 같은 PR에서 verification 「판정과 결과」의 그 행과 [rationale.md](../../docs/msa/running-session-server/rationale.md) 「근거 순위」의 판정 낱말을 고친다.
+- **판정이 바뀌면** 같은 PR에서 verification 「판정과 결과」의 그 행과 [rationale.md](../../docs/msa/running-session-service/rationale.md) 「근거 순위」의 판정 낱말을 고친다.
 
 ## 0. 운영 증거
 

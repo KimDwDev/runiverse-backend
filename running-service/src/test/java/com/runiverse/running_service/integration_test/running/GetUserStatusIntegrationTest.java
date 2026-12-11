@@ -1,5 +1,7 @@
 package com.runiverse.running_service.integration_test.running;
 
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.match.common.InviteProperties;
@@ -18,6 +20,7 @@ import com.runiverse.running_service.application.running.command.start.StartRunn
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
 import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.port.out.TrackPoint;
 import com.runiverse.running_service.application.running.query.status.GetUserStatusHandler;
@@ -33,6 +36,7 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.infrastructure.metrics.running.RunningMetricAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -98,7 +102,9 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
                 runningStore,     // ExistsActiveRunningPlayerPort
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
-                runningStore      // CreateRunningRoomPort
+                runningStore,     // CreateRunningRoomPort
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         startRunningHandler = new StartRunningHandler(
                 runningStore,     // LockRunningPlayerPort
@@ -120,8 +126,7 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
                         runningStore, // UpdateRunningRoomPort
                         (userId, cooldown) -> { }, // StartMatchCooldownPort
                         runningRecordStore, // ExistsRunningRecordPort
-                        runningRecordStore, // LoadRecentRunningPacesPort
-                        onboardingStore, // UpdateUserAvgPacePort
+                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
                         new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
                         newRunningComboArchiver(), // RunningComboArchiver
                         runningComboStore, // MarkRunningComboFinishedPort
@@ -150,7 +155,8 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
                 runningStore,        // LoadUserStatusPort
                 matchCooldownStore,  // MatchCooldownPort
                 new RecruitmentClosePolicy(MATCH_PROPERTIES, new InviteStartPolicy(
-                        INVITE_PROPERTIES, MATCH_PROPERTIES))   // 모집 마감 계산
+                        INVITE_PROPERTIES, MATCH_PROPERTIES)),   // 모집 마감 계산
+                new SessionRoomStartPolicy(new FakeRunningEngineSwitch())   // 옛 엔진
         );
     }
 

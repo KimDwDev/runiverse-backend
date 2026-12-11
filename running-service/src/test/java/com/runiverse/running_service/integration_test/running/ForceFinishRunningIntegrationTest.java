@@ -17,6 +17,7 @@ import com.runiverse.running_service.application.running.command.location.Update
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
 import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.port.out.TrackPoint;
 import com.runiverse.running_service.application.scheduling.command.run.RunScheduledJobCommand;
@@ -131,8 +132,7 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                         runningStore, // UpdateRunningRoomPort
                         this::recordCooldown, // StartMatchCooldownPort
                         runningRecordStore, // ExistsRunningRecordPort
-                        runningRecordStore, // LoadRecentRunningPacesPort
-                        onboardingStore, // UpdateUserAvgPacePort
+                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
                         new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
                         newRunningComboArchiver(), // RunningComboArchiver
                         runningComboStore, // MarkRunningComboFinishedPort
