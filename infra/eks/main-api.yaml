@@ -26,6 +26,8 @@ spec:
   template:
     metadata:
       labels: { app: main-api }
+      # 비용 정리(Karpenter 통합)로 파드를 옮기지 않는다 — 옮기면 러닝 WebSocket이 끊긴다
+      annotations: { karpenter.sh/do-not-disrupt: "true" }
     spec:
       serviceAccountName: main-api
       automountServiceAccountToken: false
