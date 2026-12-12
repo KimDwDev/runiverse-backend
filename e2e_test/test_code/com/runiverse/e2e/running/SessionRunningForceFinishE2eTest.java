@@ -30,7 +30,7 @@ class SessionRunningForceFinishE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(13);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(13);
     private static final int DISTANCE = 3000;
     private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
     // 강제 종료는 시작 + 6시간이다(확정 픽스처). 확정이 Kafka를 건너고 철수가 시작 · 좌표를 보낼 시간을 둔다

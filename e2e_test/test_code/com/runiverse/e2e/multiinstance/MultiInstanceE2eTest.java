@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MultiInstanceE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
-    private static final LocalDate TOMORROW = LocalDate.now(APP_ZONE).plusDays(1);
+    private static final LocalDate TOMORROW = RUN_DATE.plusDays(1);
     // 오지 않아야 할 이벤트를 기다리는 시간 — Redis 왕복은 수십 ms라 넉넉하다
     private static final Duration QUIET = Duration.ofSeconds(3);
 

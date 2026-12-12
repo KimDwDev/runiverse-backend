@@ -15,7 +15,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -34,9 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("배포 이미지 대상 세션 러닝 화면 상태 E2E 테스트")
 class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
 
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(4);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(4);
     private static final int DISTANCE = 3000;
     private static final Duration PROGRESS_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);

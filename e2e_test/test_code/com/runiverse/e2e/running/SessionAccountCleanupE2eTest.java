@@ -12,7 +12,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SessionAccountCleanupE2eTest extends E2eTestSupport {
 
     private static final String REQUESTED = "account-cleanup.requested/requested";
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(15);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(15);
     private static final int DISTANCE = 3000;
     private static final Duration TIMEOUT = Duration.ofSeconds(15);
 

@@ -19,8 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -40,6 +42,9 @@ import java.util.regex.Pattern;
  */
 public abstract class E2eTestSupport {
 
+    // 슬롯 날짜의 기준일 — 한 번 실행에 하나다. 클래스마다 오늘을 따로 구하면 실행이 KST 자정을 넘을 때
+    // 자정 앞 클래스의 N+1일과 자정 뒤 클래스의 N일이 같은 날이 되어, 같은 시각 · 거리의 남의 방에 섞인다
+    protected static final LocalDate RUN_DATE = LocalDate.now(ZoneId.of("Asia/Seoul"));
     // run-e2e.sh가 export한 값을 그대로 받는다
     private static final String BASE_URL =
             System.getenv().getOrDefault("E2E_BASE_URL", "http://localhost:8080/api/v1");

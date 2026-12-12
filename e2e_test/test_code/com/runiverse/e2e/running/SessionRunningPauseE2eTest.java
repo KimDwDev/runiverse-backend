@@ -29,7 +29,7 @@ class SessionRunningPauseE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(7);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(7);
     private static final int DISTANCE = 3000;
     private static final Duration PROGRESS_TIMEOUT = Duration.ofSeconds(10);
     // 5m × 10구간 — 2초 간격이라 초속 2.5m, 필터에 걸리지 않는다

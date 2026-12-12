@@ -23,7 +23,7 @@ class MatchE2eTest extends E2eTestSupport {
     private static final int ONBOARDING_PACE = 330;       // signUpAndOnboard의 평균 페이스
 
     // 같은 슬롯·거리면 테스트끼리 한 방에 합쳐져 테스트마다 다른 내일 슬롯을 쓴다
-    private static final LocalDate TOMORROW = LocalDate.now(APP_ZONE).plusDays(1);
+    private static final LocalDate TOMORROW = RUN_DATE.plusDays(1);
     private static final LocalDateTime FLOW_SLOT = TOMORROW.atTime(18, 0);
     private static final LocalDateTime GUARD_SLOT = TOMORROW.atTime(20, 0);
     private static final LocalDateTime DELETION_SLOT = TOMORROW.atTime(19, 0);

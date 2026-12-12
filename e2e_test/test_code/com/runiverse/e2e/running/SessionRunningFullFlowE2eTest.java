@@ -34,7 +34,7 @@ class SessionRunningFullFlowE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(17);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(17);
     private static final int DISTANCE = 3000;
     // 시작까지 — 마감(1초 주기) · 메인 커넥터 CDC · 세션 확정 · 두 사람 대기 입장이 곧 시작(시작 10초 전)보다 먼저 끝나야 한다
     private static final int STARTS_IN_SECONDS = 45;
