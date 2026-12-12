@@ -100,7 +100,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 서비스 사이 saga — 러닝 중 계정 탈퇴 하나 | 정함 (D-43, D-44, D-89) — 메인 오케스트레이션, 진행표 `saga_instances`, 정리 완료를 받은 뒤 삭제 | [running-session-service/consistency.md](running-session-service/consistency.md) 「계정 탈퇴 saga」 |
 | 플랫폼 — RDS 둘 · Redis 서비스마다 EC2 · Kafka EC2 한 대 · 추적 OTel 에이전트 | 정함 (D-48 · D-49 · D-50 · D-55) — 브로커 셋 · Strimzi · MSK는 정하지 않음 | [platform.md](platform.md) |
 | 앱 워크로드는 EKS — prod 클러스터 하나(Auto Mode), test는 compose | 정함 (D-23, D-48, D-75, D-76, D-77) — 나머지 세부는 제안 (D-41) | [eks.md](eks.md) |
-| AI 완료 발행 (AI 아웃박스 + CDC) · AI DB 자리 | 정하지 않음 | [ai-server/architecture.md](ai-server/architecture.md) 「완료 발행 — 지금과 그림」, [platform.md](platform.md) 「정하지 않은 것」 |
+| AI 완료 발행 (AI 아웃박스 + CDC) · AI DB 자리 | 정함 (D-139) — prod 운영 중 | [ai-server/architecture.md](ai-server/architecture.md) 「완료 발행」, [cdc.md](cdc.md) 「AI DB(MySQL) 커넥터」 |
 
 ## 누가 무엇을 맡는가
 

@@ -176,6 +176,7 @@
 | D-136 | 12-10 | 메인 | 세션이 맡은 방의 시작은 시작 시각으로 본다 — `MATCHED`이고 시작 시각이 지났으면 러닝 중(상태 · 초대 · 결과 · 구간 결과) | 정함 · D-92 |
 | D-137 | 12-11 | 공통 | 러닝 세션 저장소 `runiverse-running-session-backend` — 이력째 옮기고, `contracts/`는 두 저장소에 복사, 메인 E2E는 GHCR의 세션 이미지를 받는다 | 정함 · D-47 · D-61 · D-62 · migration M6, D-132 4 · 경계 검사 5를 없앤다 |
 | D-138 | 12-12 | 공통 | 운영 전환을 앱 출시보다 먼저 한다 — 앱 1.6.0은 옛 엔진으로 돌아가는 길 없이 세션만 쓰고, 전환 사이 옛 앱의 확정 뒤 흐름은 감수한다 | 정함 · D-119 5를 버린다, migration M7 선행(M4 끝 · test 연습)을 바꾼다 |
+| D-139 | 12-12 | AI | AI 서버를 우리 EKS 파드로 옮기고, 요청은 헤더 `id` inbox로 거르고 완료는 AI DB(MySQL) 아웃박스 → 우리 Connect의 Debezium MySQL 커넥터로 보낸다. MySQL은 AI EC2에 남긴다 | 정함 · ai-server architecture 「정하지 않은 것」 1–3을 정한다 |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -1556,3 +1557,16 @@
 - **버린 대안** — 앱을 먼저 내고 심사 뒤 전환 — 심사를 기다리는 사이 운영이 사라진다 / 옛 서버로 돌아가는 앱 유지 — 하루 일정에 두 흐름을 함께 검증할 수 없다 / 남은 방을 손 UPDATE로 닫기 — 참가자 · 세션 배정 · 방 상태를 손으로 맞춰야 하고 빠뜨리기 쉽다
 - **대가** — test에서 전환 · 되돌리기를 연습하지 않았다 — 되돌리기는 스위치 `LEGACY` + ALB 규칙 삭제로 문서에만 있다. 옛 앱 사용자는 최소 버전이 오를 때까지 확정 뒤 흐름이 어긋난다
 - **영향** — migration M4 · M7, running-session-service README, CLAUDE.md, erd 「running_engine_switch」
+
+### D-139 AI 서버를 EKS로 옮기고 inbox · 아웃박스로 바꾼다 (2026-12-12)
+
+`AI` · **정함** — ai-server architecture 「정하지 않은 것」 1(완료 발행의 주인) · 2(AI DB 자리) · 3(워크로드 주인)을 정한다
+- **결정**
+  1. **AI 서버는 우리 EKS의 `ai-server` 디플로이먼트다** — 1대, 바꿀 때 `Recreate`(같은 그룹에 두 대가 겹치지 않게). 설정은 `infra/eks/ai-server.yaml`, 시크릿은 Parameter Store `/runiverse/deploy-ai/`에서 `infra/eks/secrets.sh ai-server`로 만든다. SageMaker · S3 권한은 Pod Identity 역할로 받는다. 12-12 23:23에 EC2 컨테이너를 멈추고 파드로 옮겼다.
+  2. **요청은 헤더 `id`(= `outbox_event_id`)로 거른다** — AI DB `inbox_events`에 이벤트 id를 기본 키로 남기고, 같은 id가 다른 오프셋으로 다시 와도 한 번만 만든다. 헤더 `id`가 없거나 UUID가 아니면 처리할 수 없는 메시지로 남긴다(D-09).
+  3. **완료는 AI DB 아웃박스로 보낸다** — 생성 상태를 바꾸는 트랜잭션에서 `outbox_events`에 쓰고, 우리 Connect의 Debezium MySQL 커넥터(`prod-ai-outbox`)가 binlog로 읽어 완료 토픽에 낸다. 헤더 `id` = `inference_id`, key = 카드 id로 메인 계약(9-5)과 같다. AI 계정 `{env}.runiverse-ai`의 완료 토픽 `WRITE`는 뺐다 — 쓰는 것은 `{env}.debezium`뿐이다.
+  4. **AI DB(MySQL)는 AI EC2에 그대로 둔다** — 포트를 EKS 클러스터 · Kafka EC2 보안 그룹에만 연다. 커넥터 계정은 `debezium`(복제 권한만).
+  5. **test에는 MySQL 커넥터가 없다** — test AI 서버는 완료를 아웃박스에 쓰기만 하고 나가지 않는다. test에서 완료까지 보려면 커넥터를 먼저 붙인다.
+- **버린 대안** — AI 서버 안에서 아웃박스를 읽어 보내는 릴레이 — 보낸 표시 · 재시도 · 순서를 우리가 다시 만들어야 하고, 메인과 다른 방식이 하나 더 생긴다 / MySQL도 파드로 — 디스크(EBS) · 백업을 새로 맡아야 하고 AWS가 사라지기 전 하루 안에 옮길 이유가 없다
+- **대가** — AI DB가 한 대 EC2라 그 EC2가 멈추면 요청 inbox와 완료 발행이 함께 멈춘다(메인 카드 저장은 계속 된다). Connect에 MySQL 플러그인 · 커넥터가 하나 늘어 운영할 것이 는다. EC2로 되돌리려면 AI 계정의 완료 토픽 `WRITE`를 다시 줘야 한다
+- **영향** — cdc.md 「AI DB(MySQL) 커넥터」, kafka.md 「ACL」, ai-server README · architecture, `infra/eks/ai-server.yaml`, `infra/kafka/connectors/prod-ai-outbox.json`
