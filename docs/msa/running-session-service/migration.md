@@ -392,7 +392,7 @@ test만. 겹치는 EKS 단계: E5.
 - [x] 세션 자리 — EKS 워크로드 `running-session`, 대상 그룹 `tg-runiverse-session-eks`(TargetGroupBinding) — 12-12
 - [x] 켜기 전 — 메인 결과 · 탈퇴 정리 완료 리스너(Parameter Store · EKS Secret, 탈퇴 완료 그룹 READ 권한 추가), 세션 `KAFKA_CONSUMER_ENABLED=true`, 남은 혼자 달리기 `STARTED` 28개를 강제 종료 예약으로 닫음(D-138 5) — 12-12
 - [x] 전환 — 12-12 22:10, 진행 중 방 0 · 다음 마감 6일 뒤에서 ALB 규칙(우선순위 5, `/api/v1/ws/running` → 세션) 뒤 엔진 스위치 `SESSION`. 운영 스모크 통과(혼자 달리기 결과가 1.3초 뒤 메인에 반영, 탈퇴 saga 완료)
-- [ ] 내부 경로 404 규칙 (architecture 「공개 경로」)
+- [x] 내부 경로 404 규칙 (architecture 「공개 경로」) — 12-13 운영 ALB 443 리스너 우선순위 4, `/api/v1/internal` · `/api/v1/internal/*` → 404 고정 응답. 지금 두 앱에 `/internal` 경로는 없어 예방용이다
 - [x] 최소 버전 1.6.0(IOS · ANDROID) — 12-12 앱 심사 통과 뒤(M4)
 
 **나가는 조건** — 2–4주. 슬롯 시간에 양쪽 각각 독립 배포 2번 이상, 서로 영향 0(끊김 · 끝내기 실패). 잃은 러닝 0, 대조 누락 0(I5).
