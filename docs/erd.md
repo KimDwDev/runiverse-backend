@@ -442,7 +442,7 @@
 > CHECK `ck_running_engine_switch_engine`: `engine in ('LEGACY', 'SESSION')`
 > **행이 없으면 `LEGACY`로 읽는다** — 넣는 것을 빠뜨려도 방 확정이 세션 쪽 토픽으로 새지 않는 쪽이다.
 > **값은 운영이 SQL로 직접 바꾼다** — 관리 API가 없다. 서버가 캐시 없이 모집 마감 · 혼자 달리기 방 생성 트랜잭션 안에서 읽어, 바꾸면 다음 확정부터 반영되고 그 방이 어느 엔진으로 갔는지가 DB와 맞는다.
-> **test · 운영은 `LEGACY` 행을 손 SQL로 넣는다** — 세션으로 돌리는 것은 전환 때(M7)다. E2E만 `SESSION`으로 켠다(`e2e_test/sql/main-cdc.sql`).
+> **test · 운영은 `LEGACY` 행을 손 SQL로 넣는다** — 세션으로 돌리는 것은 전환 때(M7)다. E2E만 `SESSION`으로 켠다(`e2e_test/sql/main-cdc.sql`). 운영은 12-12 22:10에 `SESSION`으로 바꿨다(D-138).
 
 ---
 
