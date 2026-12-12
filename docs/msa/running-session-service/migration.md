@@ -116,8 +116,8 @@ runiverse-backend/
 
 `정함 (D-54)` — 규칙 목록은 `제안`. 나가는 조건은 위반 0. 12-02(M1) 상태:
 - **1 · 2** — 따로 검사하지 않는다. 별도 Gradle 프로젝트라 서로 import하면 컴파일되지 않는다(D-78).
-- **3** — 옛 엔진 목록은 [running-service/legacy-engine.txt](../../../running-service/legacy-engine.txt)(파일 219개, 12-02 점검 — 넣는 기준: 지금 엔진만 쓰고 분리 뒤 메인도 쓰지 않는 클래스, 얽힌 클래스는 빼고 M8에 줄인다). 검사는 [check_legacy_engine.py](../../../.claude/skills/spec-check/scripts/check_legacy_engine.py) — 목록의 `@baseline`(b4e3c37f, A′) 뒤에 새로 생긴 `src/main` 파일이 목록 클래스를 쓰면(import · static · `*` · FQCN · 같은 패키지 이름) 종료 코드 1이다. check_conventions.py와 달리 CI 관문이라 따로 둔다. `local-ci`(기능 브랜치 push)와 `backend-ci-cd`(dev push — dev로 가는 PR은 local-ci가 돌지 않는다)의 테스트 job 맨 앞에서 돈다.
-- **4** — PR 템플릿 「🔀 옛 엔진」 체크 상자(사람이 확인). PR마다 바뀐 파일을 자동으로 보지는 않는다.
+- **3** — M8에 목록 · 검사 스크립트 · CI 단계를 함께 지웠다(12-13, D-140). 12-02에 목록은 219개 파일이었다.
+- **4** — M8에 PR 템플릿의 「🔀 옛 엔진」 체크 상자를 지웠다(12-13).
 - **5** — 저장소를 나누며 자동 검사(`check_db_boundary.py`)를 없앴다(D-137) — 다른 쪽 코드가 한 저장소에 없어 견줄 목록이 없다. 두 DB는 접속 계정이 달라 다른 쪽 테이블을 읽는 SQL은 실행되지 않고, E2E가 본다.
 - **6** — [check_sync_calls.py](../../../.claude/skills/spec-check/scripts/check_sync_calls.py)(12-09, M3, D-130). 메인 `src/main`에서(세션 저장소는 아직 검사가 없다) HTTP 클라이언트(`RestClient` · `WebClient` · `RestTemplate` · `java.net.http.HttpClient` · `HttpURLConnection` · `@HttpExchange` · `@FeignClient`)를 쓰는 파일이 스크립트의 허용 목록에 없으면, 또는 목록의 파일이 더는 쓰지 않으면 종료 코드 1이다. 목록 항목마다 분류(`외부` 또는 architecture 「동기 호출 허용 목록」 `#번호`)를 붙인다 — 지금은 외부 API 3개(메인 OAuth · 날씨)뿐이다. CI(`local-ci` · `backend-ci-cd`) 관문.
 
@@ -125,8 +125,8 @@ runiverse-backend/
 |---|---|---|
 | 1 | 세션 앱 → 메인 import 금지 — 별도 Gradle 프로젝트라 의존할 수 없다(D-78) | 추출이 다시 쓰기가 되는 것 |
 | 2 | 메인 → 세션 앱 import 금지 — 별도 프로젝트라 의존할 수 없다(D-78). 메인은 이벤트 계약과 허용 목록 클라이언트로만 닿는다 | 메인이 세션 안쪽에 기대는 것 |
-| 3 | 옛 엔진 목록(검사가 읽는 파일)의 클래스를 새 파일이 import하면 위반 | 옛 엔진을 지울 수 없게 되는 것 |
-| 4 | 옛 엔진 목록의 파일을 고친 PR은 `mirrored` 라벨이나 세션 저장소 쪽 변경이 있어야 한다. PR 템플릿에 체크 상자를 더한다 | 한 엔진만 고치는 것(「병행 유지」) |
+| 3 | ~~옛 엔진 목록(검사가 읽는 파일)의 클래스를 새 파일이 import하면 위반~~ — M8에 지움(D-140) | 옛 엔진을 지울 수 없게 되는 것 |
+| 4 | ~~옛 엔진 목록의 파일을 고친 PR은 `mirrored` 라벨이나 세션 저장소 쪽 변경이 있어야 한다~~ — M8에 지움(D-140) | 한 엔진만 고치는 것(「병행 유지」) |
 | 5 | JPQL · SQL 문자열 안의 엔티티 · 테이블 이름도 본다 — 다른 쪽 엔티티를 조인하면 위반 | `loadRanTogether`처럼 import를 피한 결합 |
 | 6 | 서비스 사이 동기 호출 클라이언트는 허용 목록에 있는 것만 | 목록 밖 호출 (D-52) |
 
@@ -400,11 +400,11 @@ test만. 겹치는 EKS 단계: E5.
 ### M8 옛 엔진 삭제
 
 메인 저장소.
-- [ ] 옛 엔진 목록의 파일을 지운다
-- [ ] 공유 클래스를 줄인다 — `RunningRoom`의 러닝 메서드, `RunningPersistenceAdapter`의 러닝 포트, 끝내기만 쓰던 사용자 포트
-- [ ] 메인 엔진 스위치를 지운다(세션만 남는다)
-- [ ] 메인 `running_records` · `running_segments`의 IDENTITY를 지우고(`DROP IDENTITY`) 사본 전용 엔티티와 합친다 (D-90)
-- [ ] 얽힌 파일 줄이기 — 12-02 점검(옛 엔진 목록을 만들며 찾은 것). 줄 번호는 그날 코드 기준
+- [x] 옛 엔진 목록의 파일을 지운다 — 12-13, 219개(D-140). 쓰던 테스트 · 가짜 구현도 함께 지웠다
+- [x] 공유 클래스를 줄인다 — `RunningRoom`의 러닝 메서드, `RunningPersistenceAdapter`의 러닝 포트, 끝내기만 쓰던 사용자 포트 (12-13). 사용자 포트 `LoadUserWeightPort`는 방 확정이 써서 남겼다
+- [x] 메인 엔진 스위치를 지운다(세션만 남는다) — 12-13 코드 · 엔티티 · E2E 두 구성(D-133) · CI matrix. 표 DROP은 손 SQL(maintenance-checklist, D-140 5)
+- [ ] ~~메인 `running_records` · `running_segments`의 IDENTITY를 지우고(`DROP IDENTITY`) 사본 전용 엔티티와 합친다 (D-90)~~ — 하지 않는다(D-140 3, 운영 DB가 없어 검증할 곳이 없다)
+- [x] 얽힌 파일 줄이기 (12-13 — 아래 항목. `RunningRecordPersistenceAdapter`의 IDENTITY 합치기와 `StartRunningRoomHandler` 알람 선행은 위 D-90 · D-140 6을 따랐다) — 12-02 점검(옛 엔진 목록을 만들며 찾은 것). 줄 번호는 그날 코드 기준
   - DeleteAccountHandler — SettleRunningForAccountDeletionCommand·Usecase import와 호출, RunningTrackUnavailable·RunningFinishInProgress catch(:7-10, :35, :54-56)를 saga로 바꾸면서 같은 PR에서 걷어낸다. 공존 기간의 엔진 스위치 분기는 이 기존 파일 안에 둔다
   - RunningPersistenceAdapter — implements에서 ExistsRunningPlayerPort·LoadRoomPlayerPort·LockRunningPlayerPort·LockRunningRoomPort·UpdateRunningPlayerPort·UpdateRunningRoomPort를 뺀다. lockById·update·lockActive는 매칭 포트용으로 남기고, lockInRoom·load는 매칭 쪽 새 포트로 옮겼으면 남긴다
   - RunningRecordPersistenceAdapter — implements에서 CreateRunningRecordPort·ExistsRunningRecordPort·LoadRecordedRoutesPort를 빼고 create()·existsInRoom()·loadRoutes()를 지운다. M8의 IDENTITY 제거·사본 전용 엔티티 합치기(D-90)와 같은 PR
@@ -422,7 +422,7 @@ test만. 겹치는 EKS 단계: E5.
   - StartRunningRoomHandler의 '모집 마감 누락' ERROR(:47-48)가 지금 마감 실패를 잡는 유일한 곳이다. 지우기 전에 메인에 D-71 「마감 실패 점검」 알람이 있어야 한다
   - resources/scripts/release_finish_lease.lua — FinishLeaseRedisAdapter와 함께 지운다. consume_verification_attempt.lua는 남긴다
   - application.properties 엔진 키 지우기 — websocket.*(72-74), running-websocket.*(76-77), running-track-filter.*(90-101), running-combo.*(104-108), running-track.ttl(124), running-room-listener.*(128-131), running-finish-lease.ttl(134), running-force-finish.*(136-137), running-state.slow-threshold(140), weather.*(149-156)
-- [ ] import로 잡히지 않는 연결 — 경계 검사 3이 못 보는 것. 지울 때 함께 정리한다
+- [x] import로 잡히지 않는 연결 (12-13) — 경계 검사 3이 못 보는 것. 지울 때 함께 정리한다
   - 빈 이름 — @Qualifier("forceFinishExecutor") ForceFinishRunnerDispatcher.java:25(목록) ↔ 남는 AsyncConfig.java:108-110 빈
   - 빈 이름 — @Qualifier("runningRoomChannelContainer") RunningRoomSubscriber.java:21, runningRoomListenerExecutor·runningRoomControlExecutor RunningRoomListener.java:40-41(목록) ↔ 남는 RunningChannelConfig.java:34-58 빈
   - 같은 패키지 단순 이름 — RunningChannelConfig.java:45,47,54,56,60,67이 import 없이 RunningRoomListenerProperties·RunningRoomLane·RunningRoomMessageDropHandler를 쓴다
@@ -439,7 +439,7 @@ test만. 겹치는 EKS 단계: E5.
   - WS 경로 — websocket.running-endpoint=ws/running(application.properties:74)을 WebSocketConfig(목록)가 등록한다. 공개 경로 규칙(ALB·compose 프록시)과 AppVersionFilter의 업그레이드 처리가 이 경로에 걸린다. SecurityConfig에는 WS 경로 문자열이 없다
   - 메트릭 이름 — runiverse.running.*(state.access·state.loaded·location.goal·finish.*·room.dropped)은 목록 클래스가 내고, room.queue는 남는 RunningChannelConfig.java:18이 낸다. 대시보드·알람과 metrics-convention.md 행을 함께 정리한다
 
-**나가는 조건** — 「지울 기준 A · B」의 A.
+**나가는 조건** — 「지울 기준 A · B」의 A. 12-13은 A 5–7만 봤다(D-140) — 1–4는 운영이 사라져 확인하지 못했다.
 
 ### M9 버림 (D-78)
 
@@ -457,13 +457,13 @@ test만. 겹치는 EKS 단계: E5.
 
 `제안 (D-37)` — D-21의 '100% 2주 뒤 삭제'를 바꿨다. 성능 기준 숫자는 PREREG 「후보 기준」.
 
-**A — 옛 엔진 (M8)**. 모두 참이어야 한다.
+**A — 옛 엔진 (M8)**. 모두 참이어야 한다. — 12-13 M8은 1–4를 확인하지 않고 5–7만 봤다(D-140).
 
 1. 새로 확정되는 방의 100%가 새 엔진인 채로 연속 4주 이상, 슬롯 저녁 20번 이상(주말 정점 포함), 그 사이 슬롯 시간 세션 배포 1번 이상.
 2. SQL로 진행 중 옛 엔진 방 0. 마지막 옛 방이 닫힌 뒤 강제 종료 지평(+6시간)과 트랙 TTL(7시간)이 지났고 오래된 혼자 달리기 `RUNNING` 행이 없다.
 3. 그 기간 옛 엔진으로 되돌린 적이 없고, 옛 엔진을 꺼 둔(코드는 남은) 채 1–2주가 지났다.
 4. 새 엔진이 M0 기준선 이상이다 — 끝내기 성공률 · CDC 지연 · `RUNNING_TRACK_UNAVAILABLE`과 예상 밖 끊김 비율(PREREG 「후보 기준」), ack 없는 기록 0(I1), 대조 누락 0(I5), 보관 · 건너뛴 inbox 0, 끝내기 응답에 자기 결과가 빠진 경우 0, 끝 → 메인 6-1 반영 지연이 기준 안(D-92).
-5. 골든 트랙 동등성과 E2E가 SESSION만으로 통과한다(다중 인스턴스 E2E 포함 — 로컬, D-86).
+5. 골든 트랙 동등성과 E2E가 SESSION만으로 통과한다(다중 인스턴스 E2E 포함 — 로컬, D-86). 골든 트랙 동등성은 옛 엔진과 함께 메인에서 지웠다 — 세션 저장소에만 남는다.
 6. WS 메시지 · 6-1 · 6-2의 api-spec 차이가 없다. 앱에 보이는 것이 바뀌었으면 먼저 iOS · 안드로이드 최소 버전 상향과 옛 버전 ALB 차단(11-03처럼)을 한다.
 7. 지우는 PR이 옛 엔진 목록의 파일만 지우고 공유 클래스를 줄인다 — 목록 참조 검사 0.
 
@@ -475,7 +475,7 @@ test만. 겹치는 EKS 단계: E5.
 |---|---|
 | 메인 규칙을 그대로 따른다 — 레이어 규칙 ([docs/architecture.md](../../architecture.md))(base package만 자기 것), 호환 깨는 변경 묶기(11-03 1.2.0 + ALB 404, legacy/v1_1은 메인에 남는다), 다중 인스턴스 세 경우(E2E도 두 인스턴스) | 운영 중 (메인 규칙) |
 | 러닝 DB도 메인처럼 손으로 쓴 SQL — 로컬 · E2E는 JPA + `running-db-extra.sql`, Flyway는 쓰지 않는다 | 정함 (D-100 · D-103, D-56을 바꿈) |
-| `WebSocketConfig` → `JwtHandshakeInterceptor` · `RunningWebSocketHandler` 직접 import 예외는 새 저장소에서 다시 정하고, 메인에서는 M8에 뺀다 | 제안 |
+| `WebSocketConfig` → `JwtHandshakeInterceptor` · `RunningWebSocketHandler` 직접 import 예외는 새 저장소에서 다시 정하고, 메인에서는 M8에 뺀다 | 메인은 뺐다 (12-13, M8) |
 | 로그 · 메트릭 · API 표면은 logging-convention · metrics-convention · api-convention을 링크하고 베끼지 않는다 | 제안 |
 | 세션 안에서만 뜻이 있는 결정은 새 저장소에 `RS-D-01`부터, 서비스 사이 · 플랫폼 결정은 [../decisions.md](../decisions.md)에 `D-` | 정함 (D-60) |
 | 이벤트 계약은 더하기만 하고 버전을 붙인다. 공개 픽스처와 양쪽 계약 테스트 | 정함 (D-47) |
