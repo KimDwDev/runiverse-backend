@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import com.runiverse.e2e.SseStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -21,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 확정 뒤 이탈(D-123) — 앱은 러닝 WS로 RUNNING_LEAVE를 보내고 RUNNING_LEFT를 받는다. 시작하지 않은 참가만 나가고,
 // 남은 사람은 RUNNING_MEMBERS_UPDATED를 받는다. 결과는 아웃박스 → CDC로 메인에 반영된다(참가 상태 · 쿨다운 · 방 닫기).
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 확정 뒤 이탈 E2E 테스트")
 class SessionRunningLeaveE2eTest extends E2eTestSupport {
 

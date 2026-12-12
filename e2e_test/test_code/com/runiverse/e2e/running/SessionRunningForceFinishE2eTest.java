@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +23,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 워커가 일반 끝내기(forced=true)로 끝내고 방을 닫는다. 마지막 러너가 먼저 끝내 방이 닫혔으면 노쇼는 그 커밋 뒤 바로 끝난다.
 // 혼자 달리기는 강제 종료 예약이 없어 청소기가 시작 + 6시간 뒤에 같은 정리를 한다(D-122).
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 강제 종료 · 혼자 달리기 청소기 E2E 테스트")
 class SessionRunningForceFinishE2eTest extends E2eTestSupport {
 

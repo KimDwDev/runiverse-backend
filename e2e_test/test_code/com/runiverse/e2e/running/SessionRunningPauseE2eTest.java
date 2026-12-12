@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -23,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 세션 러닝 일시정지 · 재개(M3 5-2) — 상대 화면의 상태 표시용이라 ack가 없고, 진행 통지(거리는 마지막 누적값)로 상대에게 간다.
 // 멈춤은 RUNNING_RESUME과 처음 보는 좌표로 풀리고, 다시 보낸 좌표뿐인 배치는 멈춤을 풀지 않는다(api-spec 5-D).
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 일시정지 E2E 테스트")
 class SessionRunningPauseE2eTest extends E2eTestSupport {
 

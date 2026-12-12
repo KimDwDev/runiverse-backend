@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -29,7 +28,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 목표 도달 자동 종료, 결과 이벤트(14-3)의 메인 반영 · 대조 수(D-131), 결과를 나르는 러닝 DB 커넥터의
 // heartbeat 나이(D-134)도 여기서 본다. 콤보 보관(14-4)과 그 대조 수는 SessionRunningComboE2eTest가 본다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 끝내기 E2E 테스트")
 class SessionRunningFinishE2eTest extends E2eTestSupport {
 

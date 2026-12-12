@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -29,7 +28,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 갈아타기로 닫힌 연결은 끊김을 퍼뜨리지 않는다(D-118 2).
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession).
 // 시작 시각은 이미 지난 것으로 실어 바로 RUNNING_START가 통과하게 한다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 화면 상태 E2E 테스트")
 class SessionRunningLiveStatusE2eTest extends E2eTestSupport {
 

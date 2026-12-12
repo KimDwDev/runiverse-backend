@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -22,7 +21,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 세션 예약(M3 예약 7-2) — 방 확정이 건 RUNNING_READY · RUNNING_START를 세션이 제 시각에 돌린다.
 // 곧 시작 통지는 대기 입장한 연결이 러닝 WS로 받고(D-122), 시작 시각이 지나면 아무도 시작 메시지를 보내지 않아도
 // 방이 STARTED가 된다(참가자는 JOINED 그대로). 확정은 메인 매칭으로 만들고 시각만 가까이 당긴다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 예약 E2E 테스트")
 class SessionRunningScheduleE2eTest extends E2eTestSupport {
 
