@@ -124,14 +124,15 @@
     ```
     되돌릴 때는 코드만 되돌린다 — 표와 넓힌 CHECK는 옛 코드에 영향이 없다. 토픽 `{env}.account-cleanup.requested`(파티션 3, 보관 7일, `delete`)와 Debezium `WRITE` `DESCRIBE`는 엔진 스위치를 `SESSION`으로 바꾸기 전에 만든다 — 스위치가 `LEGACY`면 이 토픽으로 쓰지 않는다.
   - 2026-12-13 러닝 세션 분리 M8(옛 엔진 삭제, D-140) — 운영 · test가 남아 있으면 적용한다(둘 다 12-13에 내렸다). 코드가 러닝 셋 예약을 더 걸지 않고 실행기도 없어, 남은 미실행 행이 돌면 `executorOf`가 예외를 던진다.
-    ```sql
-    BEGIN;
-    -- 미실행 러닝 셋은 실행됨으로 적는다 — 행은 지우지 않는다(erd scheduled_jobs)
-    UPDATE scheduled_jobs SET is_sent = true, sent_at = now() AT TIME ZONE 'Asia/Seoul'
-     WHERE job_type IN ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH') AND is_sent = false;
-    DROP TABLE IF EXISTS running_engine_switch;
-    COMMIT;
-    ```
+    1. **배포 전** — 미실행 러닝 셋을 실행됨으로 적는다. 행은 지우지 않는다(erd scheduled_jobs). 스위치가 `SESSION`이면 옛 인스턴스도 이 셋을 쓰지 않는다(D-135)
+       ```sql
+       UPDATE scheduled_jobs SET is_sent = true, sent_at = now() AT TIME ZONE 'Asia/Seoul'
+        WHERE job_type IN ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH') AND is_sent = false;
+       ```
+    2. **배포 뒤 옛 인스턴스가 모두 내려간 다음** — 옛 인스턴스는 스위치 표를 읽으므로 그 전에 지우면 안 된다
+       ```sql
+       DROP TABLE IF EXISTS running_engine_switch;
+       ```
     `ck_scheduled_job_type`은 그대로 둔다 — 러닝 셋의 실행 이력 행이 남아 있어 좁힐 수 없다. 로컬 · E2E(JPA)만 둘로 좁혀 만든다.
 - [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
   1. 토픽 `{env}.running-room.result`(파티션 3 — 만든 뒤 늘리지 않는다, D-115)와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
